@@ -309,6 +309,17 @@ describe('chat agent answers', () => {
     assert.throws(() => parseAgentAnswer('{"action":"paint"}'), /unreadable agent answer/);
   });
 
+  it('reads the settings under the other names the model uses', () => {
+    const a = parseAgentAnswer('{"action":"settings","settings":{"aspect_ratio":"16x9","style":"Watercolour","Model":"BEST"}}');
+    assert.deepEqual(planFromAnswer(a, ctx()).named, { aspect: '16:9', styleId: 'watercolor', model: 'best' });
+  });
+
+  it('never claims a settings change it did not make', () => {
+    const p = planFromAnswer(answer({ action: 'settings', reply: 'Aspect ratio is now 16:9 for your next image.', settings: {} }), ctx());
+    assert.deepEqual(p.named, {});
+    assert.match(p.reply, /couldn't tell which setting/);
+  });
+
   it('drops unknown settings and keeps the rest of the chips as they are', () => {
     const p = planFromAnswer(answer({ action: 'settings', settings: { styleId: 'vaporwave', aspect: '16:9', model: 'turbo' } }), ctx());
     assert.deepEqual(p.named, { aspect: '16:9' });

@@ -18,11 +18,21 @@ import { recordedChat } from './llm';
 import { orElse } from './schemas';
 import { extractJson, type ChatMessage } from './singular';
 
-/** An agent call is about 3,000 tokens in and 300 out (about $0.0005 on Haiku 5.5); the caps count it at this, rounded up. */
+/**
+ * An agent call is about 3,000 tokens in and 300 out (about $0.0005 on Haiku 5.5), and at most
+ * 2,000 out (about $0.0012); the caps count it at this, rounded up.
+ */
 export const AGENT_ESTIMATE_USD = 0.002;
 
-/** Room for the reply, the prompt and three follow-ups; an answer cut off at the limit has no closing brace. */
-export const AGENT_MAX_TOKENS = 600;
+/**
+ * Room for the answer and whatever the model writes before it. On Singular, Haiku 5.5 can spend
+ * hundreds of tokens before the JSON: at 600 a real call was cut off (2026-12-04), and an answer
+ * cut off at the limit has no closing brace.
+ */
+export const AGENT_MAX_TOKENS = 2000;
+
+/** A real agent call took over 15 s, the default for chat calls (2026-12-04). */
+export const AGENT_TIMEOUT_MS = 30_000;
 
 /** How many earlier messages the agent sees. */
 export const AGENT_HISTORY = 12;
@@ -102,10 +112,37 @@ export type AgentAnswer = typeof AgentAnswer.Type;
 
 const decodeAgentAnswer = Schema.decodeUnknownSync(AgentAnswer);
 
+/** Other names the model uses for the settings keys ("aspect_ratio", "style"). */
+const SETTING_KEYS: Record<string, 'styleId' | 'aspect' | 'model'> = {
+  styleid: 'styleId',
+  style: 'styleId',
+  style_id: 'styleId',
+  aspect: 'aspect',
+  aspectratio: 'aspect',
+  aspect_ratio: 'aspect',
+  ratio: 'aspect',
+  model: 'model',
+  modelchoice: 'model',
+  model_choice: 'model',
+};
+
+function withSettingKeys(json: unknown): unknown {
+  if (!json || typeof json !== 'object' || Array.isArray(json)) return json;
+  const obj = json as Record<string, unknown>;
+  const raw = obj.settings;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return json;
+  const settings: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const key = SETTING_KEYS[k.toLowerCase()];
+    if (key && v != null && v !== '') settings[key] = typeof v === 'string' ? v : String(v);
+  }
+  return { ...obj, settings };
+}
+
 /** Reads the agent's answer. Throws UnreadableAnswer if it is not the JSON asked for. */
 export function parseAgentAnswer(text: string, finishReason: string | null = null): AgentAnswer {
   try {
-    return decodeAgentAnswer(extractJson(text));
+    return decodeAgentAnswer(withSettingKeys(extractJson(text)));
   } catch (err) {
     const head = text.slice(0, 300).replace(/\s+/g, ' ');
     throw new UnreadableAnswer({ message: `unreadable agent answer: ${String((err as Error)?.message ?? err).slice(0, 200)}`, finishReason, head });
@@ -121,9 +158,14 @@ const squash = (s: string) => s.replace(/\s+/g, ' ').trim();
 /** Only the chips the answer names with a known value. */
 export function namedSettings(s: AgentAnswer['settings']): Partial<ChatChips> {
   const out: Partial<ChatChips> = {};
-  if (s.styleId && isStyleId(s.styleId)) out.styleId = s.styleId;
-  if (s.aspect && isAspect(s.aspect)) out.aspect = s.aspect;
-  if (s.model && (MODEL_CHOICES as readonly string[]).includes(s.model)) out.model = s.model as ModelChoice;
+  // A style by its id or its name ("Watercolour"), a ratio written 16x9 or 16/9, a model in any case.
+  const style = s.styleId ? s.styleId.trim().toLowerCase() : '';
+  const styleId = style ? STYLES.find((x) => x.id === style || x.name.toLowerCase() === style)?.id : undefined;
+  if (styleId && isStyleId(styleId)) out.styleId = styleId;
+  const aspect = s.aspect ? s.aspect.trim().replace(/\s*[x×\/]\s*/i, ':') : '';
+  if (aspect && isAspect(aspect)) out.aspect = aspect;
+  const model = s.model ? s.model.trim().toLowerCase() : '';
+  if ((MODEL_CHOICES as readonly string[]).includes(model)) out.model = model as ModelChoice;
   return out;
 }
 
@@ -168,7 +210,7 @@ function settingsReply(named: Partial<ChatChips>): string {
   if (named.styleId) parts.push(`style ${STYLES.find((s) => s.id === named.styleId)?.name ?? named.styleId}`);
   if (named.aspect) parts.push(`aspect ${named.aspect}`);
   if (named.model) parts.push(`model ${named.model === 'auto' ? 'Auto' : named.model === 'fast' ? 'Fast' : 'Best'}`);
-  return parts.length > 0 ? `Done: ${parts.join(', ')} from now on.` : 'The chips stay as they are.';
+  return parts.length > 0 ? `Done: ${parts.join(', ')} from now on.` : "I couldn't tell which setting to change, so the chips stay as they are.";
 }
 
 /**
@@ -208,7 +250,8 @@ export function planFromAnswer(answer: AgentAnswer, ctx: AgentContext): AgentPla
   let prompt = squash(answer.prompt).slice(0, 1000);
   if (renders && prompt.length < 3) prompt = ctx.text;
   if (!renders) prompt = '';
-  if (action === 'settings' && !reply) reply = settingsReply(named);
+  // The server knows what changed, so a settings reply never claims a change that wasn't made.
+  if (action === 'settings') reply = settingsReply(named);
   if (action === 'answer' && !reply) reply = "I can only help with images here: making them, changing them, and the models and costs behind them.";
 
   let alternative: AgentPlan['alternative'] = null;
@@ -281,7 +324,7 @@ Actions:
 Rules:
 1. Act on your best guess and never ask for confirmation. When a message could be a new image or an edit (such as "a dog on the beach" after a lighthouse), pick the likelier reading, say in the reply what you did, and put the other reading in "alternative".
 2. Write the prompt like this. ${REWRITE_RULES} Never add text, signs, logos or brands the visitor did not ask for. For an edit, write one short instruction that says only what to change.
-3. Settings: put in "settings" only what this message names: a style id from the list, an aspect ratio from the list, or a model (auto, fast or best). Leave out everything it does not name; the chips hold the rest.
+3. Settings: put in "settings" only what this message names, under exactly these keys: "styleId" (a style id from the list), "aspect" (a ratio from the list) and "model" (auto, fast or best). For example {"aspect": "16:9"} or {"styleId": "watercolor", "model": "best"}. Leave out everything it does not name; the chips hold the rest. Never say a setting changed unless you put it in "settings".
 4. Models: "auto" leaves the choice to routing, "fast" always uses ${fast.label} and "best" always uses ${best.label}. Never pick a model yourself and never say which model an image will use. Routing decides and each image says why.
 5. Scope: images, styles, models, costs and this app only. Anything else gets one polite sentence and action "answer".
 6. For create and edit, give "subject": one to three words naming what the image shows (such as "lighthouse"), and "suggestions": three short follow-ups of at most five words for that image (such as "Make it night", "Try it at 16:9", "Add a ship").
@@ -340,7 +383,7 @@ export function agentMessages(ctx: AgentContext): ChatMessage[] {
 /** One agent call, logged in llm_calls so the Singular caps count it. Fails with the provider's error or UnreadableAnswer. */
 export const runAgent = Effect.fn('runAgent')(function* (ctx: AgentContext) {
   const { routerModel } = yield* AppConfig.pipe(Effect.orDie);
-  const out = yield* recordedChat('agent', { model: routerModel, maxTokens: AGENT_MAX_TOKENS, temperature: 0.3, messages: agentMessages(ctx) });
+  const out = yield* recordedChat('agent', { model: routerModel, maxTokens: AGENT_MAX_TOKENS, temperature: 0.3, timeoutMs: AGENT_TIMEOUT_MS, messages: agentMessages(ctx) });
   const answer = yield* Effect.try({ try: () => parseAgentAnswer(out.text, out.finishReason), catch: (err) => err as UnreadableAnswer });
   return planFromAnswer(answer, ctx);
 });
