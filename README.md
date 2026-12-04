@@ -2,7 +2,7 @@
 
 An AI image app in the spirit of Dream, rebuilt on 2026 models. It picks a model for each prompt, says why, shows what each image took in time and money, and measures whether that routing pays off.
 
-Live demo: https://dream-study-vercel-proxy.vercel.app. Anyone can browse; making images needs an access code, and spend is capped per day and in total.
+Live demo: https://dream-study.vercel.app. Anyone can browse; making images needs an access code, and spend is capped per day and in total.
 
 ## What it does
 
