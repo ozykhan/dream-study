@@ -7,10 +7,11 @@ One prompt, rendered side by side:
 | Dream today | A screenshot from the Dream app for the same prompt | Real app, captured by hand (Dream has no public API) |
 | Open model via Singular | A current open image model through Singular (`api.impossi.build/v1`) | Real API |
 | Frontier model via Singular | A premium model through the same gateway and the same code | Real API |
-| W.AI network | The W.AI developer API (`api.w.ai/v1`), paid in W.AI points | Real API |
 | W.AI-style contributor node | My own machine pulling the job over an outbound connection, with a credits ledger | **Simulated.** Shows how a node network can work; it is not W.AI |
 
 Every column shows the image, the model, wall-clock time and cost.
+
+The real W.AI developer API (`api.w.ai/v1`) is supported by the same client but has no column: its calls cost W.AI points, a new key starts at 0, and there was no way to get points on 2026-12-04. `lanes.json` says how to add it back.
 
 The node column is a small coordinator plus a Python worker:
 
@@ -29,7 +30,6 @@ Needs Node 20+ and Python 3.10+. No npm dependencies.
 ```bash
 cp .env.example .env          # then put your keys in .env yourself
 npm run models singular       # list Singular's image models, pick ids for lanes.json
-npm run models wai            # same for W.AI
 npm start                     # http://127.0.0.1:8787
 ```
 

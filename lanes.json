@@ -39,16 +39,6 @@
       "pricePerImageUsd": null
     },
     {
-      "id": "wai",
-      "kind": "openai-images",
-      "provider": "wai",
-      "title": "W.AI network",
-      "model": "flux2-klein-4b",
-      "size": "1024x1024",
-      "costUnit": "points",
-      "subtitle": "The real W.AI developer API (api.w.ai/v1), paid in W.AI points"
-    },
-    {
       "id": "node",
       "kind": "contributor-node",
       "title": "W.AI-style contributor node",
@@ -61,5 +51,6 @@
   "credits": {
     "perUsd": 100,
     "note": "1 credit = $0.01 of Singular spend. Earned by contributor nodes, spendable on modern models."
-  }
+  },
+  "notes": "The W.AI API lane was removed on 2026-12-04: calls cost W.AI points and there was no way to get any. To add it back, copy a lane with \"provider\": \"wai\" (model e.g. flux2-klein-4b, \"costUnit\": \"points\")."
 }
