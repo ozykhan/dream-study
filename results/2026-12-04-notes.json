@@ -1,0 +1,8 @@
+{
+  "summary": "Three prompts that older image models get wrong, run in Dream and through Singular on FLUX.2 [dev] and GPT Image 2. Dream is fastest (5 to 8 s) and gets the two-person scene right, but slips on text and on what an oud looks like. FLUX.2 fixes the text (14 to 19 s, about 2 cents an image). GPT Image 2 also gets the oud and the Istanbul street right (36 to 102 s, about 7 cents).",
+  "notes": {
+    "shop-sign": "Dream spells OPEN LATE but adds a stray mark before it, and the chalkboards and shop signs behind are gibberish. FLUX.2 paints the sign cleanly on a generic street. GPT Image 2 paints it cleanly too, adds real Turkish street signs and a readable menu, and puts minarets and the Bosphorus in the background.",
+    "hands": "Dream draws a lute and guitar mix, with a guitar bridge and strings that run past it. FLUX.2 comes closer, with an oud's rosettes and fretless neck, but its strings fade out mid-body. GPT Image 2 draws a real oud: staved bowl back, three rosettes and a bent-back pegbox. None of the three adds extra fingers.",
+    "two-people": "All three get every detail in the prompt right. In Dream the two hold an open umbrella together; FLUX.2 and GPT Image 2 show a closed one being handed over. FLUX.2's umbrella is built wrong, and GPT Image 2's is navy rather than bright blue."
+  }
+}

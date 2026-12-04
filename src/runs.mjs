@@ -6,6 +6,20 @@ import { generateImage } from './providers/openai-images.mjs';
 
 const DREAM_EXT = ['png', 'jpg', 'jpeg', 'webp'];
 
+/** "$0.0215" from 0.0215333424: three significant figures are plenty for a price per image. */
+export function formatUsd(n) {
+  return `$${Number(Number(n).toPrecision(3))}`;
+}
+
+/** The real image format from its first bytes. A base64 answer doesn't say, so a JPEG can arrive looking like a PNG. */
+export function sniffImageExt(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return null;
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg';
+  if (buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
+  if (buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 8, 12) === 'WEBP') return 'webp';
+  return null;
+}
+
 function seedFor(prompt) {
   return createHash('sha256').update(prompt).digest().readUInt32BE(0) % 1_000_000;
 }
@@ -43,6 +57,7 @@ export class Runs {
       ext = m[1] === 'jpeg' ? 'jpg' : m[1].replace(/[^a-z0-9]/gi, '');
       buf = Buffer.from(m[2], 'base64');
     }
+    ext = sniffImageExt(buf) || ext;
     const file = `${run.id}-${laneId}.${ext}`;
     writeFileSync(path.join(this.imagesDir, file), buf);
     return `/images/${file}`;
@@ -115,7 +130,7 @@ export class Runs {
     const headerCost = Object.entries(r.headers || {}).find(([k]) => /cost|price|charge/i.test(k));
     if (headerCost) return `${headerCost[1]} (${headerCost[0]})`;
     if (r.usage?.cost != null) return `$${r.usage.cost}`;
-    if (lane.pricePerImageUsd != null) return `$${lane.pricePerImageUsd} per image (catalog price)`;
+    if (lane.pricePerImageUsd != null) return `${formatUsd(lane.pricePerImageUsd)} per image (catalog price)`;
     return lane.costUnit === 'points' ? 'W.AI points (amount not reported)' : 'not reported';
   }
 }

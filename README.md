@@ -46,11 +46,12 @@ It prints the HTTP status and, if the route works, saves the edited image under 
 ### Share a static copy
 
 ```bash
-npm run snapshot            # latest finished run per preset
-npm run snapshot <runId>    # or pick runs
+npm run snapshot                          # latest finished run per preset
+npm run snapshot <runId>                  # or pick runs
+npm run snapshot -- --notes notes.json    # add a summary and a note per prompt
 ```
 
-This writes `out/snapshot/` (HTML and images, no keys) that can be hosted anywhere.
+This writes `out/snapshot/` (HTML and images, no keys) that can be hosted anywhere. A notes file looks like `{"summary": "...", "notes": {"shop-sign": "..."}}`.
 
 ## Tests
 

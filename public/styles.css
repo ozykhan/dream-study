@@ -49,6 +49,7 @@ button#go:disabled { opacity: 0.6; cursor: wait; }
 .run-head { margin: 24px 0 12px; }
 .run-head .prompt { font-size: 17px; font-weight: 600; }
 .run-head .meta { font-size: 13px; color: var(--muted); }
+.run-note { margin: -4px 0 12px; max-width: 85ch; }
 .lanes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
 .lane { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; }
 .lane header { padding: 12px 14px 8px; }
@@ -71,4 +72,5 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
 .history a:hover { border-color: var(--accent); }
 .history .when { color: var(--muted); font-size: 12px; margin-left: 8px; }
 .foot { padding-top: 24px; padding-bottom: 40px; color: var(--muted); font-size: 12.5px; }
+.foot a { color: inherit; }
 body.static .composer, body.static #history-section { display: none; }

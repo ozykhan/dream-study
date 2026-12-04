@@ -6,7 +6,7 @@ import { makePng, startMockProvider, waitFor } from './helpers.mjs';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { Runs } from '../src/runs.mjs';
+import { Runs, formatUsd, sniffImageExt } from '../src/runs.mjs';
 
 test('images client: b64 response gives a data URL, cost headers kept', async () => {
   const mock = await startMockProvider('b64');
@@ -87,4 +87,17 @@ test('Dream column: a time range timed by eye is shown as text, not turned into 
   assert.equal(lane.ms, null);
   assert.equal(lane.image, '/dream/hands.jpg');
   assert.match(lane.model, /Realistic v4/);
+});
+
+test('catalog prices are rounded to three significant figures', () => {
+  assert.equal(formatUsd(0.0215333424), '$0.0215');
+  assert.equal(formatUsd(0.06914947356), '$0.0691');
+  assert.equal(formatUsd(0.003), '$0.003');
+});
+
+test('saved images are named by their real format, not the one the answer implied', () => {
+  assert.equal(sniffImageExt(makePng(1)), 'png');
+  assert.equal(sniffImageExt(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1])), 'jpg');
+  assert.equal(sniffImageExt(Buffer.from([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50])), 'webp');
+  assert.equal(sniffImageExt(Buffer.from('not an image at all')), null);
 });

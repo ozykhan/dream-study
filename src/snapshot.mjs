@@ -1,6 +1,7 @@
-// npm run snapshot [runId ...]
+// npm run snapshot [-- --notes notes.json] [runId ...]
 // Writes out/snapshot/: a static copy of the chosen runs (default: the latest
 // finished run per preset) with its images, for sharing without a server or keys.
+// notes.json, optional: {"summary": "shown under the title", "notes": {"<preset id>": "shown under that prompt"}}
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { ROOT, loadConfig, loadDotEnv } from './config.mjs';
@@ -9,7 +10,11 @@ loadDotEnv();
 const config = loadConfig();
 const runsDir = path.join(config.dataDir, 'runs');
 const outDir = path.join(ROOT, 'out', 'snapshot');
-const ids = process.argv.slice(2);
+const args = process.argv.slice(2);
+const notesAt = args.indexOf('--notes');
+const notesFile = notesAt >= 0 ? args.splice(notesAt, 2)[1] : null;
+const extra = notesFile ? JSON.parse(readFileSync(notesFile, 'utf8')) : {};
+const ids = args;
 
 const all = existsSync(runsDir) ? readdirSync(runsDir).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(path.join(runsDir, f), 'utf8'))) : [];
 const finished = all.filter((r) => Object.values(r.lanes).every((l) => !['queued', 'running'].includes(l.status)));
@@ -45,7 +50,7 @@ const runs = chosen.map((run) => {
   return { id: run.id, prompt: run.prompt, presetId: run.presetId, createdAt: run.createdAt, lanes };
 });
 
-const snapshot = { config: { presets: config.presets }, runs, generatedAt: new Date().toISOString() };
+const snapshot = { config: { presets: config.presets }, runs, ...(extra.summary ? { summary: extra.summary } : {}), ...(extra.notes ? { notes: extra.notes } : {}), generatedAt: new Date().toISOString() };
 writeFileSync(path.join(outDir, 'snapshot.js'), `window.__SNAPSHOT__ = ${JSON.stringify(snapshot)};\n`);
 copyFileSync(path.join(ROOT, 'public', 'styles.css'), path.join(outDir, 'styles.css'));
 copyFileSync(path.join(ROOT, 'public', 'app.js'), path.join(outDir, 'app.js'));
