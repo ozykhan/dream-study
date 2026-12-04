@@ -1,4 +1,4 @@
-# Dream, refreshed
+# dream-study: Dream, refreshed
 
 One prompt, rendered side by side:
 
