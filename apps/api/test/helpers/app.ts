@@ -6,6 +6,7 @@ import { Db } from '../../src/db';
 import { Routes } from '../../src/http/routes';
 import { AppLayer, appRuntime, disposeApp as disposeRuntime, runApp, waitForJobs } from '../../src/runtime';
 import { startMockFal, TEST_FAL_KEY, type MockFal } from './mock-fal';
+import { startMockSearch, TEST_SEARCH_KEY, type MockSearch } from './mock-search';
 import { startMockSingular, TEST_KEY, type MockSingular } from './mock-singular';
 
 export const CODE = 'open-sesame';
@@ -41,15 +42,20 @@ export const getDb = () => runApp(Db.use((db) => db.client));
 export const unlocked = (visitor = VISITOR) => ({ ds_vid: visitor, ds_access: accessToken(CODE) });
 export const locked = (visitor = VISITOR) => ({ ds_vid: visitor });
 
-/** A fresh in-memory database, a mock Singular and a mock fal for one test file. */
-export async function setupApp(env: Record<string, string> = {}): Promise<{ mock: MockSingular; fal: MockFal; close: () => Promise<void> }> {
+/** A fresh in-memory database, a mock Singular, a mock fal and a mock Tavily for one test file. */
+export async function setupApp(env: Record<string, string> = {}): Promise<{ mock: MockSingular; fal: MockFal; search: MockSearch; close: () => Promise<void> }> {
   const mock = await startMockSingular();
   const fal = await startMockFal();
+  const search = await startMockSearch();
   Object.assign(process.env, {
     SINGULAR_BASE_URL: mock.url,
     SINGULAR_API_KEY: TEST_KEY,
     FAL_QUEUE_URL: fal.url,
     FAL_KEY: TEST_FAL_KEY,
+    TAVILY_BASE_URL: search.url,
+    TAVILY_API_KEY: TEST_SEARCH_KEY,
+    SEARCH_HOURLY_LIMIT: '10',
+    SEARCH_DAILY_LIMIT: '50',
     FAL_DAILY_SPEND_CAP_USD: '1',
     FAL_TOTAL_SPEND_CAP_USD: '3',
     ACCESS_CODES: `${CODE},second-code`,
@@ -65,11 +71,13 @@ export async function setupApp(env: Record<string, string> = {}): Promise<{ mock
   return {
     mock,
     fal,
+    search,
     close: async () => {
       await waitForJobs();
       await disposeApp();
       await mock.close();
       await fal.close();
+      await search.close();
     },
   };
 }

@@ -165,6 +165,14 @@ export const ChatAlternative = Schema.Struct({
 });
 export type ChatAlternative = typeof ChatAlternative.Type;
 
+/** The web search the agent ran before writing a prompt: its query and the first few pages it read. */
+export const ChatResearch = Schema.Struct({
+  /** As the agent wrote it ("Dune 2021 film visual style"). */
+  query: Schema.String,
+  sources: Schema.Array(Schema.Struct({ title: Schema.String, url: Schema.String })),
+});
+export type ChatResearch = typeof ChatResearch.Type;
+
 /** One message in the visitor's conversation with the image agent. */
 export const ChatMessageView = Schema.Struct({
   id: Schema.String,
@@ -182,6 +190,8 @@ export const ChatMessageView = Schema.Struct({
   /** Agent messages with an image: one to three words for what it shows ("lighthouse"). */
   subject: Schema.NullOr(Schema.String),
   alternative: Schema.NullOr(ChatAlternative),
+  /** Agent messages: the web search behind the prompt, if the agent ran one. Optional, so a backend from before search still fits. */
+  research: Schema.optional(Schema.NullOr(ChatResearch)),
 });
 export type ChatMessageView = typeof ChatMessageView.Type;
 

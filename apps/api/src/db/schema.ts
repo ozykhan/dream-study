@@ -94,6 +94,33 @@ export const llmCalls = pgTable(
   (t) => [index('llm_calls_created_idx').on(t.createdAt)],
 );
 
+/**
+ * Every web search the chat agent asked for, so the search limits can count them. A repeat of a
+ * recent query reuses its results (a `cached` row, no call and no cost); a failed call keeps its
+ * error and costs nothing.
+ */
+export const webSearches = pgTable(
+  'web_searches',
+  {
+    id: text('id').primaryKey(),
+    visitorId: text('visitor_id').notNull(),
+    /** The query as sent, trimmed and lowercased, so repeats find the cached results. */
+    query: text('query').notNull(),
+    provider: text('provider').notNull(),
+    ok: boolean('ok').notNull(),
+    cached: boolean('cached').notNull().default(false),
+    results: jsonb('results').$type<SearchHit[]>(),
+    costUsd: doublePrecision('cost_usd').notNull().default(0),
+    ms: integer('ms').notNull().default(0),
+    error: text('error'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('web_searches_query_idx').on(t.query, t.createdAt), index('web_searches_visitor_idx').on(t.visitorId, t.createdAt)],
+);
+
+/** One search result as stored: the page's title and address and a short snippet of it. */
+export type SearchHit = { title: string; url: string; snippet: string };
+
 export const albums = pgTable(
   'albums',
   {
@@ -195,6 +222,8 @@ export type ChatMeta = {
   alternativeTargetId?: string | null;
   /** Agent rows: the agent's answer could not be used, so the server fell back to the visitor's own words. */
   fallback?: boolean;
+  /** Agent rows: the web search the agent ran for this message, and the pages it read. */
+  research?: { query: string; sources: Array<{ title: string; url: string }> };
 };
 
 // The contract names these, since the API sends them; the tables store them as text.
@@ -216,3 +245,4 @@ export type CreationMeta = {
 export type Creation = typeof creations.$inferSelect;
 export type ImageRow = typeof images.$inferSelect;
 export type ChatMessage = typeof chatMessages.$inferSelect;
+export type WebSearch = typeof webSearches.$inferSelect;

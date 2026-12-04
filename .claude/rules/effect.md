@@ -11,7 +11,7 @@ paths:
 
 `effect` and `@effect/platform-node` are pinned to the same 4.x version. Upgrade them together.
 
-- Services are `class X extends Context.Service<X, Shape>()('dream-study/X')` with a `static readonly layer`. The backend has four: `Db`, `Singular`, `Fal`, `Jobs`, put together as `AppLayer` in apps/api/src/runtime.ts. Scripts use `ScriptLayer` in apps/api/scripts/runtime.ts (Singular and Fal only).
+- Services are `class X extends Context.Service<X, Shape>()('dream-study/X')` with a `static readonly layer`. The backend has five: `Db`, `Singular`, `Fal`, `Jobs`, `Search`, put together as `AppLayer` in apps/api/src/runtime.ts. Scripts use `ScriptLayer` in apps/api/scripts/runtime.ts (Singular and Fal only).
 - The API is an `HttpApi` in packages/contract/src/api.ts. Add or change an endpoint there, then implement it in apps/api/src/http/<group>.ts with `HttpApiBuilder.group`. Handlers wrap their Effect in `answer(...)` (refusals become the contract's errors, anything else a 500) or `orDie(...)`, both from `appHandlers` in src/http/answer.ts, which also supplies the app's services. Middleware (`Visitor`, `Access`, `Errors`) is declared in the contract and implemented in src/http/middleware.ts.
 - One runtime holds the database pool and the job set: src/server.ts serves the routes on `AppLayer`, and tests build a web handler on the same runtime (test/helpers/app.ts). Don't call `Effect.runPromise` inside apps/api/src or make a second runtime.
 - The frontend calls the backend only through `api()` in apps/web/lib/api.ts (server side) or `fetch('/api/...')` (browser). It never imports from apps/api.

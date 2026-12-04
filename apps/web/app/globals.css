@@ -2120,6 +2120,33 @@ body:has(.chat) {
   padding: 3px 8px;
   font-size: 12px;
 }
+.turn-research {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--faint);
+}
+.turn-text .turn-research {
+  margin-bottom: 6px;
+  white-space: normal;
+}
+.turn-research svg {
+  flex-shrink: 0;
+  position: relative;
+  top: 1px;
+}
+.turn-research q {
+  color: var(--muted);
+}
+.turn-research a {
+  color: var(--accent-text);
+  text-decoration: none;
+}
+.turn-research a:hover {
+  text-decoration: underline;
+}
 .turn-why {
   font-size: 13px;
   line-height: 1.45;

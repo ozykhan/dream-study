@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { aspectRatio, isAspect } from '@dream-study/contract/aspect';
 import { formatSeconds, formatUsd } from '@dream-study/contract/models';
 import { IDEAS } from '@dream-study/contract/presets';
-import type { ChatAlternative, ChatMessageView, ChatSent, ChatView, CreationView } from '@dream-study/contract/views';
+import type { ChatAlternative, ChatMessageView, ChatResearch, ChatSent, ChatView, CreationView } from '@dream-study/contract/views';
 import { refreshBudget, useBudget } from './BudgetPill';
 import { ChatBar, priceLine, type Chips, type Photo } from './ChatBar';
 import { ModelPill } from './CreationCard';
@@ -69,6 +69,35 @@ function TurnImage({ c, selected, onOpen }: { c: CreationView; selected: boolean
   );
 }
 
+/** "en.wikipedia.org" as "wikipedia.org", for a source link. */
+function siteName(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^(?:www|en|m)\./, '');
+  } catch {
+    return url;
+  }
+}
+
+/** The web search behind a prompt: what the agent looked up, and the pages it read. */
+function ResearchNote({ r }: { r: ChatResearch }) {
+  return (
+    <p className="turn-research">
+      <Icon name="search" size={12} />
+      <span>
+        Searched the web for <q>{r.query}</q>
+        {r.sources.map((s, i) => (
+          <span key={s.url}>
+            {i === 0 ? ': ' : ', '}
+            <a href={s.url} target="_blank" rel="noopener noreferrer nofollow" title={s.title}>
+              {siteName(s.url)}
+            </a>
+          </span>
+        ))}
+      </span>
+    </p>
+  );
+}
+
 /** An image turn: the image, the model, time and cost, why routing picked it, and the prompt it sent. */
 function ImageTurn(props: {
   m: ChatMessageView;
@@ -90,6 +119,7 @@ function ImageTurn(props: {
       <div className="turn-row">
         <TurnImage c={c} selected={props.selected} onOpen={(full) => props.onOpen({ c: full, target: pick ? { id: c.id, subject } : null })} />
         <div className="turn-info">
+          {props.m.research && <ResearchNote r={props.m.research} />}
           {props.m.text && <p className="turn-say">{props.m.text}</p>}
           <div className="turn-facts">
             <ModelPill c={c} />
@@ -394,6 +424,11 @@ export function ChatStudio(props: {
                 alternative={m.id === lastAgent?.id ? m.alternative : null}
                 onAlternative={(a) => send(a.text, { action: a.action, targetId: a.targetId })}
               />
+            ) : m.research ? (
+              <div key={m.id} className="turn turn-text">
+                <ResearchNote r={m.research} />
+                <p>{m.text}</p>
+              </div>
             ) : (
               <p key={m.id} className="turn turn-text">
                 {m.text}

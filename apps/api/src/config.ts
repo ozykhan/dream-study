@@ -44,6 +44,13 @@ export const AppConfig = Config.all({
   /** Hard stops on fal spend, per UTC day and in total, kept apart from Singular's. */
   falDailyCapUsd: num('FAL_DAILY_SPEND_CAP_USD', 1),
   falTotalCapUsd: num('FAL_TOTAL_SPEND_CAP_USD', 3),
+  /** Tavily runs the chat agent's web searches. With no key, the agent never searches. */
+  searchApiKey: text('TAVILY_API_KEY', ''),
+  searchBaseUrl: url('TAVILY_BASE_URL', 'https://api.tavily.com'),
+  /** Web searches one visitor can start per rolling hour (cached answers don't count). */
+  searchHourlyLimit: num('SEARCH_HOURLY_LIMIT', 10),
+  /** Web searches across the whole app per UTC day, so a month's free searches can't go in one evening. */
+  searchDailyLimit: num('SEARCH_DAILY_LIMIT', 50),
   routerModel: text('ROUTER_MODEL', 'anthropic/claude-haiku-5.5'),
   imageTimeoutMs: num('IMAGE_TIMEOUT_MS', 180_000),
   chatTimeoutMs: num('CHAT_TIMEOUT_MS', 15_000),

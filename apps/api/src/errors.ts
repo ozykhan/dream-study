@@ -48,6 +48,19 @@ export const isModelError = (u: unknown): u is ModelError => Predicate.isTagged(
 /** Timeouts and network errors count as maybe billed unless the caller knows better. */
 export const billedByDefault = (code: ModelErrorCode) => code === 'timeout' || code === 'network';
 
+// ---------- web search (Tavily), for the chat agent ----------
+
+export const SearchErrorCode = Schema.Literals(['no_key', 'auth', 'used_up', 'rate_limited', 'bad_request', 'upstream', 'timeout', 'network', 'bad_response']);
+export type SearchErrorCode = typeof SearchErrorCode.Type;
+
+/** A failed web search. The chat goes on without it, so the visitor never sees this message. */
+export class SearchError extends Schema.TaggedError<SearchError>()('SearchError', {
+  code: SearchErrorCode,
+  /** The provider's HTTP status, or 0 when there was none. */
+  status: Schema.Number,
+  detail: Schema.String,
+}) {}
+
 // ---------- everything else ----------
 
 /** The database could not be reached or a query failed. */

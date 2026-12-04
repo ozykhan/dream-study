@@ -1,7 +1,8 @@
 // The chat on the Create screen: one conversation per browser with the image agent. A message is
 // checked against every limit before anything is spent, stored, read by the agent (one call), and
 // then makes at most one image through the same path as the Create button: createCreation, so
-// routing, the classifier's safety check, the caps and Jobs all apply as before.
+// routing, the classifier's safety check, the caps and Jobs all apply as before. When the agent
+// asks for a web search, the server runs one (search.ts) and asks the agent again with the results.
 
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
@@ -35,6 +36,7 @@ import { imageUrls } from '../images';
 import { getCreation } from '../queries';
 import { blockedMessage, checkPromptRules } from '../safety';
 import { ChatBody, decodeBody } from '../schemas';
+import { searchState, webSearch, type Research, type SearchState } from '../search';
 import { readUpload, storeUpload } from '../uploads';
 import { creationView } from '../views';
 import { appHandlers } from './answer';
@@ -120,6 +122,7 @@ const chatViews = Effect.fn('chatViews')(function* (rows: ChatMessage[], visitor
         photo: r.role === 'user' ? imageUrls(r.meta?.photoImageId ?? null) : null,
         creation: c ? yield* creationView(c, visitorId) : null,
         subject: c ? (subjects.get(c.id) ?? null) : null,
+        research: r.role === 'agent' ? (r.meta?.research ?? null) : null,
         alternative:
           alt && r.meta?.replyTo && texts.has(r.meta.replyTo)
             ? {
@@ -173,11 +176,14 @@ const editsState = Effect.fn('editsState')(function* (who: Who, model: ChatChips
   );
 });
 
-/** What a message can spend at most before the agent has picked: the agent call and the image it may start. */
-function messageSpend(model: ChatChips['model'], photo: boolean) {
+/** What a message can spend at most before the agent has picked: the agent calls (two with a search) and the image it may start. */
+function messageSpend(model: ChatChips['model'], photo: boolean, search: SearchState) {
   const image = spendFor(model, photo);
-  return { ...image, singular: (image.singular ?? 0) + AGENT_ESTIMATE_USD };
+  return { ...image, singular: (image.singular ?? 0) + AGENT_ESTIMATE_USD * (search === 'open' ? 2 : 1) };
 }
+
+/** How many of the pages a search read the chat links to. */
+const SOURCES_SHOWN = 3;
 
 // ---------- handlers ----------
 
@@ -233,7 +239,8 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
             // 1. Every limit first, counting the image the message might start, so a refused message spends nothing.
             yield* checkMessageLimit(who.visitorId);
             const clicked = body.targetId && !photo ? yield* clickedImage(body.targetId, who.visitorId) : null;
-            yield* checkLimits({ ...who, spend: messageSpend(chips.model, photo), images: 1 });
+            const search = yield* searchState(who.visitorId);
+            yield* checkLimits({ ...who, spend: messageSpend(chips.model, photo, search), images: 1 });
             const stored = photo ? yield* storeUpload(photoBytes, 'photo') : null;
 
             // 2. The user message.
@@ -260,6 +267,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
             const clickedView = clicked ? (imageFor.get(clicked.id) ?? agentImage(clicked, undefined)) : null;
 
             let plan: AgentPlan;
+            let research: ChatMeta['research'] | null = null;
             const rules = checkPromptRules(body.text);
             if (rules.blocked) {
               plan = refusedPlan(blockedMessage(rules.reason));
@@ -283,6 +291,8 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                 edits: photo ? 'open' : hasEditable ? yield* editsState(who, chips.model) : 'open',
                 forced: body.action ?? null,
                 leftUsd: (yield* budget()).leftUsd,
+                search,
+                research: null,
               };
               plan = yield* runAgent(ctx).pipe(
                 Effect.catchTags({
@@ -290,6 +300,28 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                   UnreadableAnswer: (err) => Effect.logWarning('agent answer unreadable', err.finishReason, err.head).pipe(Effect.as(fallbackPlan(ctx))),
                 }),
               );
+
+              // 3b. The agent asked for a web search: run it, then ask again with the results. If either
+              // step fails, the first answer stands, so a search can only make the prompt better.
+              if (plan.search) {
+                const first = plan;
+                const asked = plan.search;
+                const found = yield* webSearch(who.visitorId, asked).pipe(
+                  Effect.map((r): Research | null => r),
+                  Effect.catchTag('SearchError', (err) => Effect.logWarning('web search failed', err.code, err.detail.slice(0, 200)).pipe(Effect.as(null))),
+                );
+                if (found) {
+                  const second = yield* runAgent({ ...ctx, research: found }).pipe(
+                    Effect.map((p): AgentPlan | null => p),
+                    Effect.catchTags({
+                      SingularError: (err) => Effect.logWarning('agent call after search failed', err.code, err.detail.slice(0, 300)).pipe(Effect.as(null)),
+                      UnreadableAnswer: (err) => Effect.logWarning('agent answer after search unreadable', err.finishReason, err.head).pipe(Effect.as(null)),
+                    }),
+                  );
+                  plan = second ?? first;
+                  if (second) research = { query: asked, sources: found.hits.slice(0, SOURCES_SHOWN).map((h) => ({ title: h.title, url: h.url })) };
+                }
+              }
             }
 
             // 4. At most one image, through the same path as the Create button.
@@ -336,6 +368,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                 ...(renders ? { subject: plan.subject, targetId: action === 'edit' ? (target?.id ?? null) : null } : {}),
                 ...(renders && plan.alternative ? { alternative: plan.alternative.action, alternativeTargetId: plan.alternative.targetId } : {}),
                 ...(plan.fallback ? { fallback: true } : {}),
+                ...(research ? { research } : {}),
               } satisfies ChatMeta,
             };
             yield* query((db) => db.insert(chatMessages).values(agentRow));

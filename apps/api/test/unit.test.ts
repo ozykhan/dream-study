@@ -303,6 +303,8 @@ describe('chat agent answers', () => {
     edits: 'open',
     forced: null,
     leftUsd: 0.41,
+    search: 'off',
+    research: null,
     ...over,
   });
   const answer = (json: Record<string, unknown>) => parseAgentAnswer(JSON.stringify(json));

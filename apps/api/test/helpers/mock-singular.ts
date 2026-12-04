@@ -54,9 +54,14 @@ function mockSubject(text: string): string {
  * the server sends (apps/api/src/agent.ts, agentMessages). Markers pick the failure cases:
  * [agent-down] (a 503), [agent-garbage] (no JSON), [agent-many] (asks for four images),
  * [agent-stranger] (names a target that is not the visitor's), [agent-unsafe] (a prompt the word rules block).
+ * A message about "the aesthetics of <Name>" asks for a web search when search is available; with
+ * results in hand, the prompt is built from their traits ([agent-garbage-after-search] answers prose instead).
  */
 export function fakeAgent(content: string): string {
-  const text = content.match(/New message:\n<<<\n([\s\S]*)\n>>>/)?.[1] ?? content;
+  const text = content.match(/New message:\n<<<\n([\s\S]*?)\n>>>/)?.[1] ?? content;
+  const results = content.match(/^Web search results for "[^"]*"[^\n]*\n<<<\n([\s\S]*?)\n>>>/m)?.[1] ?? null;
+  const canSearch = /^Web search: available/m.test(content);
+  const look = text.match(/\b(?:aesthetics?|look|style) of ([A-Z][\w']*(?: [A-Z][\w']*)*)/);
   const latest = content.match(/^Latest image: image (\S+)/m)?.[1] ?? null;
   const clicked = content.match(/^Clicked image: image (\S+)/m)?.[1] ?? null;
   const photo = /^Photo attached: yes/m.test(content);
@@ -100,12 +105,25 @@ export function fakeAgent(content: string): string {
   }
   const markers = text.match(/\[[^\]]+\]/g)?.filter((m) => !m.startsWith('[agent-')).join(' ') ?? '';
   const words = text.replace(/\[[^\]]+\]/g, '').replace(/^now\s+/i, '').trim();
+  if (results !== null) {
+    if (text.includes('[agent-garbage-after-search]')) return 'I read the pages and I think a desert would look great.';
+    const subject = words.replace(/,?\s*(?:in|with) the (?:aesthetics?|look|style) of .*$/i, '').trim();
+    const traits = /hazy amber light/.test(results) ? 'vast pale desert, hazy amber light, monumental brutalist stone, wind-worn hooded robes' : 'muted palette';
+    return answer('create', {
+      prompt: `${subject}, ${traits}${markers ? ` ${markers}` : ''}`,
+      reply: 'I used a pale desert palette, hazy amber light and monumental stone.',
+      suggestions,
+      subject: mockSubject(subject),
+    });
+  }
+  const searchFor = canSearch && look ? `${look[1]} film visual style${text.match(/\[(search-[a-z-]+)\]/)?.[1] ? ` ${text.match(/\[(search-[a-z-]+)\]/)![1]}` : ''}` : null;
   return answer('create', {
     prompt: text.includes('[agent-unsafe]') ? `${words}, nude figure study` : `${words}, soft natural light, rich detail${markers ? ` ${markers}` : ''}`,
     alternative: latest ? 'edit' : null,
     reply: latest ? `A new image rather than an edit, since this isn't a change to the ${content.match(/^Latest image: image \S+ \("([^"]+)"/m)?.[1] ?? 'last image'}.` : '',
     suggestions,
     subject: mockSubject(words),
+    ...(searchFor ? { search: searchFor } : {}),
     ...(text.includes('[agent-many]') ? { count: 4, prompts: [words, words, words, words] } : {}),
   });
 }
