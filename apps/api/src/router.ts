@@ -216,11 +216,24 @@ export function decide(signals: Signals, source: RouteSource, mode: RouteMode = 
   return { model: fast, source, reason: 'No fiddly objects or groups of people, so the fast model is enough', signals };
 }
 
+/**
+ * The classifier's name for an object, short enough for the reason line: it sometimes describes
+ * it ("oud (pear-shaped long-necked lute with inlaid soundboard and rosette)", 2026-12-04).
+ */
+export function objectName(raw: string): string {
+  const name = raw
+    .replace(/\s*[([].*$/, '')
+    .split(/\s+[-–:;]\s+|[,;:]/)[0]
+    .trim()
+    .toLowerCase();
+  return name.split(/\s+/).slice(0, 5).join(' ');
+}
+
 /** The rules' signals plus what the classifier found. */
 export function mergeSignals(rules: Signals, answer: ClassifierAnswer): Signals {
   return {
     text: unique([...answer.text_to_render.map((t) => t.trim()).filter(Boolean), ...rules.text]).slice(0, 5),
-    objects: unique([...answer.specific_objects.map((t) => t.trim().toLowerCase()).filter(Boolean), ...rules.objects]),
+    objects: unique([...answer.specific_objects.map(objectName).filter(Boolean), ...rules.objects]),
     people: Math.max(rules.people, answer.people),
   };
 }

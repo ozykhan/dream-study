@@ -668,11 +668,22 @@ details > summary.hint {
   color: var(--text);
 }
 
-/* Square tiles with the model and time on top, as in the Your Creations grid. */
+/* Tiles in each image's own shape, in rows of about equal height that fill the width, in order.
+   Each tile grows in proportion to its ratio (--r), so every tile in a row ends at the same height;
+   the spacer at the end keeps the last row from stretching. */
 .tile-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  --row: 220px;
+  display: flex;
+  flex-wrap: wrap;
   gap: 12px;
+}
+.tile-grid::after {
+  content: '';
+  flex: 10000 1 0;
+}
+.tile-grid > .tile-sq {
+  flex: var(--r, 1) 1 calc(var(--r, 1) * var(--row));
+  aspect-ratio: var(--r, 1);
 }
 .tile-sq {
   position: relative;
@@ -704,6 +715,13 @@ details > summary.hint {
 .tile-chips .model-pill[data-tier],
 .tile-time {
   background: rgb(12 12 14 / 0.82);
+}
+/* Narrow portrait tiles: the pill shortens instead of spilling out. */
+.tile-chips .model-pill {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .tile-time {
   padding: 2px 8px;
@@ -1952,8 +1970,10 @@ body:has(.chat) {
 .turn-img {
   flex: none;
   position: relative;
-  width: 150px;
+  /* The image's own shape (--r is width over height), 150 px tall, at most 16:9 wide. */
   height: 150px;
+  width: calc(150px * var(--r, 1));
+  max-width: 267px;
   border-radius: 14px;
   overflow: hidden;
   background: var(--surface-2);
@@ -1967,7 +1987,7 @@ body:has(.chat) {
   height: 100%;
   object-fit: cover;
 }
-.turn-img[aria-pressed='true'] {
+.turn-img[data-selected] {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
@@ -2042,6 +2062,63 @@ body:has(.chat) {
 .turn-open:hover {
   color: var(--text);
   text-decoration: none;
+}
+.turn-edit {
+  gap: 4px;
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+.turn-edit[aria-pressed='true'] {
+  color: var(--accent-text);
+}
+
+/* An image full size over the page. */
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(5 5 7 / 0.9);
+  backdrop-filter: blur(6px);
+}
+.lightbox-figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  /* As wide as the window allows while the image and the bar under it fit its height. */
+  width: min(100%, 1600px, calc((100dvh - 120px) * var(--r, 1)));
+}
+.lightbox-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+}
+.lightbox-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.lightbox-facts,
+.lightbox-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.lightbox-facts .model-pill {
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 12px;
 }
 .turn-why {
   font-size: 13px;
@@ -2501,8 +2578,16 @@ body:has(.chat) {
     gap: 12px;
   }
   .turn-img {
-    width: 120px;
-    height: 120px;
+    height: 110px;
+    width: calc(110px * var(--r, 1));
+    max-width: 196px;
+  }
+  .lightbox {
+    padding: 12px;
+  }
+  .tile-grid {
+    --row: 140px;
+    gap: 8px;
   }
   .chat-ideas {
     justify-content: flex-start;

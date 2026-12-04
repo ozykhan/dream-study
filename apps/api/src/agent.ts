@@ -126,11 +126,22 @@ const SETTING_KEYS: Record<string, 'styleId' | 'aspect' | 'model'> = {
   model_choice: 'model',
 };
 
+/** "edit the cafe sign" or {"action": "edit"} for "edit": the model doesn't always give the bare word. */
+function alternativeWord(raw: unknown): unknown {
+  const text = typeof raw === 'string' ? raw : raw && typeof raw === 'object' ? (raw as Record<string, unknown>).action : raw;
+  if (typeof text !== 'string') return text ?? null;
+  const t = text.toLowerCase();
+  if (/\bedit|\bchange/.test(t)) return 'edit';
+  if (/\bcreate|\bnew\b/.test(t)) return 'create';
+  return null;
+}
+
 function withSettingKeys(json: unknown): unknown {
   if (!json || typeof json !== 'object' || Array.isArray(json)) return json;
-  const obj = json as Record<string, unknown>;
+  const obj = { ...(json as Record<string, unknown>) };
+  if ('alternative' in obj) obj.alternative = alternativeWord(obj.alternative);
   const raw = obj.settings;
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return json;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return obj;
   const settings: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(raw)) {
     const key = SETTING_KEYS[k.toLowerCase()];
@@ -167,6 +178,50 @@ export function namedSettings(s: AgentAnswer['settings']): Partial<ChatChips> {
   const model = s.model ? s.model.trim().toLowerCase() : '';
   if ((MODEL_CHOICES as readonly string[]).includes(model)) out.model = model as ModelChoice;
   return out;
+}
+
+/** Words for each style beyond its id and name. */
+const STYLE_ALIASES: Record<string, string[]> = {
+  realistic: ['photorealistic', 'photo-realistic', 'photographic'],
+  watercolor: ['watercolour', 'watercolor', 'water colour', 'water color'],
+  oil: ['oil', 'oils'],
+  comic: ['comic book', 'comic-book'],
+  pixel: ['pixel', '8-bit', '8 bit'],
+  '3d': ['3d', '3-d'],
+  line: ['line drawing', 'ink drawing'],
+  neon: ['neon'],
+};
+
+/** Ids that are everyday words ("standing in line"), so only their names count. */
+const NOT_WORDS = new Set(['line']);
+
+const STYLE_WORDS: Array<[string, string]> = STYLES.filter((x) => x.id !== 'none')
+  .flatMap((x) => [x.name, ...(NOT_WORDS.has(x.id) ? [] : [x.id]), ...(STYLE_ALIASES[x.id] ?? [])].map((w): [string, string] => [w.toLowerCase(), x.id]))
+  .sort((a, b) => b[0].length - a[0].length);
+
+const escape = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[ -]/g, '[ -]');
+const STYLE_ALT = STYLE_WORDS.map(([w]) => escape(w)).join('|');
+const KIND = '(?:style|painting|art|render|drawing|illustration|look)';
+/**
+ * Only clear asks for a style, so "a neon sign" or "golden light" don't set one: "<style> style"
+ * anywhere, "in/as <style>" at the end of the message, or a message that is only "make it <style>".
+ */
+const STYLE_ASKS = [
+  new RegExp(`(?<![\\p{L}])(${STYLE_ALT})\\s+style(?![\\p{L}])`, 'iu'),
+  new RegExp(`(?<![\\p{L}])(?:in|as)\\s+(?:an?\\s+|the\\s+)?(${STYLE_ALT})(?:\\s+${KIND})?\\s*[.!]*$`, 'iu'),
+  new RegExp(`^\\s*(?:make it|turn it into|switch to|use|try)\\s+(?:an?\\s+|the\\s+)?(${STYLE_ALT})(?:\\s+${KIND})?\\s*[.!]*$`, 'iu'),
+];
+
+/** A style the visitor clearly asked for in words ("..., in watercolour"), or null. */
+export function styleNamedIn(text: string): string | null {
+  for (const re of STYLE_ASKS) {
+    const m = text.match(re);
+    if (!m) continue;
+    const word = m[1].toLowerCase().replace(/[ -]/g, ' ');
+    const hit = STYLE_WORDS.find(([w]) => w.replace(/[ -]/g, ' ') === word);
+    if (hit) return hit[1];
+  }
+  return null;
 }
 
 /** "the lighthouse" becomes "lighthouse"; at most 40 characters. */
@@ -213,6 +268,14 @@ function settingsReply(named: Partial<ChatChips>): string {
   return parts.length > 0 ? `Done: ${parts.join(', ')} from now on.` : "I couldn't tell which setting to change, so the chips stay as they are.";
 }
 
+/** "rather than an edit" after a new image means edit was the other reading, and the reverse. */
+export function alternativeFromReply(reply: string, action: ChatAction): 'create' | 'edit' | null {
+  const r = reply.toLowerCase();
+  if (action === 'create' && /(rather than|instead of|not as|not an?|isn't an?)\s+(an?\s+)?(edit|change)/.test(r)) return 'edit';
+  if (action === 'edit' && /(rather than|instead of)\s+(making\s+)?(an?\s+)?(new|fresh)/.test(r)) return 'create';
+  return null;
+}
+
 /**
  * Turns the agent's answer into what the server will do, checking every field: unknown styles,
  * ratios and models are dropped, a target that is not one of the visitor's own finished images is
@@ -221,6 +284,9 @@ function settingsReply(named: Partial<ChatChips>): string {
  */
 export function planFromAnswer(answer: AgentAnswer, ctx: AgentContext): AgentPlan {
   const named = namedSettings(answer.settings);
+  // A style asked for in words sets the chip even when the agent only wrote it into the prompt.
+  const asked = named.styleId ? null : styleNamedIn(ctx.text);
+  if (asked && answer.action !== 'answer') named.styleId = asked;
   const latest = [...ctx.images].reverse().find((i) => i.ready) ?? null;
   const own = (id: string | null) => (id ? (ctx.images.find((i) => i.id === id && i.ready) ?? null) : null);
 
@@ -254,11 +320,14 @@ export function planFromAnswer(answer: AgentAnswer, ctx: AgentContext): AgentPla
   if (action === 'settings') reply = settingsReply(named);
   if (action === 'answer' && !reply) reply = "I can only help with images here: making them, changing them, and the models and costs behind them.";
 
+  // The other reading, as one tap. The agent doesn't always fill the field, so a reply that says
+  // which reading it took ("a new picture rather than an edit of the sign") counts too.
+  const otherReading = answer.alternative ?? alternativeFromReply(answer.reply, action);
   let alternative: AgentPlan['alternative'] = null;
   if (!ctx.forced && !ctx.photo) {
     const other = ctx.clicked ?? latest;
-    if (action === 'create' && answer.alternative === 'edit' && other && ctx.edits === 'open') alternative = { action: 'edit', targetId: other.id };
-    if (action === 'edit' && answer.alternative === 'create') alternative = { action: 'create', targetId: null };
+    if (action === 'create' && otherReading === 'edit' && other && ctx.edits === 'open') alternative = { action: 'edit', targetId: other.id };
+    if (action === 'edit' && otherReading === 'create') alternative = { action: 'create', targetId: null };
   }
 
   const subject = renders ? cleanSubject(answer.subject) || (action === 'edit' && target ? target.subject : '') || subjectFromPrompt(prompt) : '';
@@ -322,9 +391,9 @@ Actions:
 - "answer": a question about the images, the models, the costs or the styles, such as "why not GPT Image 2?". Nothing is rendered.
 
 Rules:
-1. Act on your best guess and never ask for confirmation. When a message could be a new image or an edit (such as "a dog on the beach" after a lighthouse), pick the likelier reading, say in the reply what you did, and put the other reading in "alternative".
+1. Act on your best guess and never ask for confirmation. When a message could be a new image or an edit (such as "a dog on the beach" after a lighthouse), pick the likelier reading, say in the reply what you did, and put the other reading in "alternative" as the bare word "edit" or "create".
 2. Write the prompt like this. ${REWRITE_RULES} Never add text, signs, logos or brands the visitor did not ask for. For an edit, write one short instruction that says only what to change.
-3. Settings: put in "settings" only what this message names, under exactly these keys: "styleId" (a style id from the list), "aspect" (a ratio from the list) and "model" (auto, fast or best). For example {"aspect": "16:9"} or {"styleId": "watercolor", "model": "best"}. Leave out everything it does not name; the chips hold the rest. Never say a setting changed unless you put it in "settings".
+3. Settings: put in "settings" only what this message names, under exactly these keys: "styleId" (a style id from the list), "aspect" (a ratio from the list) and "model" (auto, fast or best). For example {"aspect": "16:9"} or {"styleId": "watercolor", "model": "best"}. Leave out everything it does not name; the chips hold the rest. A style asked for in words ("in watercolour", "pixel art style") goes in "styleId", not in the prompt, because the app adds the style to the prompt itself. Never say a setting changed unless you put it in "settings".
 4. Models: "auto" leaves the choice to routing, "fast" always uses ${fast.label} and "best" always uses ${best.label}. Never pick a model yourself and never say which model an image will use. Routing decides and each image says why.
 5. Scope: images, styles, models, costs and this app only. Anything else gets one polite sentence and action "answer".
 6. For create and edit, give "subject": one to three words naming what the image shows (such as "lighthouse"), and "suggestions": three short follow-ups of at most five words for that image (such as "Make it night", "Try it at 16:9", "Add a ship").

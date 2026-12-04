@@ -3,14 +3,14 @@ import { describe, it } from 'node:test';
 import { Effect } from 'effect';
 import sharp from 'sharp';
 import { accessToken } from '../src/access';
-import { agentMessages, cleanSubject, fallbackPlan, parseAgentAnswer, planFromAnswer, type AgentContext, type AgentImage } from '../src/agent';
+import { agentMessages, alternativeFromReply, cleanSubject, fallbackPlan, parseAgentAnswer, planFromAnswer, styleNamedIn, type AgentContext, type AgentImage } from '../src/agent';
 import { cropBox, planSize } from '@dream-study/contract/aspect';
 import { CritiqueUnreadable, parseCritique } from '../src/critic';
 import { scoreText } from '../src/evals';
 import { buildEditInput, buildImageInput, classifyFal, decodeDataUri, toDataUri } from '../src/fal';
 import { editSourceUri, prepareImage, sniffImageType } from '../src/images';
 import { chatCostUsd, formatSeconds, formatUsd, IMAGE_MODELS } from '@dream-study/contract/models';
-import { decide, ruleSignals } from '../src/router';
+import { decide, objectName, ruleSignals } from '../src/router';
 import { reimagineEditPrompt } from '../src/prompts';
 import { checkPromptRules } from '../src/safety';
 import { extractJson } from '../src/singular';
@@ -33,6 +33,12 @@ describe('rule signals', () => {
     assert.equal(decide(ruleSignals('A violin in a shop window under a sign that says OPEN'), 'rules').model, 'gpt-image-2');
     assert.equal(decide(ruleSignals('Five kids holding a banner that says GO TEAM'), 'rules').model, 'gpt-image-2');
     assert.equal(decide(ruleSignals('A lighthouse on a cliff'), 'rules').reason, 'No fiddly objects or groups of people, so the fast model is enough');
+  });
+
+  it("keeps the classifier's object names short in the reason", () => {
+    assert.equal(objectName('oud (pear-shaped long-necked lute with inlaid soundboard and rosette)'), 'oud');
+    assert.equal(objectName('Chess board - mid-game position'), 'chess board');
+    assert.equal(objectName('a vintage brass pocket watch showing ten past three'), 'a vintage brass pocket watch');
   });
 
   it('finds the oud in the hands preset and nothing to read', () => {
@@ -334,6 +340,28 @@ describe('chat agent answers', () => {
     const p = planFromAnswer(answer({ action: 'settings', reply: 'Aspect ratio is now 16:9 for your next image.', settings: {} }), ctx());
     assert.deepEqual(p.named, {});
     assert.match(p.reply, /couldn't tell which setting/);
+  });
+
+  it('sets the style chip from a clear ask in words, and only a clear one', () => {
+    assert.equal(styleNamedIn('A cafe sign that says OPEN LATE, in watercolour'), 'watercolor');
+    assert.equal(styleNamedIn('a castle on a cliff, pixel art style'), 'pixel');
+    assert.equal(styleNamedIn('make it anime'), 'anime');
+    assert.equal(styleNamedIn('A portrait of a cat in oil.'), 'oil');
+    assert.equal(styleNamedIn('A neon sign in a rainy alley'), null);
+    assert.equal(styleNamedIn('People standing in line'), null);
+    assert.equal(styleNamedIn('A fox in neon lights at night'), null);
+    const p = planFromAnswer(answer({ action: 'create', prompt: 'A cafe sign in soft watercolour washes' }), ctx({ text: 'A cafe sign that says OPEN LATE, in watercolour' }));
+    assert.equal(p.named.styleId, 'watercolor');
+  });
+
+  it('offers the other reading when the reply names it, even without the field', () => {
+    assert.equal(alternativeFromReply("I read this as a new picture rather than an edit of the cafe sign, so I'm making it fresh.", 'create'), 'edit');
+    assert.equal(alternativeFromReply('I changed the sky rather than making a new image.', 'edit'), 'create');
+    assert.equal(alternativeFromReply('A cosy cafe at night.', 'create'), null);
+    const p = planFromAnswer(answer({ action: 'create', prompt: 'An old man playing an oud', reply: 'A new picture rather than an edit of the lighthouse.' }), ctx());
+    assert.deepEqual(p.alternative, { action: 'edit', targetId: 'lighthouse' });
+    const q = parseAgentAnswer('{"action":"create","prompt":"An oud","alternative":"edit the cafe sign"}');
+    assert.equal(q.alternative, 'edit');
   });
 
   it('drops unknown settings and keeps the rest of the chips as they are', () => {
