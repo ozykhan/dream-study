@@ -19,3 +19,7 @@ compare/dream/*.jpeg
 !compare/dream/hands.jpg
 !compare/dream/two-people.jpg
 .vercel/
+
+# Claude Code: personal settings and notes stay local
+CLAUDE.local.md
+.claude/settings.local.json
