@@ -8,7 +8,7 @@ import { runApp } from '../src/runtime';
 import { creations } from '../src/db/schema';
 import { startup, sweepStaleRendersSometimes } from '../src/startup';
 import { listFeatured } from '../src/queries';
-import { call, getDb, locked, request, setupApp } from './helpers/app';
+import { call, getDb, request, setupApp, unlocked } from './helpers/app';
 
 let app: Awaited<ReturnType<typeof setupApp>>;
 before(async () => {
@@ -17,11 +17,11 @@ before(async () => {
 after(() => app.close());
 
 describe('seed data from the 2026-12-04 run', () => {
-  it('loads once, and everyone can see it', async () => {
+  it('loads once, and every unlocked browser can see it', async () => {
     await runApp(startup);
     assert.deepEqual(await runApp(seed()), { loaded: false });
 
-    const lab = await call(request('/api/lab', { cookies: locked() }));
+    const lab = await call(request('/api/lab', { cookies: unlocked() }));
     assert.equal(lab.json.runs.length, 3);
     const shop = lab.json.runs.find((r: { presetId: string }) => r.presetId === 'shop-sign');
     // Text alone stays on the fast model since the 2026-12-04 evals.
@@ -42,7 +42,7 @@ describe('seed data from the 2026-12-04 run', () => {
     };
     const remade = (id: string) => better(id) !== null;
     const fromPrompt: Record<string, string> = { 'shop-sign': 'flux-2-dev', hands: 'gpt-image-2', 'two-people': 'flux-2-dev' };
-    const re = await call(request('/api/reimagine', { cookies: locked() }));
+    const re = await call(request('/api/reimagine', { cookies: unlocked() }));
     const picks = Object.fromEntries(re.json.reimaginings.map((r: { id: string; after: { model: { id: string } } }) => [r.id, r.after.model.id]));
     assert.deepEqual(
       picks,
@@ -55,7 +55,7 @@ describe('seed data from the 2026-12-04 run', () => {
     // Seed renders are not spend.
     assert.equal((await runApp(budget())).spentUsd, 0);
     // And they are not in anyone's own gallery.
-    const mine = await call(request('/api/creations', { cookies: locked() }));
+    const mine = await call(request('/api/creations', { cookies: unlocked() }));
     assert.equal(mine.json.creations.length, 0);
   });
 });

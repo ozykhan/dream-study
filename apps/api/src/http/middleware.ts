@@ -10,7 +10,7 @@ import { BadRequest, Forbidden, PayloadTooLarge, SERVER_ERROR } from '@dream-stu
 import { cookieOptions, isVisitorId, newVisitorId, tokenIsValid, VISITOR_COOKIE } from '../access';
 import { firstIssue } from '../schemas';
 
-export const LOCKED_MESSAGE = 'Creating images needs the access code. You can still browse everything.';
+export const LOCKED_MESSAGE = 'This browser is locked. Reload the page to enter the access code.';
 
 /** Answers are per visitor, so nothing in between may keep them, unless the handler says otherwise (images do). */
 const noStore = HttpEffect.appendPreResponseHandler((_request, response) =>
@@ -35,7 +35,7 @@ export const VisitorLayer = Layer.succeed(
   ),
 );
 
-/** Refuses with 403 unless the access cookie was made from a code that is still in ACCESS_CODES. */
+/** Refuses with 403 unless the access cookie was made from a code that is still in ACCESS_CODES. Every group but Session and Images uses it. */
 export const AccessLayer = Layer.succeed(
   Access,
   Access.of({

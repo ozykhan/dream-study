@@ -10,7 +10,7 @@ import { runApp } from '../src/runtime';
 import { labRuns, reimaginings } from '../src/db/schema';
 import { PRESETS } from '@dream-study/contract/presets';
 import { seed } from '../src/seed';
-import { call, getDb, locked, request, setupApp } from './helpers/app';
+import { call, getDb, request, setupApp, unlocked } from './helpers/app';
 
 let app: Awaited<ReturnType<typeof setupApp>>;
 let root: string;
@@ -46,7 +46,7 @@ describe('Dream images remade from the image', () => {
     assert.deepEqual(await runApp(seed(root)), { loaded: true });
     assert.deepEqual(await runApp(seed(root)), { loaded: false });
 
-    const re = await call(request('/api/reimagine', { cookies: locked() }));
+    const re = await call(request('/api/reimagine', { cookies: unlocked() }));
     const picks = Object.fromEntries(re.json.reimaginings.map((r: { id: string; after: { model: { id: string } } }) => [r.id, r.after.model.id]));
     assert.deepEqual(picks, {
       'seed-reimagine-shop-sign': 'flux-2-dev',
@@ -79,7 +79,7 @@ describe('Dream images remade from the image', () => {
     assert.deepEqual(await runApp(seed(root)), { loaded: true });
     assert.deepEqual(await runApp(seed(root)), { loaded: false });
 
-    const re = await call(request('/api/reimagine', { cookies: locked() }));
+    const re = await call(request('/api/reimagine', { cookies: unlocked() }));
     const picks = Object.fromEntries(re.json.reimaginings.map((r: { id: string; after: { model: { id: string } } }) => [r.id, r.after.model.id]));
     assert.deepEqual(picks, {
       'seed-reimagine-image-shop-sign': 'nano-banana-2-edit',

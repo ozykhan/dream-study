@@ -299,14 +299,15 @@ describe('chat fallbacks and safety', () => {
     assert.equal(fal.submits().length, 1);
   });
 
-  it('refuses a locked visitor before spending, but shows them their chat', async () => {
+  it('refuses a locked visitor before spending, and keeps their chat behind the code too', async () => {
     const r = await say('A red fox asleep in tall grass', {}, locked());
     assert.equal(r.status, 403);
     assert.equal(r.json.error, 'locked');
     assert.equal(mock.requests.length, 0);
     const chat = await call(request('/api/chat', { cookies: locked() }));
-    assert.equal(chat.status, 200);
-    assert.deepEqual(chat.json, { messages: [], suggestions: [], chips: null });
+    assert.equal(chat.status, 403);
+    const mine = await call(request('/api/chat', { cookies: unlocked() }));
+    assert.deepEqual(mine.json, { messages: [], suggestions: [], chips: null });
   });
 
   it('checks the message', async () => {

@@ -80,6 +80,16 @@ describe('access', () => {
     assert.equal(made.status, 202);
   });
 
+  it('stops after ten wrong codes from one IP, and a right code does not use up a try', async () => {
+    const from = (ip: string, code: string) => call(request('/api/unlock', { body: { code }, headers: { 'x-forwarded-for': ip } }));
+    for (let i = 0; i < 12; i++) assert.equal((await from('203.0.113.7', CODE)).status, 200);
+    for (let i = 0; i < 10; i++) assert.equal((await from('203.0.113.8', 'nope')).status, 401);
+    const blocked = await from('203.0.113.8', CODE);
+    assert.equal(blocked.status, 429);
+    assert.equal(blocked.json.error, 'rate_limited');
+    assert.equal((await from('203.0.113.9', CODE)).status, 200);
+  });
+
   it('rejects a cookie for a code that was removed', async () => {
     const before = process.env.ACCESS_CODES;
     process.env.ACCESS_CODES = 'second-code';
@@ -249,16 +259,16 @@ describe('create', () => {
     await waitForJobs();
     const other = await call(request(`/api/creations/${r.json.id}`, { cookies: unlocked(OTHER) }));
     assert.equal(other.status, 404);
-    const mine = await call(request('/api/creations', { cookies: locked() }));
+    const mine = await call(request('/api/creations', { cookies: unlocked() }));
     assert.equal(mine.json.creations.length, 1);
-    const theirs = await call(request('/api/creations', { cookies: locked(OTHER) }));
+    const theirs = await call(request('/api/creations', { cookies: unlocked(OTHER) }));
     assert.equal(theirs.json.creations.length, 0);
   });
 
   it('deletes a creation and its image', async () => {
     const r = await create({ prompt: 'A paper boat in a puddle' });
     const c = await finished(r.json.id);
-    const del = await call(request(`/api/creations/${c.id}`, { method: 'DELETE', cookies: locked() }));
+    const del = await call(request(`/api/creations/${c.id}`, { method: 'DELETE', cookies: unlocked() }));
     assert.equal(del.status, 200);
     const img = await call(request(c.image.url));
     assert.equal(img.status, 404);
@@ -380,17 +390,47 @@ describe('the API itself', () => {
   });
 
   it('gives a new browser a visitor id, and keeps the one it has', async () => {
-    const fresh = await call(request('/api/creations'));
+    const fresh = await call(request('/api/session'));
     assert.equal(fresh.status, 200);
-    assert.deepEqual(fresh.json.creations, []);
     assert.match(fresh.res.headers.get('set-cookie') ?? '', /ds_vid=[0-9a-f-]{36}.*HttpOnly/i);
-    const known = await call(request('/api/creations', { cookies: locked() }));
+    const known = await call(request('/api/session', { cookies: locked() }));
     assert.equal(known.res.headers.get('set-cookie'), null);
+    // An unlocked browser without a visitor id gets one too, and starts with nothing of its own.
+    const unlockedFresh = await call(request('/api/creations', { cookies: { ds_access: unlocked().ds_access } }));
+    assert.equal(unlockedFresh.status, 200);
+    assert.deepEqual(unlockedFresh.json.creations, []);
+    assert.match(unlockedFresh.res.headers.get('set-cookie') ?? '', /ds_vid=[0-9a-f-]{36}/);
+  });
+
+  it('keeps everything but the session and images behind the code', async () => {
+    const reads = ['/api/creations', '/api/creations/featured', '/api/creations/abc', '/api/chat', '/api/albums', '/api/albums/abc', '/api/lab', '/api/lab/abc', '/api/reimagine', '/api/reimagine/abc', '/api/evals/latest'];
+    for (const path of reads) {
+      const r = await call(request(path, { cookies: locked() }));
+      assert.equal(r.status, 403, path);
+      assert.equal(r.json.error, 'locked', path);
+      assert.equal((await call(request(path))).status, 403, `${path} without any cookie`);
+    }
+    const writes: Array<[string, string, unknown]> = [
+      ['DELETE', '/api/creations/abc', undefined],
+      ['DELETE', '/api/chat', undefined],
+      ['POST', '/api/albums', { name: 'Mine' }],
+      ['PATCH', '/api/albums/abc', { name: 'Mine' }],
+      ['DELETE', '/api/albums/abc', undefined],
+    ];
+    for (const [method, path, body] of writes) assert.equal((await call(request(path, { method, body, cookies: locked() }))).status, 403, `${method} ${path}`);
+    for (const path of ['/api/session', '/api/settings', '/api/budget', '/api/health', '/api/openapi.json', '/api/docs']) {
+      assert.equal((await call(request(path, { cookies: locked() }))).status, 200, path);
+    }
+    const made = await create({ prompt: 'A paper lantern on a pond' });
+    const c = await finished(made.json.id);
+    assert.equal((await call(request(c.image.url, { cookies: locked() }))).status, 200);
+    assert.equal((await call(request('/api/unlock', { body: { code: CODE }, cookies: locked() }))).status, 200);
   });
 
   it('tells caches not to keep answers, errors included', async () => {
     assert.equal((await call(request('/api/session', { cookies: locked() }))).res.headers.get('cache-control'), 'no-store');
-    assert.equal((await call(request('/api/creations/nope', { cookies: locked() }))).res.headers.get('cache-control'), 'no-store');
+    assert.equal((await call(request('/api/creations/nope', { cookies: unlocked() }))).res.headers.get('cache-control'), 'no-store');
+    assert.equal((await call(request('/api/creations', { cookies: locked() }))).res.headers.get('cache-control'), 'no-store');
     assert.equal((await create({ prompt: 'ab' })).res.headers.get('cache-control'), 'no-store');
   });
 
@@ -411,7 +451,7 @@ describe('the API itself', () => {
   });
 
   it('serves the last eval report, the OpenAPI description and the docs page', async () => {
-    const evals = await call(request('/api/evals/latest'));
+    const evals = await call(request('/api/evals/latest', { cookies: unlocked() }));
     assert.equal(evals.status, 200);
     assert.ok(evals.json.report.items.length > 0);
     assert.ok(evals.json.report.modes.some((m: { mode: string }) => m.mode === 'routed'));
@@ -428,7 +468,7 @@ describe('the API itself', () => {
     const missing = await call(request('/api/nothing-here'));
     assert.equal(missing.status, 404);
     assert.equal(missing.json.error, 'not_found');
-    const r = await call(request('/api/creations/no-such-id', { cookies: locked() }));
+    const r = await call(request('/api/creations/no-such-id', { cookies: unlocked() }));
     assert.equal(r.status, 404);
     assert.equal(r.json.message, 'No such creation.');
   });
@@ -468,41 +508,41 @@ describe('albums', () => {
   it('creates an album, adds and removes a creation, renames and deletes it', async () => {
     const made = await create({ prompt: 'A yellow kite over a beach' });
     const c = await finished(made.json.id);
-    const a = await call(request('/api/albums', { body: { name: 'Beach days' }, cookies: locked() }));
+    const a = await call(request('/api/albums', { body: { name: 'Beach days' }, cookies: unlocked() }));
     assert.equal(a.status, 201);
     const albumId = a.json.album.id;
 
-    const add = await call(request(`/api/albums/${albumId}/items`, { body: { creationId: c.id }, cookies: locked() }));
+    const add = await call(request(`/api/albums/${albumId}/items`, { body: { creationId: c.id }, cookies: unlocked() }));
     assert.equal(add.status, 201);
-    const again = await call(request(`/api/albums/${albumId}/items`, { body: { creationId: c.id }, cookies: locked() }));
+    const again = await call(request(`/api/albums/${albumId}/items`, { body: { creationId: c.id }, cookies: unlocked() }));
     assert.equal(again.status, 201);
 
-    const list = await call(request('/api/albums', { cookies: locked() }));
+    const list = await call(request('/api/albums', { cookies: unlocked() }));
     assert.equal(list.json.albums[0].count, 1);
     assert.match(list.json.albums[0].cover, /\?v=thumb$/);
 
-    const notMine = await call(request(`/api/albums/${albumId}`, { cookies: locked(OTHER) }));
+    const notMine = await call(request(`/api/albums/${albumId}`, { cookies: unlocked(OTHER) }));
     assert.equal(notMine.status, 404);
 
-    const renamed = await call(request(`/api/albums/${albumId}`, { method: 'PATCH', body: { name: 'Seaside' }, cookies: locked() }));
+    const renamed = await call(request(`/api/albums/${albumId}`, { method: 'PATCH', body: { name: 'Seaside' }, cookies: unlocked() }));
     assert.equal(renamed.status, 200);
-    const got = await call(request(`/api/albums/${albumId}`, { cookies: locked() }));
+    const got = await call(request(`/api/albums/${albumId}`, { cookies: unlocked() }));
     assert.equal(got.json.album.name, 'Seaside');
     assert.equal(got.json.album.items.length, 1);
 
-    const removed = await call(request(`/api/albums/${albumId}/items?creationId=${c.id}`, { method: 'DELETE', cookies: locked() }));
+    const removed = await call(request(`/api/albums/${albumId}/items?creationId=${c.id}`, { method: 'DELETE', cookies: unlocked() }));
     assert.equal(removed.status, 200);
-    const del = await call(request(`/api/albums/${albumId}`, { method: 'DELETE', cookies: locked() }));
+    const del = await call(request(`/api/albums/${albumId}`, { method: 'DELETE', cookies: unlocked() }));
     assert.equal(del.status, 200);
-    const gone = await call(request('/api/albums', { cookies: locked() }));
+    const gone = await call(request('/api/albums', { cookies: unlocked() }));
     assert.equal(gone.json.albums.length, 0);
   });
 
   it("won't add someone else's creation", async () => {
     const made = await create({ prompt: 'A snowy owl on a branch' }, unlocked(OTHER));
     await waitForJobs();
-    const a = await call(request('/api/albums', { body: { name: 'Birds' }, cookies: locked() }));
-    const add = await call(request(`/api/albums/${a.json.album.id}/items`, { body: { creationId: made.json.id }, cookies: locked() }));
+    const a = await call(request('/api/albums', { body: { name: 'Birds' }, cookies: unlocked() }));
+    const add = await call(request(`/api/albums/${a.json.album.id}/items`, { body: { creationId: made.json.id }, cookies: unlocked() }));
     assert.equal(add.status, 404);
   });
 });

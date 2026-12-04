@@ -236,8 +236,10 @@ h3 {
   color: var(--text);
   text-decoration: none;
 }
-.profile-strong {
-  color: var(--text);
+.profile-sep {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 0;
 }
 .profile-button {
   display: block;
@@ -1121,12 +1123,207 @@ tr:last-child td {
   font-size: 0.84rem;
 }
 
-.unlock {
-  max-width: 420px;
-  margin: 40px auto 0;
-  padding: 22px;
+/* ---------- unlock screen ---------- */
+
+/* The whole app sits behind it: a card on a slow wall of images we made. */
+.gate {
+  position: relative;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  padding: 32px 16px 24px;
+  overflow: hidden;
+  isolation: isolate;
+}
+.gate-wall {
+  position: absolute;
+  inset: -40px;
+  z-index: -2;
   display: grid;
-  gap: 14px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  transform: rotate(-4deg) scale(1.08);
+  opacity: 0.38;
+}
+/* Darkest behind the card, so the form reads; the images show at the edges. */
+.gate::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 46% 56% at 50% 50%, rgb(12 12 14 / 0.94) 0%, rgb(12 12 14 / 0.7) 55%, rgb(12 12 14 / 0.25) 100%),
+    linear-gradient(to bottom, rgb(12 12 14 / 0.6), transparent 22%, transparent 78%, rgb(12 12 14 / 0.8));
+}
+.gate-column {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: gate-drift 120s linear infinite;
+}
+.gate-column:nth-child(even) {
+  animation-direction: reverse;
+  margin-top: -90px;
+}
+.gate-column img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 12px;
+}
+@keyframes gate-drift {
+  to {
+    transform: translateY(calc(-50% - 6px));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gate-column {
+    animation: none;
+  }
+}
+
+.gate-card {
+  width: min(420px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 36px 32px 28px;
+  background: rgb(20 20 22 / 0.88);
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  box-shadow: 0 24px 64px rgb(0 0 0 / 0.55);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+.gate-brand {
+  margin: 0;
+  font-family: var(--serif);
+  font-style: italic;
+  font-weight: 400;
+  font-size: 44px;
+  line-height: 48px;
+  letter-spacing: -0.8px;
+}
+.gate-lede {
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 22px;
+  margin-top: -8px;
+}
+.gate-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.gate-label {
+  font-size: 10px;
+  line-height: 14px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.gate-input {
+  height: 48px;
+  width: 100%;
+  padding: 0 14px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font-family: var(--mono);
+  font-size: 14px;
+  color: var(--text);
+}
+.gate-input::placeholder {
+  color: var(--faint);
+}
+.gate-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.gate-input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.gate-error {
+  color: var(--danger);
+  font-size: 13px;
+  line-height: 18px;
+}
+.gate-btn {
+  margin-top: 6px;
+  height: 49px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--accent);
+  color: #fff;
+  font-family: var(--grotesk);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter 0.15s, background 0.15s;
+}
+.gate-btn:hover {
+  filter: brightness(1.08);
+  text-decoration: none;
+}
+.gate-btn:disabled {
+  background: var(--surface-3);
+  color: var(--faint);
+  cursor: not-allowed;
+  filter: none;
+}
+.gate-fine {
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+}
+.gate-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 16px;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+}
+@media (max-width: 640px) {
+  .gate {
+    justify-content: flex-start;
+    padding-top: 12vh;
+  }
+  .gate-wall {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .gate-column:nth-child(n + 4) {
+    display: none;
+  }
+  .gate-card {
+    padding: 28px 22px 22px;
+  }
+  .gate-brand {
+    font-size: 38px;
+    line-height: 42px;
+  }
+  /* 16 px keeps iOS from zooming in when the field takes focus. */
+  .gate-input {
+    font-size: 16px;
+  }
+  .gate-foot {
+    margin-top: auto;
+  }
 }
 
 
@@ -2035,12 +2232,6 @@ body:has(.chat) {
   font-size: 14px;
   line-height: 1.5;
   color: var(--muted);
-}
-.turn-featured-prompt {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 .turn-facts {
   display: flex;

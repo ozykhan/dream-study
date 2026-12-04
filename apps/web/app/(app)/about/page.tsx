@@ -73,7 +73,7 @@ export default async function AboutPage() {
 
         <h2>Guardrails</h2>
         <ul>
-          <li>Creating needs an access code; browsing does not.</li>
+          <li>The whole app sits behind an access code, and the backend refuses every page&apos;s data without it.</li>
           <li>
             Hard caps on fal spend, which pays for every image: ${falDailyCapUsd.toFixed(2)} a day and ${falTotalCapUsd.toFixed(2)} in total. The
             chat model on Singular has its own: ${dailyCapUsd.toFixed(2)} a day and ${totalCapUsd.toFixed(2)} in total. Renders in flight count at

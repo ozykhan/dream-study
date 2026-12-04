@@ -105,7 +105,7 @@ export function LabRunCard({ initial }: { initial: LabRunView }) {
   );
 }
 
-export function LabForm({ unlocked, initialPrompt }: { unlocked: boolean; initialPrompt: string }) {
+export function LabForm({ initialPrompt }: { initialPrompt: string }) {
   const [prompt, setPrompt] = useState(initialPrompt);
   const [presetId, setPresetId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -168,15 +168,9 @@ export function LabForm({ unlocked, initialPrompt }: { unlocked: boolean; initia
         {presetId && <p className="hint">This preset has an image saved from the Dream app, so Dream gets a column too.</p>}
         {error && <p className="error-text">{error}</p>}
         <div>
-          {unlocked ? (
-            <button type="submit" className="btn btn-primary" disabled={busy || prompt.trim().length < 3}>
-              {busy ? 'Starting…' : `Run both models · about ${formatUsd(both)}`}
-            </button>
-          ) : (
-            <Link className="btn btn-primary" href="/unlock">
-              Unlock to run the Lab
-            </Link>
-          )}
+          <button type="submit" className="btn btn-primary" disabled={busy || prompt.trim().length < 3}>
+            {busy ? 'Starting…' : `Run both models · about ${formatUsd(both)}`}
+          </button>
         </div>
       </form>
       {runs.map((r) => (

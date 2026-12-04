@@ -2,7 +2,7 @@
 
 An AI image app in the spirit of Dream, rebuilt on 2026 models. It picks a model for each prompt, says why, shows what each image took in time and money, and measures whether that routing pays off.
 
-Live demo: https://dream-study-vercel-proxy.vercel.app. Anyone can browse; making images needs an access code, and spend is capped per day and in total.
+Live demo: https://dream-study-vercel-proxy.vercel.app. It opens with an unlock screen that asks for an access code, and spend is capped per day and in total.
 
 ## What it does
 
@@ -30,7 +30,7 @@ All of it on 2026-12-04, through the same code the app runs. The images from a p
 
 The demo is public, so a stranger finding it must not cost money.
 
-- Making images needs an access code (`ACCESS_CODES`). Without one the app is browse-only.
+- The whole app needs an access code (`ACCESS_CODES`). A browser without the cookie that POST /api/unlock sets lands on the unlock screen (`apps/web/proxy.ts`), and the backend answers every endpoint but the session ones and the image bytes with 403. Taking a code out of `ACCESS_CODES` locks every browser that used it.
 - Hard caps on spend, per provider, per UTC day and in total: fal pays for every image (`FAL_DAILY_SPEND_CAP_USD`, `FAL_TOTAL_SPEND_CAP_USD`) and Singular for the chat model (`DAILY_SPEND_CAP_USD`, `TOTAL_SPEND_CAP_USD`). Renders in flight count at their price before they finish, so a burst can't slip past a cap. Without a fal key the app makes nothing.
 - A limit on images per visitor and per IP per rolling hour, on chat messages per visitor per hour (`HOURLY_MESSAGE_LIMIT`), and on renders in flight app-wide.
 - A chat message is checked against the caps and limits before the agent is called, and starts at most one image. The agent call is logged and counts toward the Singular caps. The agent's rewritten prompt goes through the same routing and safety check as a typed one, and a message the word check turns down never reaches the agent.

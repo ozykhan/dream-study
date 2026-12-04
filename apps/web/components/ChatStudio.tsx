@@ -1,7 +1,6 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatSeconds, formatUsd } from '@dream-study/contract/models';
 import { IDEAS } from '@dream-study/contract/presets';
@@ -167,28 +166,6 @@ function UserTurn({ text, photo, note }: { text: string; photo: string | null; n
   );
 }
 
-/** A featured image, for visitors without the code. */
-function FeaturedTurn({ c, onOpen }: { c: CreationView; onOpen: (v: Viewing) => void }) {
-  return (
-    <div className="turn turn-agent">
-      <div className="turn-row">
-        <TurnImage c={c} selected={false} onOpen={(full) => onOpen({ c: full, target: null })} />
-        <div className="turn-info">
-          <p className="turn-say turn-featured-prompt">{c.prompt}</p>
-          <div className="turn-facts">
-            <ModelPill c={c} />
-            <span className="turn-numbers">
-              {c.renderMs != null && `${formatSeconds(c.renderMs)} · `}
-              {formatUsd(c.costUsd)}
-            </span>
-          </div>
-          {c.routeReason && <span className="turn-why">{c.routeReason}.</span>}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 type Viewing = { c: CreationView; target: Target | null };
 
 /** An image full size over the page, with Edit (when it can be changed) and the creation page. */
@@ -241,15 +218,12 @@ function Lightbox({ v, editing, onEdit, onClose }: { v: Viewing; editing: boolea
  * the chat bar pinned to the bottom, and the spend line under it.
  */
 export function ChatStudio(props: {
-  unlocked: boolean;
   /** Photo input is on (the server has a fal key). */
   photos: boolean;
   thumbs: string[];
   chat: ChatView;
-  featured: ReadonlyArray<CreationView>;
   initial: { text: string; chips: Chips };
 }) {
-  const router = useRouter();
   const [messages, setMessages] = useState<ReadonlyArray<ChatMessageView>>(props.chat.messages);
   const [suggestions, setSuggestions] = useState<ReadonlyArray<string>>(props.chat.suggestions);
   const [chips, setChips] = useState<Chips>(props.initial.chips);
@@ -316,7 +290,7 @@ export function ChatStudio(props: {
 
   async function send(raw: string, opts: { action?: 'create' | 'edit'; targetId?: string | null } = {}) {
     const message = raw.trim();
-    if (!props.unlocked || sending) return;
+    if (sending) return;
     if (!message) return setError('Write a message first.');
     setError('');
     const usedPhoto = photo;
@@ -357,13 +331,6 @@ export function ChatStudio(props: {
     }
   }
 
-  async function unlock(code: string) {
-    setError('');
-    const res = await fetch('/api/unlock', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code }) });
-    if (!res.ok) return setError((await res.json().catch(() => null))?.message ?? "That code didn't work.");
-    router.refresh();
-  }
-
   const selectTarget = (t: Target) => {
     setTarget((cur) => (cur?.id === t.id ? null : t));
     input.current?.focus();
@@ -373,15 +340,13 @@ export function ChatStudio(props: {
   const ideas = suggestions.length > 0 ? suggestions : IDEAS.slice(0, 3);
   const edit = !!photo || !!target;
   const left = edit && photo ? budget?.photos?.leftUsd : budget?.leftUsd;
-  const spend = props.unlocked
-    ? `${priceLine(chips.model, edit)}${left != null ? ` · $${left.toFixed(2)} left today${edit && photo ? ' for photo edits' : ''}` : ''}`
-    : 'Browsing is open to everyone. Making images needs an access code.';
+  const spend = `${priceLine(chips.model, edit)}${left != null ? ` · $${left.toFixed(2)} left today${edit && photo ? ' for photo edits' : ''}` : ''}`;
 
   return (
     <div className="chat">
       <div className="chat-scroll" ref={scroller}>
         <div className="chat-thread">
-          {messages.length === 0 && !sending && props.unlocked && (
+          {messages.length === 0 && !sending && (
             <div className="chat-intro">
               <h1 className="serif-title">What should we make?</h1>
               <p>
@@ -389,17 +354,6 @@ export function ChatStudio(props: {
                 what it cost.
               </p>
             </div>
-          )}
-          {messages.length === 0 && !props.unlocked && (
-            <>
-              <div className="chat-intro">
-                <h1 className="serif-title">Made with Dream Study</h1>
-                <p>Each image shows the model that made it, why routing picked it, how long it took and what it cost. Enter the access code below to make your own.</p>
-              </div>
-              {props.featured.map((c) => (
-                <FeaturedTurn key={c.id} c={c} onOpen={setViewing} />
-              ))}
-            </>
           )}
           {messages.map((m) =>
             m.role === 'user' ? (
@@ -410,7 +364,7 @@ export function ChatStudio(props: {
                 m={m}
                 initial={m.creation}
                 selected={target?.id === m.creation.id}
-                onSelect={props.unlocked ? selectTarget : undefined}
+                onSelect={selectTarget}
                 onOpen={setViewing}
                 alternative={m.id === lastAgent?.id ? m.alternative : null}
                 onAlternative={(a) => send(a.text, { action: a.action, targetId: a.targetId })}
@@ -450,14 +404,13 @@ export function ChatStudio(props: {
               type="button"
               title={idea}
               disabled={!!sending}
-              onClick={() => (props.unlocked ? send(idea) : setError('Enter the access code first.'))}
+              onClick={() => send(idea)}
             >
               {idea}
             </button>
           ))}
         </div>
         <ChatBar
-          unlocked={props.unlocked}
           photos={props.photos}
           text={text}
           setText={setText}
@@ -471,7 +424,6 @@ export function ChatStudio(props: {
           thumbs={thumbs}
           busy={!!sending}
           onSend={() => send(text)}
-          onUnlock={unlock}
           inputRef={input}
         />
         {error && (

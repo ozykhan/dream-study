@@ -27,7 +27,11 @@ export class Visitor extends HttpApiMiddleware.Service<Visitor, { provides: Curr
 /** Turns a body that fails its Schema into a 400 that names the first problem, and anything unexpected into a JSON 500. */
 export class Errors extends HttpApiMiddleware.Service<Errors>()('dream-study/Errors', { error: [BadRequest, PayloadTooLarge] }) {}
 
-/** Anything that spends money needs the access cookie. */
+/**
+ * The access cookie, made by POST /api/unlock. Every group but Session and Images needs it: the
+ * whole app sits behind the unlock screen, and anything that spends money stays refused without it.
+ * Images stay open because their ids are random and a CDN keeps them for a year.
+ */
 export class Access extends HttpApiMiddleware.Service<Access>()('dream-study/Access', {
   error: Forbidden,
   security: { cookie: HttpApiSecurity.apiKey({ in: 'cookie', key: ACCESS_COOKIE }) },
@@ -80,9 +84,10 @@ export class CreationsApi extends HttpApiGroup.make('creations')
       payload: [CreateBody, PhotoEditForm],
       success: Schema.Struct({ id: Schema.String, creation: Schema.NullOr(CreationView) }).pipe(HttpApiSchema.status(202)),
       error: ApiErrors,
-    }).middleware(Access),
-    HttpApiEndpoint.post('enhance', '/enhance', { payload: EnhanceBody, success: Schema.Struct({ prompt: Schema.String }), error: ApiErrors }).middleware(Access),
+    }),
+    HttpApiEndpoint.post('enhance', '/enhance', { payload: EnhanceBody, success: Schema.Struct({ prompt: Schema.String }), error: ApiErrors }),
   )
+  .middleware(Access)
   .annotateMerge(OpenApi.annotations({ title: 'Creations', description: 'Render from a prompt or edit a photo, then poll the creation until it is done.' })) {}
 
 export class ChatApi extends HttpApiGroup.make('chat')
@@ -92,9 +97,10 @@ export class ChatApi extends HttpApiGroup.make('chat')
       payload: [ChatBody, ChatForm],
       success: ChatSent.pipe(HttpApiSchema.status(202)),
       error: ApiErrors,
-    }).middleware(Access),
+    }),
     HttpApiEndpoint.delete('reset', '/chat', { success: Ok }),
   )
+  .middleware(Access)
   .annotateMerge(
     OpenApi.annotations({
       title: 'Chat',
@@ -113,6 +119,7 @@ export class AlbumsApi extends HttpApiGroup.make('albums')
     HttpApiEndpoint.post('add', '/albums/:id/items', { params: id, payload: AlbumItemBody, success: Ok.pipe(HttpApiSchema.status(201)), error: ApiErrors }),
     HttpApiEndpoint.delete('take', '/albums/:id/items', { params: id, query: { creationId: Schema.optional(Schema.String) }, success: Ok, error: ApiErrors }),
   )
+  .middleware(Access)
   .annotateMerge(OpenApi.annotations({ title: 'Albums', description: "A browser's albums of its own and featured creations." })) {}
 
 export class LabApi extends HttpApiGroup.make('lab')
@@ -123,8 +130,9 @@ export class LabApi extends HttpApiGroup.make('lab')
       payload: LabBody,
       success: Schema.Struct({ id: Schema.String, run: Schema.NullOr(LabRunView) }).pipe(HttpApiSchema.status(202)),
       error: ApiErrors,
-    }).middleware(Access),
+    }),
   )
+  .middleware(Access)
   .annotateMerge(OpenApi.annotations({ title: 'Lab', description: 'One prompt on both models side by side.' })) {}
 
 export class ReimagineApi extends HttpApiGroup.make('reimagine')
@@ -135,8 +143,9 @@ export class ReimagineApi extends HttpApiGroup.make('reimagine')
       payload: ReimagineForm,
       success: Schema.Struct({ id: Schema.String, reimagining: Schema.NullOr(ReimagineView) }).pipe(HttpApiSchema.status(202)),
       error: ApiErrors,
-    }).middleware(Access),
+    }),
   )
+  .middleware(Access)
   .annotateMerge(OpenApi.annotations({ title: 'Reimagine', description: 'An old image remade with today’s models.' })) {}
 
 export class ImagesApi extends HttpApiGroup.make('images')
@@ -152,6 +161,7 @@ export class ImagesApi extends HttpApiGroup.make('images')
 
 export class EvalsApi extends HttpApiGroup.make('evals')
   .add(HttpApiEndpoint.get('latest', '/evals/latest', { success: Schema.Struct({ report: Schema.NullOr(EvalReport) }) }))
+  .middleware(Access)
   .annotateMerge(OpenApi.annotations({ title: 'Evals', description: 'The last eval report: text accuracy, time and cost for each routing policy.' })) {}
 
 export class Api extends HttpApi.make('dream-study')

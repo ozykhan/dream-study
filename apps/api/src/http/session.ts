@@ -12,15 +12,19 @@ import { refuse } from '../errors';
 import { appHandlers } from './answer';
 import { hasAccess } from './visitor';
 
-// Ten tries per IP per ten minutes, kept in memory (one instance).
-const attempts = new Map<string, number[]>();
+// Ten wrong codes per IP per ten minutes, kept in memory (one instance). A right code doesn't
+// count: the unlock screen is the way in, and visitors may share an IP.
+const misses = new Map<string, number[]>();
 
 function tooMany(ip: string): boolean {
   const now = Date.now();
-  const recent = (attempts.get(ip) ?? []).filter((t) => now - t < 600_000);
-  recent.push(now);
-  attempts.set(ip, recent);
-  return recent.length > 10;
+  const recent = (misses.get(ip) ?? []).filter((t) => now - t < 600_000);
+  misses.set(ip, recent);
+  return recent.length >= 10;
+}
+
+function missed(ip: string): void {
+  misses.set(ip, [...(misses.get(ip) ?? []), Date.now()]);
 }
 
 /** Sets or clears the access cookie on the answer. */
@@ -54,8 +58,12 @@ export const SessionHandlers = HttpApiBuilder.group(Api, 'session', (handlers) =
       .handle('unlock', ({ request, payload }) =>
         answer(
           Effect.gen(function* () {
-            if (tooMany(clientIp(request.headers) ?? 'unknown')) return yield* refuse(429, 'rate_limited', 'Too many tries. Wait ten minutes.');
-            if (!(yield* codeIsValid(payload.code))) return yield* refuse(401, 'wrong_code', "That code didn't work.");
+            const ip = clientIp(request.headers) ?? 'unknown';
+            if (tooMany(ip)) return yield* refuse(429, 'rate_limited', 'Too many tries. Wait ten minutes.');
+            if (!(yield* codeIsValid(payload.code))) {
+              missed(ip);
+              return yield* refuse(401, 'wrong_code', "That code didn't work.");
+            }
             yield* withAccessCookie(accessToken(payload.code));
             return { ok: true };
           }),

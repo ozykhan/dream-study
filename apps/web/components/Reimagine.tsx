@@ -99,7 +99,7 @@ export function ReimagineCard({ r }: { r: ReimagineView }) {
   );
 }
 
-export function ReimagineForm({ unlocked, photos }: { unlocked: boolean; photos: boolean }) {
+export function ReimagineForm({ photos }: { photos: boolean }) {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [prompt, setPrompt] = useState('');
@@ -107,14 +107,6 @@ export function ReimagineForm({ unlocked, photos }: { unlocked: boolean; photos:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const router = useRouter();
-
-  if (!unlocked) {
-    return (
-      <div className="notice">
-        Re-rendering your own old images needs the access code. <Link href="/unlock">Unlock</Link>
-      </div>
-    );
-  }
 
   return (
     <form

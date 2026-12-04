@@ -4,7 +4,7 @@
 // Browser code keeps plain fetch on /api/*, which Next forwards to the backend (next.config.ts).
 
 import { cookies } from 'next/headers';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { cache } from 'react';
 import { Effect, Predicate } from 'effect';
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http';
@@ -17,7 +17,8 @@ type Client = HttpApiClient.ForApi<typeof Api>;
 
 /**
  * Runs one or more calls on the backend as the browser asking. A failed call throws, and Next
- * shows its error page; a NotFound from the backend shows the 404 page instead.
+ * shows its error page; a NotFound from the backend shows the 404 page instead, and a locked
+ * browser (no access cookie, or one for a code that was removed) goes to the unlock screen.
  */
 export async function api<A, E>(call: (client: Client) => Effect.Effect<A, E>): Promise<A> {
   const cookie = (await cookies()).toString();
@@ -29,10 +30,11 @@ export async function api<A, E>(call: (client: Client) => Effect.Effect<A, E>): 
   if (exit._tag === 'Success') return exit.value;
   const failure = exit.cause.reasons.find((r) => r._tag === 'Fail');
   if (failure && Predicate.isTagged(failure.error, 'NotFound')) notFound();
+  if (failure && Predicate.isTagged(failure.error, 'Forbidden')) redirect('/unlock');
   throw new Error(`The backend call failed: ${String(failure?.error ?? 'defect')}`);
 }
 
-/** Whether this browser can create. Cached per request, so the layout and the page share one call. */
+/** Whether this browser's access cookie is good. Cached per request. */
 export const getSession = cache(() => api((c) => c.session.session()));
 
 /** How the backend is set up (photo input, caps, the repo link). Cached per request. */

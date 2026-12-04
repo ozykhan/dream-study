@@ -62,7 +62,6 @@ function RatioIcon({ w, h }: { w: number; h: number }) {
 
 export function CreateStudio(props: {
   mode: Mode;
-  unlocked: boolean;
   /** Photo input is on (the server has a fal key). */
   photos: boolean;
   thumbs: string[];
@@ -215,21 +214,19 @@ export function CreateStudio(props: {
         ) : (
           <label
             className="dropzone"
-            aria-disabled={!props.unlocked}
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
               e.preventDefault();
-              if (props.unlocked) pickPhoto(e.dataTransfer.files?.[0] ?? null);
+              pickPhoto(e.dataTransfer.files?.[0] ?? null);
             }}
           >
             <Icon name="imagePlus" size={22} strokeWidth={1.8} />
-            <span>{props.unlocked ? 'Drop a photo here or click to pick one' : 'Unlock to edit a photo'}</span>
+            <span>Drop a photo here or click to pick one</span>
             <span className="dropzone-sub">JPEG, PNG or WebP, up to 8 MB</span>
             <input
               type="file"
               accept="image/jpeg,image/png,image/webp"
               className="sr-only"
-              disabled={!props.unlocked}
               aria-label="Pick a photo to edit"
               onChange={(e) => {
                 pickPhoto(e.target.files?.[0] ?? null);
@@ -268,7 +265,7 @@ export function CreateStudio(props: {
         {editing && photoBox(true)}
         {editing && props.photos && galleryImages.length > 0 && (
           <div className="gallery-pick">
-            <button type="button" className="wide-btn" aria-expanded={picking} disabled={!props.unlocked} onClick={() => setPicking((p) => !p)}>
+            <button type="button" className="wide-btn" aria-expanded={picking} onClick={() => setPicking((p) => !p)}>
               <Icon name="image" size={14} />
               Pick from your gallery
             </button>
@@ -321,8 +318,8 @@ export function CreateStudio(props: {
               <button
                 type="button"
                 className="mini-btn"
-                disabled={!props.unlocked || enhancing || prompt.trim().length < 3}
-                title={props.unlocked ? 'Rewrite the prompt with more visual detail' : 'Unlock to use Enhance'}
+                disabled={enhancing || prompt.trim().length < 3}
+                title="Rewrite the prompt with more visual detail"
                 onClick={enhance}
               >
                 <Icon name="wand" size={12} />
@@ -431,17 +428,11 @@ export function CreateStudio(props: {
           </p>
         )}
         <div className="field">
-          {props.unlocked ? (
-            <button type="submit" className="go-btn" disabled={busy}>
-              <Icon name={photo ? 'pencil' : 'sparkles'} size={16} />
-              {busy ? (photo ? 'Uploading…' : 'Starting…') : photo ? 'Edit photo' : 'Create'}
-            </button>
-          ) : (
-            <Link className="go-btn" href="/unlock">
-              {editing ? 'Unlock to edit' : 'Unlock to create'}
-            </Link>
-          )}
-          <p className="go-note">{props.unlocked ? estimate : 'Browsing is open to everyone. Creating needs an access code.'}</p>
+          <button type="submit" className="go-btn" disabled={busy}>
+            <Icon name={photo ? 'pencil' : 'sparkles'} size={16} />
+            {busy ? (photo ? 'Uploading…' : 'Starting…') : photo ? 'Edit photo' : 'Create'}
+          </button>
+          <p className="go-note">{estimate}</p>
         </div>
         <p className="panel-fine">An independent study of the Dream app, not an official Dream product.</p>
       </form>

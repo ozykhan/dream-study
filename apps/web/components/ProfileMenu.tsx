@@ -14,7 +14,7 @@ const PAGES = [
 ];
 
 /** The round button on the right of the top bar, with the pages that are not tabs and what is left to spend. */
-export function ProfileMenu({ unlocked, repoUrl }: { unlocked: boolean; repoUrl: string }) {
+export function ProfileMenu({ repoUrl }: { repoUrl: string }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const path = usePathname();
@@ -26,6 +26,13 @@ export function ProfileMenu({ unlocked, repoUrl }: { unlocked: boolean; repoUrl:
     await fetch('/api/chat', { method: 'DELETE' }).catch(() => null);
     if (path !== '/') router.push('/');
     router.refresh();
+  }
+
+  /** Forgets the access code on this browser, so the next visit starts at the unlock screen. */
+  async function lock() {
+    setOpen(false);
+    await fetch('/api/unlock', { method: 'DELETE' }).catch(() => null);
+    window.location.assign('/unlock');
   }
 
   useEffect(() => setOpen(false), [path]);
@@ -45,13 +52,8 @@ export function ProfileMenu({ unlocked, repoUrl }: { unlocked: boolean; repoUrl:
       </button>
       {open && (
         <div className="profile-pop" role="menu">
-          <div className="profile-head">{unlocked ? 'Unlocked: this browser can create' : 'Browsing as a guest'}</div>
+          <div className="profile-head">Unlocked on this browser</div>
           <BudgetLines />
-          {!unlocked && (
-            <Link role="menuitem" href="/unlock" className="profile-item profile-strong">
-              Unlock with a code
-            </Link>
-          )}
           <button type="button" role="menuitem" className="profile-item profile-button" onClick={newChat}>
             New chat
           </button>
@@ -63,6 +65,10 @@ export function ProfileMenu({ unlocked, repoUrl }: { unlocked: boolean; repoUrl:
           <a role="menuitem" href={repoUrl} className="profile-item">
             Source code
           </a>
+          <div className="profile-sep" role="separator" />
+          <button type="button" role="menuitem" className="profile-item profile-button" onClick={lock}>
+            Lock this browser
+          </button>
         </div>
       )}
     </div>

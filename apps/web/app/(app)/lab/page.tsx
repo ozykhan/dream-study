@@ -1,12 +1,12 @@
 import type { Metadata } from 'next';
 import { LabForm, LabRunCard } from '@/components/Lab';
-import { api, getSession } from '@/lib/api';
+import { api } from '@/lib/api';
 
 export const metadata: Metadata = { title: 'Lab' };
 
 export default async function LabPage({ searchParams }: { searchParams: Promise<{ prompt?: string }> }) {
   const { prompt } = await searchParams;
-  const [{ unlocked }, { runs }] = await Promise.all([getSession(), api((c) => c.lab.list())]);
+  const { runs } = await api((c) => c.lab.list());
   return (
     <>
       <div className="page-head">
@@ -19,7 +19,7 @@ export default async function LabPage({ searchParams }: { searchParams: Promise<
         </div>
       </div>
       <div style={{ display: 'grid', gap: 18 }}>
-        <LabForm unlocked={unlocked} initialPrompt={typeof prompt === 'string' ? prompt.slice(0, 1000) : ''} />
+        <LabForm initialPrompt={typeof prompt === 'string' ? prompt.slice(0, 1000) : ''} />
         <section className="section" aria-label="Earlier runs">
           <h2>Earlier runs</h2>
           {runs.map((r) => (

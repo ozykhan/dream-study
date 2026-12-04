@@ -51,10 +51,9 @@ type Menu = 'style' | 'aspect' | 'model' | null;
 
 /**
  * The chat bar: the text input on top, and under it + (attach a photo), the Style, Aspect and
- * Model chips and Send. Locked visitors get the access code field in place of the input.
+ * Model chips and Send.
  */
 export function ChatBar(props: {
-  unlocked: boolean;
   photos: boolean;
   text: string;
   setText: (t: string) => void;
@@ -68,13 +67,11 @@ export function ChatBar(props: {
   thumbs: Set<string>;
   busy: boolean;
   onSend: () => void;
-  onUnlock: (code: string) => void;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
 }) {
   const [menu, setMenu] = useState<Menu>(null);
   const [anchor, setAnchor] = useState(0);
   const [moreStyles, setMoreStyles] = useState(() => STYLES.findIndex((s) => s.id === props.chips.styleId) >= FIRST_STYLES);
-  const [code, setCode] = useState('');
   const box = useRef<HTMLFormElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -135,8 +132,7 @@ export function ChatBar(props: {
       onSubmit={(e) => {
         e.preventDefault();
         setMenu(null);
-        if (props.unlocked) props.onSend();
-        else if (code.trim()) props.onUnlock(code.trim());
+        props.onSend();
       }}
     >
       {props.photo && (
@@ -159,45 +155,26 @@ export function ChatBar(props: {
         </div>
       )}
 
-      {props.unlocked ? (
-        <>
-          <label htmlFor="chat-input" className="sr-only">
-            Message
-          </label>
-          <textarea
-            id="chat-input"
-            ref={props.inputRef}
-            className="bar-input"
-            rows={1}
-            maxLength={1000}
-            placeholder={placeholder}
-            value={props.text}
-            onChange={(e) => props.setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                setMenu(null);
-                props.onSend();
-              }
-            }}
-          />
-        </>
-      ) : (
-        <>
-          <label htmlFor="chat-code" className="sr-only">
-            Access code
-          </label>
-          <input
-            id="chat-code"
-            className="bar-input"
-            type="password"
-            autoComplete="off"
-            placeholder="Enter the access code to start"
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-          />
-        </>
-      )}
+      <label htmlFor="chat-input" className="sr-only">
+        Message
+      </label>
+      <textarea
+        id="chat-input"
+        ref={props.inputRef}
+        className="bar-input"
+        rows={1}
+        maxLength={1000}
+        placeholder={placeholder}
+        value={props.text}
+        onChange={(e) => props.setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            setMenu(null);
+            props.onSend();
+          }
+        }}
+      />
 
       <div className="bar-controls">
         <div className="bar-chips">
@@ -206,7 +183,7 @@ export function ChatBar(props: {
             className="bar-plus"
             aria-label={props.photos ? 'Attach a photo to edit' : 'Photo edits are off on this server'}
             title={props.photos ? 'Attach a photo to edit' : 'Photo edits are off on this server'}
-            disabled={!props.unlocked || !props.photos}
+            disabled={!props.photos}
             onClick={() => fileInput.current?.click()}
           >
             <Icon name="plus" size={16} />
@@ -250,7 +227,7 @@ export function ChatBar(props: {
             </span>,
           )}
         </div>
-        <button type="submit" className="bar-send" aria-label={props.unlocked ? 'Send' : 'Unlock'} disabled={props.busy || (props.unlocked ? !props.text.trim() : !code.trim())}>
+        <button type="submit" className="bar-send" aria-label="Send" disabled={props.busy || !props.text.trim()}>
           <Icon name="arrowUp" size={18} />
         </button>
       </div>
