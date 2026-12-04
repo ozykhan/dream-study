@@ -1,5 +1,5 @@
-// Client for fal's queue API, used for photo edits because Singular takes no image input.
-// Submit to https://queue.fal.run/<model id>, poll the status URL, then fetch the result.
+// Client for fal's queue API, which makes every image: from a prompt (FLUX.2 [dev], GPT Image 2)
+// and from a photo (the edit models). Submit to https://queue.fal.run/<model id>, poll the status URL, then fetch the result.
 // The queue waits when the account is at its concurrency limit, where fal.run would answer 429.
 // The status, result and cancel URLs come from the submit response: fal builds them from the
 // owner and app only (fal-ai/flux-2, not fal-ai/flux-2/edit) and answers 405 otherwise.
@@ -11,10 +11,10 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http';
 import { planSize, type AspectId } from '@dream-study/contract/aspect';
 import { AppConfig } from './config';
 import { FalError, type ModelErrorCode } from './errors';
-import { EDIT_MODELS, IMAGE_MODELS, type EditModelId } from '@dream-study/contract/models';
+import { EDIT_MODELS, GPT_IMAGE_QUALITY, IMAGE_MODELS, type EditModelId, type ImageModelId } from '@dream-study/contract/models';
 
 const FRIENDLY: Record<ModelErrorCode, string> = {
-  no_key: 'Photo input is off: the server has no fal key set.',
+  no_key: 'Making images is off: the server has no fal key set.',
   auth: 'fal did not accept the key.',
   balance: 'The fal balance is used up.',
   rate_limited: 'fal is turning requests away right now. Try again in a minute.',
@@ -110,9 +110,17 @@ export function buildEditInput(modelId: EditModelId, args: { prompt: string; ima
   };
 }
 
+/** What each text-to-image model takes: both an exact size; GPT Image 2 also its quality, which sets its price. */
+export function buildImageInput(modelId: ImageModelId, args: { prompt: string; width: number; height: number }): Record<string, unknown> {
+  const common = { prompt: args.prompt, image_size: { width: args.width, height: args.height }, num_images: 1, output_format: 'jpeg', sync_mode: true };
+  if (modelId === 'gpt-image-2') return { ...common, quality: GPT_IMAGE_QUALITY };
+  return { ...common, enable_safety_checker: true };
+}
+
 export type FalResult = { bytes: Buffer; ms: number; requestId: string; description?: string };
 
 export type FalRunArgs = { endpoint: string; input: Record<string, unknown>; timeoutMs?: number; pollMs?: number };
+export type ImageArgs = { model: ImageModelId; prompt: string; width: number; height: number; timeoutMs?: number; pollMs?: number };
 export type EditArgs = { model: EditModelId; prompt: string; imageUri: string; aspect: AspectId; timeoutMs?: number; pollMs?: number };
 
 type Answer = { status: number; ok: boolean; text: string; errorType: string | null };
@@ -135,6 +143,8 @@ export class Fal extends Context.Service<
      * is queued are not billed; once it is queued, a failure may be (fal can bill 422s).
      */
     run(args: FalRunArgs): Effect.Effect<FalResult, FalError>;
+    /** One image from a prompt on the given model, at a size from its list. */
+    generateImage(args: ImageArgs): Effect.Effect<FalResult, FalError>;
     /** One photo edit on the given model. */
     editImage(args: EditArgs): Effect.Effect<FalResult, FalError>;
   }
@@ -248,10 +258,13 @@ export class Fal extends Context.Service<
         return { bytes, ms, requestId: submit.request_id, description: json.description } satisfies FalResult;
       });
 
+      const generateImage = (args: ImageArgs) =>
+        run({ endpoint: IMAGE_MODELS[args.model].endpoint, input: buildImageInput(args.model, args), timeoutMs: args.timeoutMs, pollMs: args.pollMs });
+
       const editImage = (args: EditArgs) =>
         run({ endpoint: EDIT_MODELS[args.model].endpoint, input: buildEditInput(args.model, args), timeoutMs: args.timeoutMs, pollMs: args.pollMs });
 
-      return Fal.of({ run, editImage });
+      return Fal.of({ run, generateImage, editImage });
     }),
   ).pipe(Layer.provide(FetchHttpClient.layer));
 }

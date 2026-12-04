@@ -7,7 +7,7 @@ import { agentMessages, alternativeFromReply, cleanSubject, fallbackPlan, parseA
 import { cropBox, planSize } from '@dream-study/contract/aspect';
 import { CritiqueUnreadable, parseCritique } from '../src/critic';
 import { scoreText } from '../src/evals';
-import { buildEditInput, classifyFal, decodeDataUri, toDataUri } from '../src/fal';
+import { buildEditInput, buildImageInput, classifyFal, decodeDataUri, toDataUri } from '../src/fal';
 import { editSourceUri, prepareImage, sniffImageType } from '../src/images';
 import { chatCostUsd, formatSeconds, formatUsd, IMAGE_MODELS } from '@dream-study/contract/models';
 import { decide, objectName, ruleSignals } from '../src/router';
@@ -97,18 +97,34 @@ describe('safety rules', () => {
 });
 
 describe('sizes and crops', () => {
-  it('asks FLUX.2 for the exact ratio and GPT Image 2 for the closest one', () => {
+  it('asks both models for the exact ratio of every aspect', () => {
     assert.deepEqual(planSize(IMAGE_MODELS['flux-2-dev'], '16:9'), { size: '1280x720', width: 1280, height: 720, crop: null });
     assert.deepEqual(planSize(IMAGE_MODELS['flux-2-dev'], '3:4').crop, null);
     const gpt = planSize(IMAGE_MODELS['gpt-image-2'], '9:16');
-    assert.equal(gpt.size, '1024x1536');
-    assert.deepEqual(gpt.crop, { width: 864, height: 1536 });
-    assert.equal(planSize(IMAGE_MODELS['gpt-image-2'], '4:3').size, '1536x1024');
-    assert.equal(planSize(IMAGE_MODELS['gpt-image-2'], '1:1').crop, null);
+    assert.equal(gpt.size, '720x1280');
+    assert.equal(gpt.crop, null);
+    for (const aspect of ['1:1', '3:4', '4:3', '9:16', '16:9', '2:3', '3:2'] as const) {
+      assert.equal(planSize(IMAGE_MODELS['flux-2-dev'], aspect).crop, null, aspect);
+      assert.equal(planSize(IMAGE_MODELS['gpt-image-2'], aspect).crop, null, aspect);
+    }
   });
 
-  it('every FLUX.2 size is a multiple of 16', () => {
-    for (const [w, h] of IMAGE_MODELS['flux-2-dev'].sizes) assert.ok(w % 16 === 0 && h % 16 === 0, `${w}x${h}`);
+  it('every size fits what fal takes and the price the app counts', () => {
+    for (const model of Object.values(IMAGE_MODELS)) {
+      for (const [w, h] of model.sizes) {
+        assert.ok(w % 16 === 0 && h % 16 === 0, `${model.id} ${w}x${h}`);
+        // FLUX.2 bills per megapixel, rounded up; GPT Image 2 needs at least 655,360 pixels and costs more with more.
+        assert.ok(w * h <= 1024 * 1024, `${model.id} ${w}x${h} is over 1 MP`);
+        if (model.id === 'gpt-image-2') assert.ok(w * h >= 655_360, `${w}x${h} is too small for GPT Image 2`);
+      }
+    }
+  });
+
+  it('asks fal for an exact size, and GPT Image 2 for medium quality', () => {
+    const flux = buildImageInput('flux-2-dev', { prompt: 'p', width: 1280, height: 720 });
+    assert.deepEqual(flux, { prompt: 'p', image_size: { width: 1280, height: 720 }, num_images: 1, output_format: 'jpeg', sync_mode: true, enable_safety_checker: true });
+    const gpt = buildImageInput('gpt-image-2', { prompt: 'p', width: 720, height: 1280 });
+    assert.deepEqual(gpt, { prompt: 'p', image_size: { width: 720, height: 1280 }, num_images: 1, output_format: 'jpeg', sync_mode: true, quality: 'medium' });
   });
 
   it('crop boxes keep the full short side', () => {
@@ -377,7 +393,7 @@ describe('chat agent answers', () => {
   });
 
   it('says so when edits are off or used up', () => {
-    assert.match(planFromAnswer(answer({ action: 'edit', prompt: 'x y z' }), ctx({ edits: 'used_up' })).reply, /photo edit budget is used up/);
+    assert.match(planFromAnswer(answer({ action: 'edit', prompt: 'x y z' }), ctx({ edits: 'used_up' })).reply, /too little left for an edit/);
     assert.equal(planFromAnswer(answer({ action: 'create', alternative: 'edit' }), ctx({ edits: 'off' })).alternative, null);
   });
 
@@ -399,8 +415,8 @@ describe('chat agent answers', () => {
 
   it('shows the agent the chips, the images and the message, and no keys or other budgets', () => {
     const [system, user] = agentMessages(ctx({ history: [{ role: 'user', text: 'A fox', photo: false }] }));
-    assert.match(String(system.content), /Left to spend today across the app: \$0\.41/);
-    assert.match(String(system.content), /\$0\.0215/);
+    assert.match(String(system.content), /Left to spend on images today across the app: \$0\.41/);
+    assert.match(String(system.content), /Every image is made on fal\. FLUX\.2 \[dev\] \(\$0\.012/);
     assert.match(String(user.content), /^Chips: style none, aspect 1:1, model auto$/m);
     assert.match(String(user.content), /^Latest image: image lighthouse/m);
     assert.match(String(user.content), /<<<\na dog on the beach\n>>>$/);

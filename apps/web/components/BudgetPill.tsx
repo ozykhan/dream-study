@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 
 type ProviderBudget = { spentUsd: number; capUsd: number; leftUsd: number; totalSpentUsd: number; totalCapUsd: number };
-type Budget = ProviderBudget & { resetsAt: string; photos: ProviderBudget | null };
+/** fal's budget (every image) at the top level; `messages` is Singular's (chat calls), missing from older backends. */
+type Budget = ProviderBudget & { resetsAt: string; photos: ProviderBudget | null; messages?: ProviderBudget };
 
 export const BUDGET_EVENT = 'budget:refresh';
 
@@ -29,18 +30,18 @@ export function useBudget(): Budget | null {
   return b;
 }
 
-/** What is left to spend today, on Singular and (for photo edits) fal, as lines for the profile menu. */
+/** What is left to spend today, on fal (every image) and Singular (the chat model), as lines for the profile menu. */
 export function BudgetLines() {
   const b = useBudget();
   if (!b) return null;
   return (
     <div className="menu-budget">
-      <span title={`Singular spend across everyone. Today: ${usd(b.spentUsd)} of ${usd(b.capUsd)} (resets 00:00 UTC). In total: ${usd(b.totalSpentUsd)} of ${usd(b.totalCapUsd)}.`}>
+      <span title={`Images and photo edits on fal, across everyone. Today: ${usd(b.spentUsd)} of ${usd(b.capUsd)} (resets 00:00 UTC). In total: ${usd(b.totalSpentUsd)} of ${usd(b.totalCapUsd)}.`}>
         Images left today <strong>{usd(b.leftUsd)}</strong>
       </span>
-      {b.photos && (
-        <span title={`Photo edits on fal. Today: ${usd(b.photos.spentUsd)} of ${usd(b.photos.capUsd)}. In total: ${usd(b.photos.totalSpentUsd)} of ${usd(b.photos.totalCapUsd)}.`}>
-          Photo edits left today <strong>{usd(b.photos.leftUsd)}</strong>
+      {b.messages && (
+        <span title={`The chat model on Singular, across everyone. Today: ${usd(b.messages.spentUsd)} of ${usd(b.messages.capUsd)}. In total: ${usd(b.messages.totalSpentUsd)} of ${usd(b.messages.totalCapUsd)}.`}>
+          Chat left today <strong>{usd(b.messages.leftUsd)}</strong>
         </span>
       )}
     </div>

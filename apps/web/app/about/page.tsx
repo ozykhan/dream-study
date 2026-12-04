@@ -24,7 +24,7 @@ export default async function AboutPage() {
         <ul>
           <li>The same flow: write a prompt, pick a style, pick a shape, press Create. Enhance rewrites the prompt with more visual detail first.</li>
           <li>
-            Each prompt goes to the model that suits it. {fast.label} by {fast.maker} makes most images in about {fast.measuredSeconds[0]}-
+            Each prompt goes to the model that suits it, and every image is made on fal. {fast.label} by {fast.maker} makes most images in about {fast.measuredSeconds[0]}-
             {fast.measuredSeconds[1]} s for {formatUsd(fast.pricePerImageUsd)}. {best.label} by {best.maker} takes {best.measuredSeconds[0]}-
             {best.measuredSeconds[1]} s and costs {formatUsd(best.pricePerImageUsd)}, so it is only used when the image needs a fiddly object such as a
             musical instrument, or three or more people. Text used to send an image there too, until the <Link href="/evals">evals</Link> showed{' '}
@@ -32,7 +32,7 @@ export default async function AboutPage() {
             long it took and what it cost.
           </li>
           <li>
-            Start from a photo: upload one and say what to change. Edits run on fal, routed the same way: {fastEdit.label} for most edits (
+            Start from a photo: upload one and say what to change. Edits are routed the same way: {fastEdit.label} for most edits (
             {fastEdit.pricing}, so about {formatUsd(fastEdit.pricePerImageUsd)}), {bestEdit.label} by {bestEdit.maker} ({bestEdit.pricing}) when the
             edit needs readable text, a fiddly object or three or more people. The classifier also looks at the photo.
           </li>
@@ -75,24 +75,28 @@ export default async function AboutPage() {
         <ul>
           <li>Creating needs an access code; browsing does not.</li>
           <li>
-            Hard caps on Singular spend: ${dailyCapUsd.toFixed(2)} a day and ${totalCapUsd.toFixed(2)} in total. Photo edits on fal have their
-            own: ${falDailyCapUsd.toFixed(2)} a day and ${falTotalCapUsd.toFixed(2)} in total. Renders in flight count at their full estimate, so
-            the caps hold even under load.
+            Hard caps on fal spend, which pays for every image: ${falDailyCapUsd.toFixed(2)} a day and ${falTotalCapUsd.toFixed(2)} in total. The
+            chat model on Singular has its own: ${dailyCapUsd.toFixed(2)} a day and ${totalCapUsd.toFixed(2)} in total. Renders in flight count at
+            their full estimate, so the caps hold even under load.
           </li>
           <li>At most {hourlyImageLimit} images an hour per browser and per IP address.</li>
           <li>A word check and the classifier block unsafe prompts before anything is spent; the image models have their own filters too.</li>
         </ul>
 
-        <h2>What Singular can&apos;t do yet</h2>
+        <h2>Why every image is made on fal</h2>
         <ul>
           <li>
-            No image input. <code>POST /v1/images/edits</code> answers HTTP 501 (&quot;endpoint not offered by this gateway&quot;), and an upload
-            over about 2 MB gets HTTP 413. So photo edits and Reimagine go through fal instead.
+            Singular takes no image input. <code>POST /v1/images/edits</code> answers HTTP 501 (&quot;endpoint not offered by this gateway&quot;),
+            and an upload over about 2 MB gets HTTP 413. So photo edits and Reimagine always went through fal.
           </li>
           <li>
-            <code>GET /v1/models</code> lists only <code>auto</code>, so model ids come from the web catalog.
+            Images from a prompt went through Singular until 2026-12-04. Now they are made on fal too, so one provider and one budget pay for
+            every image, and Singular runs only the chat model: the chat on Create, the classifier, Enhance and the critic.
           </li>
-          <li>Image responses carry no cost, so the costs shown are catalog prices.</li>
+          <li>
+            fal returns no cost with an image, so the costs shown are fal&apos;s list prices. It bills {best.label} by tokens; the app asks for
+            medium quality and counts about {formatUsd(best.pricePerImageUsd)} an image.
+          </li>
         </ul>
 
         <h2>How it is built</h2>
@@ -100,8 +104,9 @@ export default async function AboutPage() {
           Two parts. The pages are Next.js 16 and React 19, on Vercel, and hold no keys. The backend is an Effect HTTP API on Railway, with
           Postgres through Drizzle (images are stored in the database); it holds the keys, the access codes and the spend caps. Renders run in
           the backend after the request returns, and the page polls for them. The API is described in one typed contract that both parts
-          import, with its <a href="/api/docs">reference here</a>. Photo edits use fal&apos;s queue API with the photo sent inline and payload
-          storage off, so photos are not kept on fal. Tests run against a mock Singular and an in-memory Postgres.{' '}
+          import, with its <a href="/api/docs">reference here</a>. Images are made through fal&apos;s queue API, with photos sent and images
+          returned inline and payload storage off, so nothing is kept on fal. Tests run against a mock Singular, a mock fal and an in-memory
+          Postgres.{' '}
           <a href={repoUrl}>Source code</a>.
         </p>
       </div>

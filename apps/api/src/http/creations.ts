@@ -95,7 +95,7 @@ export const CreationsHandlers = HttpApiBuilder.group(Api, 'creations', (handler
         answer(
           Effect.gen(function* () {
             yield* checkPrompt(payload.prompt);
-            if ((yield* budget()).leftUsd < 0.01) return yield* refuse(429, 'budget', "Today's budget is used up. It resets at 00:00 UTC.");
+            if ((yield* budget()).messages.leftUsd < 0.01) return yield* refuse(429, 'budget', "Today's budget for the chat model is used up. It resets at 00:00 UTC.");
             const out = yield* enhancePrompt(payload.prompt).pipe(
               Effect.mapError((err) => refuse(502, 'enhance_failed', err._tag === 'SingularError' ? err.message : 'Enhance is not available right now.')),
             );

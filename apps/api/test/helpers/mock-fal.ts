@@ -10,16 +10,18 @@ import { mockImage } from './mock-image';
 
 export const TEST_FAL_KEY = 'test-fal-key';
 
-const ENDPOINTS = new Set(['fal-ai/flux-2', 'fal-ai/flux-2/edit', 'fal-ai/nano-banana-2/edit']);
-/** FLUX.2 [dev] text to image (scripts/style-thumbs.ts) and its edit take image_size; Nano Banana takes aspect_ratio. */
+const ENDPOINTS = new Set(['fal-ai/flux-2', 'openai/gpt-image-2', 'fal-ai/flux-2/edit', 'fal-ai/nano-banana-2/edit']);
+/** FLUX.2 [dev] (text to image and edit) has a safety checker that flags instead of failing. */
 const isFlux = (endpoint: string) => endpoint.startsWith('fal-ai/flux-2');
+/** FLUX.2 and GPT Image 2 take image_size; Nano Banana takes aspect_ratio. */
+const takesSize = (endpoint: string) => isFlux(endpoint) || endpoint === 'openai/gpt-image-2';
 
 export type FalRecorded = { method: string; path: string; body: Record<string, unknown>; headers: http.IncomingHttpHeaders; at: number };
 type Job = { endpoint: string; body: Record<string, unknown>; readyAt: number; cancelled: boolean };
 type Reply = { status: number; body: unknown };
 
 function dims(endpoint: string, body: Record<string, unknown>): [number, number] {
-  if (isFlux(endpoint)) {
+  if (takesSize(endpoint)) {
     const size = body.image_size as { width?: number; height?: number } | undefined;
     return [size?.width ?? 1024, size?.height ?? 1024];
   }
@@ -34,7 +36,8 @@ async function result(job: Job): Promise<Reply> {
     return { status: 422, body: { detail: [{ loc: ['body', 'prompt'], msg: 'The content could not be processed because it violated content policy.', type: 'content_policy_violation' }] } };
   }
   if (prompt.includes('[fal-500]')) return { status: 500, body: { detail: 'Internal server error', error_type: 'internal_error' } };
-  const [w, h] = dims(job.endpoint, job.body);
+  // [square-only] answers a square whatever was asked (256x256, like every mock image a quarter size), to check the app crops to the shape picked.
+  const [w, h] = prompt.includes('[square-only]') ? [1024, 1024] : dims(job.endpoint, job.body);
   const nsfw = prompt.includes('[fal-flagged]') && isFlux(job.endpoint);
   // Small images keep tests fast; the ratio is what matters.
   const bytes = nsfw

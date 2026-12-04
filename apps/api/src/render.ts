@@ -11,14 +11,11 @@ import { editModel, IMAGE_MODELS, imageModel, type ImageModelId } from '@dream-s
 import { reimagineEditPrompt } from './prompts';
 import { routePrompt, type RouteResult } from './router';
 import { blockedMessage } from './safety';
-import { Singular } from './singular';
-
-const SIZE_ERROR = /size|dimension|width|height|resolution|aspect/i;
 
 /**
- * Takes a creation in `routing` state through safety, model choice and the render.
+ * Takes a creation in `routing` state through safety, model choice and the render, all on fal.
  * Lab lanes arrive with their model already set and skip routing. Creations with a source
- * photo are edits on fal; the rest render from the prompt on Singular.
+ * photo are edits; the rest render from the prompt.
  */
 export const runCreation = Effect.fn('runCreation')(function* (id: string) {
   const [c] = yield* query((db) => db.select().from(creations).where(eq(creations.id, id)));
@@ -51,19 +48,9 @@ export const runCreation = Effect.fn('runCreation')(function* (id: string) {
       .where(eq(creations.id, id)),
   );
 
-  const singular = yield* Singular;
-  let sizeFallback = false;
+  const fal = yield* Fal;
   yield* Effect.gen(function* () {
-    const out = yield* singular.generateImage({ model: modelId, prompt: c.finalPrompt, size: plan.size }).pipe(
-      // If Singular turns down a non-square size, render square and crop.
-      Effect.catchIf(
-        (err) => err.code === 'bad_request' && plan.size !== '1024x1024' && SIZE_ERROR.test(err.detail),
-        () => {
-          sizeFallback = true;
-          return singular.generateImage({ model: modelId, prompt: c.finalPrompt, size: '1024x1024' });
-        },
-      ),
-    );
+    const out = yield* fal.generateImage({ model: modelId, prompt: c.finalPrompt, width: plan.width, height: plan.height });
     const prepared = yield* prepareImage(out.bytes, aspectRatio(aspect));
     const imageId = yield* saveImage(prepared);
     yield* query((db) =>
@@ -77,13 +64,7 @@ export const runCreation = Effect.fn('runCreation')(function* (id: string) {
           renderMs: out.ms,
           costUsd: model.pricePerImageUsd,
           finishedAt: new Date(),
-          meta: {
-            ...meta,
-            size: sizeFallback ? '1024x1024' : plan.size,
-            ...(sizeFallback ? { sizeFallback: true } : {}),
-            ...(prepared.croppedFrom ? { croppedFrom: prepared.croppedFrom } : {}),
-            ...(out.revisedPrompt ? { revisedPrompt: out.revisedPrompt } : {}),
-          },
+          meta: { ...meta, size: plan.size, ...(prepared.croppedFrom ? { croppedFrom: prepared.croppedFrom } : {}) },
         })
         .where(eq(creations.id, id)),
     );

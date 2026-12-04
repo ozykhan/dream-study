@@ -7,7 +7,7 @@ Live demo: https://dream-study-vercel-proxy.vercel.app. Anyone can browse; makin
 ## What it does
 
 - **Create, as a chat.** One conversation with an image agent: describe an image, ask for a change to the last one, name a setting ("make it 16:9"), or ask why a model was picked. For each message a small model (Claude Haiku 5.5, about $0.0005 a call) picks one of four actions (a new image, an edit, a change of chips, or an answer in words), writes the prompt and replies in a sentence. It acts on its best guess and offers the other reading as one tap ("Edit the lighthouse instead"). Under the input sit + (attach a photo), the Style, Aspect and Model chips and Send; clicking an earlier image makes it the one to change. Each image turn shows the model, the reason routing picked it, the time and cost, and the prompt that was sent. When a message leans on a named look the agent can't picture well ("a fox in the aesthetics of Dune"), it asks for one web search, reads the results and writes the prompt from the traits it found (palette, light, architecture, costume, mood) in its own words, without the title, characters or quotes; the turn says "Searched the web for ..." and links three of the pages. "New chat" in the profile menu starts over; the images stay in the Gallery. The look follows the Dream app's web screens, with its own name, text, icons and style thumbnails (rendered on fal by `npm run style-thumbs`, about $0.17).
-- **Routing.** Most prompts go to FLUX.2 [dev] (about 10-22 s, 2.2 cents), text included. Prompts with an object whose structure is easy to get wrong (an instrument, a bicycle, a clock showing a time, a chess position, a named landmark) or with three or more people go to GPT Image 2 (about 33-42 s, 6.9 cents). Readable text used to send a prompt there too, until the evals below showed FLUX.2 [dev] spelling it right. Rules run first and cost nothing; a classifier (Claude Haiku 5.5) adds what rules can't see and is also the safety check. If the classifier fails, the rules decide. Auto, Fast and Best can be picked by hand, and the reason then says what Auto would have done.
+- **Routing.** Every image is made on fal. Most prompts go to FLUX.2 [dev] (1.2 cents), text included. Prompts with an object whose structure is easy to get wrong (an instrument, a bicycle, a clock showing a time, a chess position, a named landmark) or with three or more people go to GPT Image 2 at medium quality (about 6 cents). Through Singular, where they were measured, they took about 10-22 s and 33-42 s; times on fal are not measured yet, and the app shows real ones once six renders of a model have finished. Readable text used to send a prompt there too, until the evals below showed FLUX.2 [dev] spelling it right. Rules run first and cost nothing; a classifier (Claude Haiku 5.5) adds what rules can't see and is also the safety check. If the classifier fails, the rules decide. Auto, Fast and Best can be picked by hand, and the reason then says what Auto would have done.
 - **Edits.** A photo attached with +, or an earlier image clicked or named in the chat, is edited instead of rendering from nothing. An edit keeps the shape of what it edits unless the message names a ratio: FLUX.2 [dev] edit by default (2.4 cents), Nano Banana 2 (8 cents) when the edit needs text, a fiddly object or three or more people. Text still counts here, because the evals measured rendering from a prompt, not editing a photo. The classifier looks at a small copy of the photo too.
 - **Reimagine.** Remakes an old creation with today's models, with a before-and-after wipe. A small vision model first lists what the old image got wrong (garbled lettering, a malformed instrument, tangled hands), and the edit model is asked to fix exactly those things while keeping the composition.
 - **Gallery with albums.** There are no accounts: a browser's creations and albums belong to that browser.
@@ -16,7 +16,7 @@ Live demo: https://dream-study-vercel-proxy.vercel.app. Anyone can browse; makin
 
 ## What was measured
 
-All of it on 2026-12-04, through the same code the app runs.
+All of it on 2026-12-04, through the same code the app runs. The images from a prompt were rendered through Singular then, at its prices (FLUX.2 [dev] 2.2 cents, GPT Image 2 6.9 cents); the app now makes the same two models on fal.
 
 - **The comparison.** Three prompts that older image models get wrong (a shop sign that says OPEN LATE, an old man's hands on an oud, two people under an umbrella), saved from the Dream app and rendered on FLUX.2 [dev] and GPT Image 2 through Singular. Dream made each in 5-8 s. FLUX.2 took 14.0-18.6 s and GPT Image 2 took 35.7-101.7 s. The images and notes are in `apps/api/seed/` and load into the Lab and Reimagine on first start.
 - **The probe** (`apps/api/evals/results/probe-2026-12-04.json`). FLUX.2 [dev] renders 1280x720 and 864x1152 exactly and GPT Image 2 renders 1536x1024, so every aspect ratio works. The classifier answers with parseable JSON in about 2-4 s, and it can look at a photo.
@@ -31,7 +31,7 @@ All of it on 2026-12-04, through the same code the app runs.
 The demo is public, so a stranger finding it must not cost money.
 
 - Making images needs an access code (`ACCESS_CODES`). Without one the app is browse-only.
-- Hard caps on spend, per provider, per UTC day and in total. Renders in flight count at their price before they finish, so a burst can't slip past a cap.
+- Hard caps on spend, per provider, per UTC day and in total: fal pays for every image (`FAL_DAILY_SPEND_CAP_USD`, `FAL_TOTAL_SPEND_CAP_USD`) and Singular for the chat model (`DAILY_SPEND_CAP_USD`, `TOTAL_SPEND_CAP_USD`). Renders in flight count at their price before they finish, so a burst can't slip past a cap. Without a fal key the app makes nothing.
 - A limit on images per visitor and per IP per rolling hour, on chat messages per visitor per hour (`HOURLY_MESSAGE_LIMIT`), and on renders in flight app-wide.
 - A chat message is checked against the caps and limits before the agent is called, and starts at most one image. The agent call is logged and counts toward the Singular caps. The agent's rewritten prompt goes through the same routing and safety check as a typed one, and a message the word check turns down never reaches the agent.
 - Web searches have their own limits: one per message, `SEARCH_HOURLY_LIMIT` per visitor (10) and `SEARCH_DAILY_LIMIT` across the app (50). A repeat of a query within 7 days reuses its results. Each search is logged at Tavily's paid price ($0.008), and on Tavily's free plan (1,000 a month, no card) the provider refuses once they are used up. A failed or refused search never stops a message: the agent's first answer stands.
@@ -40,9 +40,9 @@ The demo is public, so a stranger finding it must not cost money.
 
 ## Providers
 
-- **[Singular](https://singular.impossibuild.ai)**, an OpenAI-compatible gateway, for rendering from a prompt (FLUX.2 [dev], GPT Image 2) and for the small chat model (routing, Enhance, the critic, the eval judge). Its image responses carry no cost, so the app counts catalog prices.
+- **[fal](https://fal.ai)** for every image. From a prompt: FLUX.2 [dev] (`fal-ai/flux-2`, $0.012 a megapixel) and GPT Image 2 (`openai/gpt-image-2`, billed by tokens; the app asks for medium quality, about $0.06 at 1024x1024, where fal's default high would be about $0.21). Both render every aspect ratio at an exact size, so nothing is cropped. From a photo: FLUX.2 [dev] edit and Nano Banana 2. The app uses fal's queue API, so a slow render never holds a connection open. fal returns no cost with an image, so the app counts list prices.
+- **[Singular](https://singular.impossibuild.ai)**, an OpenAI-compatible gateway, for the small chat model only (the chat agent, routing, Enhance, the critic, the eval judge). Until 2026-12-04 it rendered the images from a prompt too; it takes no image input (`/v1/images/edits` answers 501, and a request over about 2 MB gets 413), which is why edits were on fal from the start.
 - **[Tavily](https://tavily.com)** for the chat agent's web searches, because Singular's API has no web search and its tool calling holds for one turn only. Basic search, 5 results, safe search on.
-- **[fal](https://fal.ai)** for anything that starts from an image, because Singular takes no image input yet: `/v1/images/edits` answers 501, and a request over about 2 MB gets 413. The app uses fal's queue API, so a slow edit never holds a connection open.
 
 ## Run it locally
 
@@ -73,10 +73,10 @@ Each reads keys from `.env` and prints what it spent.
 
 | Script | What it does | Cost |
 |---|---|---|
-| `npm run probe` | Checks sizes, the classifier and the classifier with a photo | about $0.12 |
+| `npm run probe` | Renders three sizes on each model on fal and times them, then checks the classifier and the classifier with a photo (`-- --no-images` for the classifier only) | about $0.22 |
 | `npm run reimagine-seeds` | Remakes the three Dream images on both fal edit models, with the critic | about $0.31 on fal |
 | `npm run style-thumbs` | Renders the style thumbnails in `apps/web/public/styles/` on fal, skipping styles that have one (`-- --only id,id` or `-- --force` to redo) | $0.012 a style, at most $0.25 a run |
-| `npm run eval` | The full eval. `-- --dry-run` prints the plan, `-- --only id,id` runs a few prompts. Resumes on the same day without paying twice, and stops at `EVAL_MAX_USD` (default $2.10) | about $2 |
+| `npm run eval` | The full eval. `-- --dry-run` prints the plan, `-- --only id,id` runs a few prompts. Resumes on the same day without paying twice, and stops at `EVAL_MAX_USD` (default $2.10) | about $1.65 (images on fal) |
 | `npm run eval:router` | Scores the router alone on the labelled prompts | under a cent |
 
 ## Tests

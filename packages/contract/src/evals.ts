@@ -83,6 +83,8 @@ export type RouterScore = typeof RouterScore.Type;
 
 export const EvalReport = Schema.Struct({
   ranAt: Schema.String,
+  /** Where the images were rendered. Reports without it (2026-12-04 and before) rendered through Singular. */
+  imageProvider: Schema.optional(Schema.Literals(['singular', 'fal'])),
   judgeModel: Schema.String,
   routerModel: Schema.String,
   note: Schema.String,

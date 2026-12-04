@@ -1,7 +1,8 @@
-// Image and chat models. Text-to-image and chat go through Singular, at Singular's catalog
-// prices (images at 1024x1024; chat per million tokens from api.impossi.build/pricing.json).
-// Photo edits go through fal, because Singular takes no image input; their prices are fal's
-// list prices. Neither returns a cost with an image, so these are what the app counts and shows.
+// Image and chat models. Every image, from a prompt or from a photo, is made on fal at fal's
+// list prices; fal returns no cost with an image, so these are what the app counts and shows.
+// Chat (the agent, the classifier, Enhance, the critic, the eval judge) goes through Singular,
+// per million tokens from api.impossi.build/pricing.json. Until 2026-12-04 the text-to-image
+// renders went through Singular too; rows from then keep their provider and cost.
 
 export type ImageModelId = 'flux-2-dev' | 'gpt-image-2';
 export type EditModelId = 'flux-2-edit' | 'nano-banana-2-edit';
@@ -21,8 +22,11 @@ type ModelBase = {
 
 export type ImageModel = ModelBase & {
   id: ImageModelId;
-  provider: 'singular';
-  /** Sizes requested from Singular. Other aspect ratios are cropped from the closest one. */
+  provider: 'fal';
+  /** fal's model id. */
+  endpoint: string;
+  pricing: string;
+  /** Sizes requested from fal. Other aspect ratios are cropped from the closest one. */
   sizes: Array<[number, number]>;
 };
 
@@ -36,15 +40,21 @@ export type EditModel = ModelBase & {
 
 export type AnyModel = ImageModel | EditModel;
 
+/** Text to image, through fal. Sources: fal.ai/models/fal-ai/flux-2 and fal.ai/models/openai/gpt-image-2 (read 2026-12-04). */
 export const IMAGE_MODELS: Record<ImageModelId, ImageModel> = {
   'flux-2-dev': {
     id: 'flux-2-dev',
     tier: 'fast',
     label: 'FLUX.2 [dev]',
     maker: 'Black Forest Labs',
-    provider: 'singular',
-    pricePerImageUsd: 0.0215333424,
-    measuredSeconds: [10, 22], // 22 eval renders through Singular on 2026-12-04; two more took 29 and 34 s
+    provider: 'fal',
+    endpoint: 'fal-ai/flux-2',
+    // $0.012 per megapixel of output, rounded up; every size below is at most 1 MP (1024x1024).
+    pricePerImageUsd: 0.012,
+    pricing: '$0.012 per megapixel',
+    // Measured through Singular on 2026-12-04 (22 eval renders), not yet on fal. Once six renders
+    // on fal have finished, the app shows their times instead (typicalSeconds in apps/api/src/views.ts).
+    measuredSeconds: [10, 22],
     sizes: [
       [1024, 1024],
       [864, 1152],
@@ -61,16 +71,40 @@ export const IMAGE_MODELS: Record<ImageModelId, ImageModel> = {
     tier: 'best',
     label: 'GPT Image 2',
     maker: 'OpenAI',
-    provider: 'singular',
-    pricePerImageUsd: 0.06914947356,
-    measuredSeconds: [33, 42], // 22 eval renders through Singular on 2026-12-04; one earlier render took 102 s
+    provider: 'fal',
+    endpoint: 'openai/gpt-image-2',
+    // fal bills it by tokens and defaults to high quality (about $0.21 at 1024x1024). The app asks
+    // for medium (GPT_IMAGE_QUALITY): fal's table puts that at $0.06 at 1024x1024 and less at the
+    // other sizes below, which all have fewer pixels.
+    pricePerImageUsd: 0.06,
+    pricing: 'about $0.06 an image at medium quality (fal bills it by tokens)',
+    // Measured through Singular on 2026-12-04 (22 eval renders), not yet on fal; see FLUX.2 above.
+    measuredSeconds: [33, 42],
+    // fal takes any width and height in multiples of 16 from 655,360 to 8,294,400 pixels, so
+    // GPT Image 2 renders every aspect ratio at FLUX.2's sizes, with no crop.
     sizes: [
       [1024, 1024],
-      [1024, 1536],
-      [1536, 1024],
+      [864, 1152],
+      [1152, 864],
+      [720, 1280],
+      [1280, 720],
+      [832, 1248],
+      [1248, 832],
     ],
     strengths: 'Fiddly objects such as instruments, and groups of people, slower and pricier',
   },
+};
+
+/** GPT Image 2's quality on fal. */
+export const GPT_IMAGE_QUALITY = 'medium';
+
+/**
+ * What the text-to-image models cost through Singular, where the 2026-12-04 comparison and eval
+ * renders were made (its catalog prices at 1024x1024). The seed data counts these.
+ */
+export const SINGULAR_IMAGE_PRICES: Record<ImageModelId, number> = {
+  'flux-2-dev': 0.0215333424,
+  'gpt-image-2': 0.06914947356,
 };
 
 /** Photo edits, through fal. Sources: fal.ai/models/fal-ai/flux-2/edit and fal.ai/models/fal-ai/nano-banana-2/edit. */
@@ -115,7 +149,7 @@ export function editModelForTier(tier: Tier): EditModel {
   return EDIT_MODELS[tier === 'fast' ? FAST_EDIT_MODEL : BEST_EDIT_MODEL];
 }
 
-/** A text-to-image model (Singular), or null. */
+/** A text-to-image model (fal), or null. */
 export function imageModel(id: string | null | undefined): ImageModel | null {
   return id && id in IMAGE_MODELS ? IMAGE_MODELS[id as ImageModelId] : null;
 }

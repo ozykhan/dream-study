@@ -10,8 +10,8 @@ import { startMockSearch } from '../test/helpers/mock-search';
 import { startMockSingular } from '../test/helpers/mock-singular';
 
 const delayMs = Number(process.env.MOCK_DELAY_MS ?? 0);
-/** Image requests: Singular's /images/ paths and fal's queue submits (POSTs). Chat calls stay instant. */
-const isImage = (req: http.IncomingMessage, fal: boolean) => req.method === 'POST' && (fal || (req.url ?? '').includes('/images/'));
+/** Image requests: fal's queue submits (POSTs). Chat calls on Singular stay instant. */
+const isImage = (req: http.IncomingMessage, fal: boolean) => fal && req.method === 'POST';
 
 function forward(port: number, to: string, label: string, fal = false) {
   const target = new URL(to);

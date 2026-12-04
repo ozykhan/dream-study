@@ -27,7 +27,7 @@ export function UnlockForm() {
     >
       <h1>Unlock creating</h1>
       <p className="hint">
-        Every image is a paid call to Singular, so creating needs an access code. Browsing the gallery, the Lab and Reimagine is open to everyone.
+        Every image is a paid call to fal, so creating needs an access code. Browsing the gallery, the Lab and Reimagine is open to everyone.
       </p>
       <label className="field">
         <span className="field-label">Access code</span>

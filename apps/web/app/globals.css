@@ -795,6 +795,14 @@ details > summary.hint {
   overflow: hidden;
   background: var(--surface-2);
   border: 1px solid var(--border);
+  /* The image's own shape, as wide as the column allows while it still fits the window's height. */
+  aspect-ratio: var(--r, 1);
+  width: min(100%, calc((100dvh - 140px) * var(--r, 1)));
+  justify-self: center;
+}
+.detail-image img {
+  width: 100%;
+  height: auto;
 }
 .detail-side {
   display: grid;

@@ -123,8 +123,17 @@ export const ProviderBudget = Schema.Struct({
 });
 export type ProviderBudget = typeof ProviderBudget.Type;
 
-/** Singular's budget at the top level; `photos` is fal's, or null when photo input is off. */
-export const Budget = Schema.Struct({ ...ProviderBudget.fields, resetsAt: Schema.String, photos: Schema.NullOr(ProviderBudget) });
+/**
+ * fal's budget at the top level, which pays for every image. `photos` repeats it (older pages show
+ * it as the photo edit budget), or is null when the server has no fal key.
+ * `messages` is Singular's, which pays for the chat calls; optional so a page can read an older backend.
+ */
+export const Budget = Schema.Struct({
+  ...ProviderBudget.fields,
+  resetsAt: Schema.String,
+  photos: Schema.NullOr(ProviderBudget),
+  messages: Schema.optional(ProviderBudget),
+});
 export type Budget = typeof Budget.Type;
 
 /** The browser asking: whether it can create. */
@@ -133,10 +142,12 @@ export type Session = typeof Session.Type;
 
 /** What the server is set up with, for pages that explain the limits. */
 export const Settings = Schema.Struct({
-  /** Photo input is on (the server has a fal key). */
+  /** The server has a fal key, so it can make images and take photos. */
   photos: Schema.Boolean,
+  /** Singular's caps (chat calls). */
   dailyCapUsd: Schema.Number,
   totalCapUsd: Schema.Number,
+  /** fal's caps (every image). */
   falDailyCapUsd: Schema.Number,
   falTotalCapUsd: Schema.Number,
   hourlyImageLimit: Schema.Number,

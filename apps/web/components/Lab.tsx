@@ -31,7 +31,7 @@ function Lane({ c, offset, now, picked }: { c: CreationView; offset: number; now
           {c.model?.label} {picked && <span className="pill" style={{ marginLeft: 4 }}>Auto&apos;s pick</span>}
         </div>
         <div className="lane-sub">
-          {c.model?.maker}, via Singular
+          {c.model?.maker}, via {c.model?.provider === 'singular' ? 'Singular' : 'fal'}
           {c.status === 'done' && ` · ${formatSeconds(c.renderMs)} · ${formatUsd(c.costUsd)}`}
         </div>
       </div>

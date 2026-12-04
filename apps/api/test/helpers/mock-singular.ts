@@ -1,10 +1,9 @@
-// A stand-in for Singular's OpenAI-compatible API, close to what it returned on 2026-12-04:
-// b64 images (JPEG bytes from FLUX.2, PNG from GPT Image 2), failure envelopes, and chat
-// completions with usage. Markers in the prompt pick the failure cases.
+// A stand-in for Singular's OpenAI-compatible chat API, close to what it returned on 2026-12-04:
+// chat completions with usage, and failure envelopes. The app makes no images on Singular, so
+// /images/generations answers 404 here. Markers in the prompt pick the failure cases.
 
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mockImage } from './mock-image';
 
 export const TEST_KEY = 'test-key';
 
@@ -128,31 +127,6 @@ export function fakeAgent(content: string): string {
   });
 }
 
-async function defaultImage(body: Record<string, unknown>): Promise<Reply> {
-  const prompt = String(body.prompt ?? '');
-  const size = String(body.size ?? '1024x1024');
-  if (prompt.includes('[402]')) {
-    return { status: 402, body: { status: 'failure', code: 'payment_required', message: 'Insufficient balance' } };
-  }
-  if (prompt.includes('[moderation]')) {
-    return {
-      status: 400,
-      body: { error: { message: 'Your request was rejected as a result of our safety system.', type: 'image_generation_user_error', code: 'moderation_blocked' } },
-    };
-  }
-  if (prompt.includes('[500]')) return { status: 502, body: { error: { message: 'upstream exploded', type: 'server_error' } } };
-  if (prompt.includes('[no-wide]') && size !== '1024x1024') {
-    return { status: 400, body: { error: { message: `Invalid size ${size}. Supported sizes: 1024x1024.`, type: 'invalid_request_error' } } };
-  }
-  const delay = prompt.match(/\[slow:(\d+)\]/);
-  const [w, h] = prompt.includes('[square-only]') ? [1024, 1024] : size.split('x').map(Number);
-  const format = body.model === 'gpt-image-2' ? 'png' : 'jpeg';
-  // Small images keep tests fast; the ratio is what matters.
-  const scale = 0.25;
-  const bytes = await mockImage(Math.round(w * scale), Math.round(h * scale), format, prompt);
-  return { status: 200, body: { created: 1764847990, data: [{ b64_json: bytes.toString('base64') }] }, delayMs: delay ? Number(delay[1]) : 0 };
-}
-
 function defaultChat(body: Record<string, unknown>): Reply {
   const prompt = promptOf(body);
   const system = systemOf(body);
@@ -187,7 +161,6 @@ function defaultChat(body: Record<string, unknown>): Reply {
 
 export async function startMockSingular() {
   const requests: Recorded[] = [];
-  let imageHandler: (body: Record<string, unknown>) => Promise<Reply> | Reply = defaultImage;
   let chatHandler: (body: Record<string, unknown>) => Promise<Reply> | Reply = defaultChat;
 
   const server = http.createServer(async (req, res) => {
@@ -212,7 +185,6 @@ export async function startMockSingular() {
     if (req.headers.authorization !== `Bearer ${TEST_KEY}`) {
       return send({ status: 401, body: { status: 'failure', message: 'Invalid API key' } });
     }
-    if (req.method === 'POST' && req.url === '/v1/images/generations') return send(await imageHandler(body));
     if (req.method === 'POST' && req.url === '/v1/chat/completions') return send(await chatHandler(body));
     send({ status: 404, body: { status: 'failure', message: 'not found' } });
   });
@@ -222,17 +194,12 @@ export async function startMockSingular() {
   return {
     url: `http://127.0.0.1:${port}/v1`,
     requests,
-    images: () => requests.filter((r) => r.path === '/v1/images/generations'),
     chats: () => requests.filter((r) => r.path === '/v1/chat/completions'),
-    onImage(fn: typeof imageHandler) {
-      imageHandler = fn;
-    },
     onChat(fn: typeof chatHandler) {
       chatHandler = fn;
     },
     reset() {
       requests.length = 0;
-      imageHandler = defaultImage;
       chatHandler = defaultChat;
     },
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),

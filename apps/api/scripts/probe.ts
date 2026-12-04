@@ -1,10 +1,12 @@
-// Checks what the app assumes about Singular, with real calls (about $0.12):
-//   1. FLUX.2 [dev] renders non-square sizes (16:9 and 3:4) and GPT Image 2 renders 1536x1024.
+// Checks what the app assumes about its providers, with real calls (about $0.22):
+//   1. On fal, FLUX.2 [dev] and GPT Image 2 (medium quality) each render three of the app's sizes,
+//      square, wide and tall, at exactly that size. The times are what IMAGE_MODELS' measuredSeconds
+//      should say. Three FLUX.2 renders at $0.012 and three GPT Image 2 at about $0.06.
 //   2. The router's classifier (Haiku through Singular) answers with JSON the app can parse.
 //   3. The classifier can look at a photo (image input on chat), which photo edits rely on.
-// Writes evals/results/probe-<date>.json. Run on a machine with SINGULAR_API_KEY in .env:
+// Writes evals/results/probe-<date>.json. Run on a machine with FAL_KEY and SINGULAR_API_KEY in .env:
 //   npm run probe
-// Add --no-images to skip the renders (then it costs a fraction of a cent).
+// Add --no-images to skip the renders (then it costs a fraction of a cent and needs no FAL_KEY).
 
 import path from 'node:path';
 import { Effect } from 'effect';
@@ -15,6 +17,7 @@ import { makeDir, readBytes, writeJsonFile } from '../src/files';
 import { previewUri } from '../src/images';
 import { chatCostUsd, IMAGE_MODELS } from '@dream-study/contract/models';
 import { PRESETS } from '@dream-study/contract/presets';
+import { Fal } from '../src/fal';
 import { classifierMessages, parseClassifierAnswer } from '../src/router';
 import { Singular } from '../src/singular';
 import { requireSet, runScript } from './runtime';
@@ -29,14 +32,17 @@ function errorDetail(err: unknown) {
 const program = Effect.gen(function* () {
   yield* requireSet('SINGULAR_API_KEY');
   const withImages = !process.argv.includes('--no-images');
+  if (withImages) yield* requireSet('FAL_KEY');
   const { routerModel } = yield* AppConfig;
   const singular = yield* Singular;
+  const fal = yield* Fal;
   const checks: Check[] = [];
 
   const render = (model: 'flux-2-dev' | 'gpt-image-2', size: string) => {
     const name = `render ${model} ${size}`;
     const price = IMAGE_MODELS[model].pricePerImageUsd;
-    return singular.generateImage({ model, prompt: 'A lighthouse on a cliff at dusk, waves below', size }).pipe(
+    const [width, height] = size.split('x').map(Number);
+    return fal.generateImage({ model, prompt: 'A lighthouse on a cliff at dusk, waves below', width, height }).pipe(
       Effect.flatMap((out) =>
         Effect.tryPromise(() => sharp(out.bytes).metadata()).pipe(
           Effect.map((meta): Check => {
@@ -82,9 +88,8 @@ const program = Effect.gen(function* () {
   yield* classify('classify with photo: two people, add a sign', 'Add a shop sign behind them that says "TAKSIM"', yield* previewUri(twoPeople));
 
   if (withImages) {
-    yield* render('flux-2-dev', '1280x720');
-    yield* render('flux-2-dev', '864x1152');
-    yield* render('gpt-image-2', '1536x1024');
+    for (const size of ['1024x1024', '1280x720', '864x1152']) yield* render('flux-2-dev', size);
+    for (const size of ['1024x1024', '720x1280', '1248x832']) yield* render('gpt-image-2', size);
   }
 
   const report = {

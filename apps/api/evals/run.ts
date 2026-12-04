@@ -1,10 +1,10 @@
-// Renders every prompt in evals/prompts.json once on each Singular model at 1024x1024, has a vision
-// model read the text back, routes each prompt with the rules and with the classifier, scores the
+// Renders every prompt in evals/prompts.json once on each image model on fal at 1024x1024, has a
+// vision model (through Singular) read the text back, routes each prompt with the rules and with the classifier, scores the
 // labelled router set (evals/router.ts), and writes evals/results/<run>.json and latest.json for the
 // /evals page. Full images go to .data/evals/<run>/ (not committed), 512 px thumbnails to
 // apps/web/public/evals/<run>/. Running again on the same day resumes: renders and readings already saved
 // are not paid for twice, and failed ones are tried again.
-//   npm run eval                     (needs SINGULAR_API_KEY in .env; about $2 for the 22 prompts)
+//   npm run eval                     (needs FAL_KEY and SINGULAR_API_KEY in .env; about $1.65 for the 22 prompts)
 //   npm run eval -- --dry-run        (prints the plan and the most it can spend; calls nothing)
 //   npm run eval -- --only mug,fox   (just those prompts, for a first look; leaves latest.json alone)
 // It stops before going over EVAL_MAX_USD (default 2.10) for the run.
@@ -19,6 +19,7 @@ import { isTextKind, scoreText, summarize, type EvalItem, type EvalRender, type 
 import { makeDir, readJsonFile, readJsonIfExists, writeJsonFile } from '../src/files';
 import { chatCostUsd, formatUsd, IMAGE_MODELS, type ImageModelId } from '@dream-study/contract/models';
 import { orElse } from '../src/schemas';
+import { Fal } from '../src/fal';
 import { extractJson, Singular } from '../src/singular';
 import { requireSet, runScript, ScriptError, SomeFailed } from '../scripts/runtime';
 import { FATAL, routeBoth, runRouterEval, type Routed } from './router';
@@ -80,6 +81,7 @@ const main = Effect.gen(function* () {
   const maxUsd = yield* Config.Finite('EVAL_MAX_USD').pipe(Config.withDefault(2.1));
   const judgeModel = yield* Config.String('EVAL_JUDGE_MODEL').pipe(Config.withDefault(routerModel));
   const singular = yield* Singular;
+  const fal = yield* Fal;
 
   const all = (yield* readJsonFile<unknown>(path.join('evals', 'prompts.json')).pipe(Effect.flatMap(Schema.decodeUnknownEffect(PromptFile)))).prompts;
   const prompts = only ? all.filter((p) => only.includes(p.id)) : all;
@@ -111,10 +113,11 @@ const main = Effect.gen(function* () {
       `spent so far ${formatUsd(spentBefore)}, cap ${formatUsd(maxUsd)}; judge ${judgeModel}`,
   );
   if (flag('--dry-run')) return;
+  yield* requireSet('FAL_KEY');
   yield* requireSet('SINGULAR_API_KEY');
 
   const spent = yield* Ref.make(spentBefore);
-  /** Why the run stopped calling Singular (a key or balance problem), once it has. */
+  /** Why the run stopped calling the providers (a key or balance problem), once it has. */
   const stop = yield* Ref.make<string | null>(null);
   const addSpend = (usd: number) => Ref.update(spent, (s) => s + usd);
 
@@ -129,7 +132,7 @@ const main = Effect.gen(function* () {
       const reserved = yield* Ref.modify(spent, (s): [boolean, number] => (s + price > maxUsd ? [false, s] : [true, s + price]));
       if (!reserved) return saved ?? { ok: false, ms: null, costUsd: 0, error: `not run: it would go over EVAL_MAX_USD ($${maxUsd})` };
       const before = saved?.costUsd ?? 0;
-      const next = yield* singular.generateImage({ model, prompt: p.prompt, size: SIZE }).pipe(
+      const next = yield* fal.generateImage({ model, prompt: p.prompt, width: 1024, height: 1024 }).pipe(
         Effect.matchEffect({
           onFailure: (err) =>
             Effect.gen(function* () {
@@ -270,6 +273,7 @@ const main = Effect.gen(function* () {
   const spendUsd = yield* Ref.get(spent);
   const report: EvalReport = {
     ranAt: new Date().toISOString(),
+    imageProvider: 'fal',
     judgeModel,
     routerModel,
     note:
@@ -295,7 +299,7 @@ const main = Effect.gen(function* () {
   }
   if (router) console.log(`router on ${router.labeled} labelled prompts: rules ${pct(router.rules.accuracy)}, with classifier ${pct(router.classifier?.accuracy ?? null)}`);
   if (stopped) console.log(`stopped early: ${stopped}`);
-  console.log(`spent about ${formatUsd(spendUsd)} on Singular; wrote ${out}${only ? '' : ' and latest.json'}`);
+  console.log(`spent about ${formatUsd(spendUsd)} (images on fal, chat on Singular); wrote ${out}${only ? '' : ' and latest.json'}`);
   if (stopped || items.some((it) => MODELS.some((m) => it.renders[m].error))) return yield* new SomeFailed();
 });
 
