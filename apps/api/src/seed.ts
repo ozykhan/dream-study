@@ -13,7 +13,7 @@ import { query } from './db';
 import { creations, images, labRuns, reimaginings, type CreationMeta } from './db/schema';
 import { readBytes, readJsonFile } from './files';
 import { prepareImage, saveImage } from './images';
-import { BEST_MODEL, EDIT_MODELS, FAST_MODEL, IMAGE_MODELS, type EditModelId, type ImageModelId } from '@dream-study/contract/models';
+import { BEST_MODEL, EDIT_MODELS, FAST_MODEL, IMAGE_MODELS, SINGULAR_IMAGE_PRICES, type EditModelId, type ImageModelId } from '@dream-study/contract/models';
 import { getPreset, PRESETS, type Preset } from '@dream-study/contract/presets';
 import { reimagineEditPrompt } from './prompts';
 import { decide, ruleSignals } from './router';
@@ -86,11 +86,13 @@ const seedComparison = Effect.fn('seedComparison')(function* (root: string) {
           aspect: '1:1',
           requested: model.tier,
           model: modelId,
+          // Rendered through Singular, at its prices then.
+          provider: 'singular',
           routeSource: 'seed',
           routeReason: modelId === pick.model ? `Auto picks this model: ${lowerFirst(pick.reason)}` : 'Rendered for comparison on 2026-12-04',
           status: 'done',
-          estimateUsd: model.pricePerImageUsd,
-          costUsd: model.pricePerImageUsd,
+          estimateUsd: SINGULAR_IMAGE_PRICES[modelId],
+          costUsd: SINGULAR_IMAGE_PRICES[modelId],
           renderMs: lane.ms,
           imageId,
           width: prepared.width,

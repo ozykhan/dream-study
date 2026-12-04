@@ -48,7 +48,7 @@ export const creations = pgTable(
     finalPrompt: text('final_prompt').notNull(),
     aspect: text('aspect').notNull().default('1:1'),
     requested: text('requested').$type<ModelChoice>().notNull().default('auto'),
-    /** Who renders it: Singular for prompts, fal for photo edits. Spend caps are per provider. */
+    /** Who rendered it: fal since 2026-12-05; Singular made the prompt renders before that. Spend caps are per provider. */
     provider: text('provider').$type<Provider>().notNull().default('singular'),
     /** The photo an edit starts from (an image id); null for renders from a prompt alone. */
     sourceImageId: text('source_image_id'),

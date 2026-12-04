@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
 import { Api } from '@dream-study/contract/api';
-import { checkPrompt, createReimagining, photosEnabled, spendFor } from '../actions';
+import { checkPrompt, createReimagining, imagesOff, photosEnabled, spendFor } from '../actions';
 import { checkLimits } from '../budget';
 import { refuse } from '../errors';
 import { getReimagining, listReimaginings } from '../queries';
@@ -41,13 +41,13 @@ export const ReimagineHandlers = HttpApiBuilder.group(Api, 'reimagine', (handler
             if (prompt.length > 1000) return yield* refuse(400, 'invalid', 'Keep the prompt under 1,000 characters.');
             yield* checkPrompt(prompt);
   
-            // With photo input on, the old image itself goes to the edit model.
-            const fromImage = yield* photosEnabled;
+            // The old image itself goes to the edit model on fal.
+            if (!(yield* photosEnabled)) return yield* imagesOff(true);
             const who = yield* whoAsking;
-            yield* checkLimits({ ...who, spend: spendFor('auto', fromImage), images: 1 });
+            yield* checkLimits({ ...who, spend: spendFor('auto', true), images: 1 });
   
             const stored = yield* storeUpload(raw, 'old image');
-            const made = yield* createReimagining({ originalImageId: stored.imageId, prompt, note, aspect: stored.aspect, fromImage }, who);
+            const made = yield* createReimagining({ originalImageId: stored.imageId, prompt, note, aspect: stored.aspect }, who);
             return { id: made.id, reimagining: yield* getReimagining(made.id, who.visitorId) };
           }),
         ),

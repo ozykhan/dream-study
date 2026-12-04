@@ -23,7 +23,7 @@ import type { Signals } from '@dream-study/contract/evals';
 
 export type { Signals };
 
-/** `generate` renders from the prompt on Singular; `edit` changes a photo on fal. */
+/** `generate` renders from the prompt; `edit` changes a photo. Both on fal. */
 export type RouteMode = 'generate' | 'edit';
 
 export type RouteDecision = {

@@ -73,7 +73,7 @@ describe('chat actions', () => {
     // The agent's rewrite is what was routed and rendered, with the style added.
     assert.match(c.prompt, /soft natural light, rich detail/);
     assert.match(c.finalPrompt, /Photorealistic/);
-    assert.equal(mock.images()[0].body.prompt, c.finalPrompt);
+    assert.equal(fal.submits()[0].body.prompt, c.finalPrompt);
 
     // The agent call is recorded, so the Singular cap counts it.
     const calls = await (await getDb()).select().from(llmCalls);
@@ -98,7 +98,7 @@ describe('chat actions', () => {
     assert.equal(c.model.id, 'flux-2-edit');
     assert.equal(c.aspect, '16:9', 'an edit keeps the shape of what it edits');
     assert.equal(c.source.url, lighthouse.image.url);
-    assert.equal(fal.submits().length, 1);
+    assert.deepEqual(fal.submits().map((x) => x.path), ['/fal-ai/flux-2', '/fal-ai/flux-2/edit']);
   });
 
   it('edits an earlier image the visitor clicked, not the latest', async () => {
@@ -117,6 +117,7 @@ describe('chat actions', () => {
   it('changes the chips without rendering when the message only names a setting', async () => {
     await finished((await say('A red fox asleep in tall grass')).json.creationId);
     mock.reset();
+    fal.reset();
     const r = await say('make it 16:9');
     assert.equal(r.status, 202);
     assert.equal(r.json.agent.action, 'settings');
@@ -125,7 +126,7 @@ describe('chat actions', () => {
     assert.equal(r.json.chips.styleId, 'realistic');
     assert.match(r.json.agent.text, /aspect 16:9/);
     assert.equal(r.json.user.note, null);
-    assert.equal(mock.images().length, 0);
+    assert.equal(fal.submits().length, 0);
     assert.equal(agentCalls().length, 1);
     // The follow-ups for the fox stay.
     assert.deepEqual(r.json.suggestions, ['Make it night', 'Try it at 16:9', 'Add a ship']);
@@ -141,7 +142,7 @@ describe('chat actions', () => {
     assert.equal(r.json.creationId, null);
     assert.equal(r.json.agent.creation, null);
     await waitForJobs();
-    assert.equal(mock.images().length, 0);
+    assert.equal(fal.submits().length, 0);
     const calls = await (await getDb()).select().from(llmCalls);
     assert.deepEqual(
       calls.map((x) => x.purpose),
@@ -175,6 +176,7 @@ describe('chat edits and photos', () => {
     const theirs = await say('A red fox asleep in tall grass', {}, unlocked(OTHER));
     await finished(theirs.json.creationId, unlocked(OTHER));
     mock.reset();
+    fal.reset();
     const r = await say('Make it night', { targetId: theirs.json.creationId });
     assert.equal(r.status, 404);
     assert.equal(mock.requests.length, 0);
@@ -221,17 +223,33 @@ describe('chat edits and photos', () => {
     assert.equal(fal.requests.length, 0);
   });
 
-  it('says so instead of editing when fal is off, and makes nothing', async () => {
+  it('turns every message away when fal is off, since nothing can be made, before the agent call', async () => {
     await finished((await say('A red fox asleep in tall grass')).json.creationId);
+    mock.reset();
     const before = process.env.FAL_KEY;
     process.env.FAL_KEY = '';
     try {
       const r = await say('Make it night');
-      assert.equal(r.json.agent.action, 'answer');
-      assert.match(r.json.agent.text, /Photo edits are off/);
-      assert.equal(r.json.creationId, null);
+      assert.equal(r.status, 501);
+      assert.match(r.json.message, /Making images is off/);
+      assert.equal(mock.requests.length, 0);
     } finally {
       process.env.FAL_KEY = before;
+    }
+  });
+
+  it('says so instead of editing when the image budget has no room for an edit', async () => {
+    await finished((await say('A red fox asleep in tall grass')).json.creationId);
+    // After the fox ($0.012), room for a new image (Auto counts the dearer model, $0.06) but not an edit ($0.08).
+    process.env.FAL_DAILY_SPEND_CAP_USD = '0.08';
+    try {
+      const r = await say('Make it night');
+      assert.equal(r.status, 202, JSON.stringify(r.json));
+      assert.equal(r.json.agent.action, 'answer');
+      assert.match(r.json.agent.text, /too little left for an edit/);
+      assert.equal(r.json.creationId, null);
+    } finally {
+      process.env.FAL_DAILY_SPEND_CAP_USD = '1';
     }
   });
 });
@@ -270,7 +288,7 @@ describe('chat fallbacks and safety', () => {
     assert.equal(r.json.agent.action, 'answer');
     assert.match(r.json.agent.text, /can't be made here \(sexual content\)/);
     assert.equal(r.json.creationId, null);
-    assert.equal(mock.images().length, 0);
+    assert.equal(fal.submits().length, 0);
   });
 
   it('starts one image per message, whatever the agent asks for', async () => {
@@ -278,7 +296,7 @@ describe('chat fallbacks and safety', () => {
     assert.equal(r.status, 202);
     await waitForJobs();
     assert.equal((await (await getDb()).select().from(creations)).length, 1);
-    assert.equal(mock.images().length, 1);
+    assert.equal(fal.submits().length, 1);
   });
 
   it('refuses a locked visitor before spending, but shows them their chat', async () => {
@@ -302,12 +320,26 @@ describe('chat fallbacks and safety', () => {
 });
 
 describe('chat limits', () => {
-  it('stops at the daily cap before the agent call', async () => {
-    process.env.DAILY_SPEND_CAP_USD = '0.01';
+  it('stops at the daily image cap (fal) before the agent call', async () => {
+    process.env.FAL_DAILY_SPEND_CAP_USD = '0.05';
     try {
       const r = await say('A red fox asleep in tall grass');
       assert.equal(r.status, 429);
       assert.equal(r.json.error, 'budget');
+      assert.match(r.json.message, /image budget/);
+      assert.equal(mock.requests.length, 0);
+    } finally {
+      process.env.FAL_DAILY_SPEND_CAP_USD = '1';
+    }
+  });
+
+  it('stops at the daily chat cap (Singular) before the agent call', async () => {
+    process.env.DAILY_SPEND_CAP_USD = '0.002';
+    try {
+      const r = await say('A red fox asleep in tall grass');
+      assert.equal(r.status, 429);
+      assert.equal(r.json.error, 'budget');
+      assert.match(r.json.message, /budget for the chat model/);
       assert.equal(mock.requests.length, 0);
     } finally {
       process.env.DAILY_SPEND_CAP_USD = '2';

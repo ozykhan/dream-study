@@ -1,6 +1,7 @@
-// Client for Singular's OpenAI-compatible API: /images/generations and /chat/completions.
-// Requests never stream, so errors arrive with their HTTP status and body. Settings are read on
-// every call, so the key and base URL can change without a restart (tests rely on it).
+// Client for Singular's OpenAI-compatible API, used for chat only (/chat/completions): the agent,
+// the classifier, Enhance, the critic and the eval judge. Images are made on fal. Requests never
+// stream, so errors arrive with their HTTP status and body. Settings are read on every call, so
+// the key and base URL can change without a restart (tests rely on it).
 
 import { Clock, Context, Effect, Layer } from 'effect';
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http';
@@ -21,7 +22,7 @@ const FRIENDLY: Record<SingularErrorCode, string> = {
   upstream: 'The model provider had a problem. Try again.',
   timeout: 'The model took too long to answer.',
   network: 'Could not reach Singular.',
-  no_image: 'Singular answered without an image.',
+  no_image: 'Singular answered without content.',
   bad_response: 'Singular sent a response the app could not read.',
 };
 
@@ -55,8 +56,6 @@ export function classify(status: number, body: string): { code: SingularErrorCod
 const parseBody = <A>(text: string): Effect.Effect<A, SingularError> =>
   Effect.try({ try: () => JSON.parse(text) as A, catch: () => singularError('bad_response', { status: 200, detail: text.slice(0, 200) }) });
 
-export type GeneratedImage = { bytes: Buffer; ms: number; revisedPrompt?: string };
-
 export type ChatMessage = {
   role: 'system' | 'user' | 'assistant';
   content: string | Array<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }>;
@@ -70,7 +69,6 @@ export type ChatArgs = { model: string; messages: ChatMessage[]; maxTokens?: num
 export class Singular extends Context.Service<
   Singular,
   {
-    generateImage(args: { model: string; prompt: string; size: string }): Effect.Effect<GeneratedImage, SingularError>;
     chat(args: ChatArgs): Effect.Effect<ChatResult, SingularError>;
   }
 >()('dream-study/Singular') {
@@ -102,36 +100,6 @@ export class Singular extends Context.Service<
         return { status, text, ms };
       });
 
-      /** Fetches an image Singular linked to instead of sending it inline. */
-      const download = (url: string) =>
-        client.get(url).pipe(
-          Effect.filterOrFail(
-            (res) => res.status >= 200 && res.status < 300,
-            () => singularError('no_image', { message: 'Could not download the image Singular linked to.' }),
-          ),
-          Effect.flatMap((res) => res.arrayBuffer),
-          Effect.timeout('60 seconds'),
-          Effect.map((buf) => Buffer.from(buf)),
-          Effect.catchTags({
-            TimeoutError: () => Effect.fail(singularError('no_image', { message: 'Could not download the image Singular linked to.' })),
-            HttpClientError: () => Effect.fail(singularError('no_image', { message: 'Could not download the image Singular linked to.' })),
-          }),
-        );
-
-      const generateImage = Effect.fn('Singular.generateImage')(function* (args: { model: string; prompt: string; size: string }) {
-        const { imageTimeoutMs } = yield* AppConfig.pipe(Effect.orDie);
-        const started = yield* Clock.currentTimeMillis;
-        const { text } = yield* post('/images/generations', { model: args.model, prompt: args.prompt, n: 1, size: args.size }, imageTimeoutMs);
-        const json = yield* parseBody<{ data?: Array<{ b64_json?: string; url?: string; revised_prompt?: string }> }>(text);
-        const item = json.data?.[0];
-        let bytes: Buffer | null = null;
-        if (item?.b64_json) bytes = Buffer.from(item.b64_json, 'base64');
-        else if (item?.url) bytes = yield* download(item.url);
-        if (!bytes || bytes.length === 0) return yield* singularError('no_image');
-        const ms = (yield* Clock.currentTimeMillis) - started;
-        return { bytes, ms, revisedPrompt: item?.revised_prompt } satisfies GeneratedImage;
-      });
-
       const chat = Effect.fn('Singular.chat')(function* (args: ChatArgs) {
         const { chatTimeoutMs } = yield* AppConfig.pipe(Effect.orDie);
         const { text, ms } = yield* post(
@@ -154,7 +122,7 @@ export class Singular extends Context.Service<
         } satisfies ChatResult;
       });
 
-      return Singular.of({ generateImage, chat });
+      return Singular.of({ chat });
     }),
   ).pipe(Layer.provide(FetchHttpClient.layer));
 }

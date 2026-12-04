@@ -26,6 +26,8 @@ async function clearTables() {
 }
 
 beforeEach(async () => {
+  // Renders a test left running would land in the next test's requests.
+  await waitForJobs();
   mock.reset();
   fal.reset();
   await clearTables();
@@ -100,15 +102,21 @@ describe('create', () => {
     assert.equal(c.model.id, 'flux-2-dev');
     assert.equal(c.routeSource, 'classifier');
     assert.match(c.routeReason, /fast model is enough/);
-    assert.equal(c.costUsd, 0.0215333424);
+    assert.equal(c.model.provider, 'fal');
+    assert.equal(c.costUsd, 0.012);
     assert.equal(c.aspect, '16:9');
     assert.equal(c.image.width / c.image.height, 16 / 9);
     assert.match(c.finalPrompt, /golden-hour sunlight/);
 
-    const sent = mock.images()[0].body;
-    assert.equal(sent.model, 'flux-2-dev');
-    assert.equal(sent.size, '1280x720');
-    assert.equal(sent.prompt, c.finalPrompt);
+    // The image is made on fal; Singular only answers the classifier.
+    const [submit] = fal.submits();
+    assert.equal(submit.path, '/fal-ai/flux-2');
+    assert.deepEqual(submit.body.image_size, { width: 1280, height: 720 });
+    assert.equal(submit.body.prompt, c.finalPrompt);
+    assert.equal(submit.body.sync_mode, true);
+    assert.equal(submit.body.enable_safety_checker, true);
+    assert.equal(submit.headers['x-fal-store-io'], '0');
+    assert.equal(mock.requests.filter((x) => !x.path.endsWith('/chat/completions')).length, 0);
     const routerCall = mock.chats()[0].body;
     assert.equal(routerCall.model, 'anthropic/claude-haiku-5.5');
 
@@ -125,21 +133,34 @@ describe('create', () => {
     const c = await finished(r.json.id);
     assert.equal(c.model.id, 'flux-2-dev');
     assert.match(c.routeReason, /Readable text “NOODLES TONIGHT”: in the evals the fast model spelled every word right/);
-    assert.equal(mock.images()[0].body.size, '720x1280');
+    assert.deepEqual(fal.submits()[0].body.image_size, { width: 720, height: 1280 });
     assert.equal(c.image.width / c.image.height, 9 / 16);
     assert.ok(!c.notes.some((n: string) => /Cropped/.test(n)));
-    assert.equal(c.costUsd, 0.0215333424);
+    assert.equal(c.costUsd, 0.012);
   });
 
-  it('routes a fiddly object to GPT Image 2 even with text, and crops 9:16 from 2:3', async () => {
+  it('routes a fiddly object to GPT Image 2 on fal at medium quality, even with text, and renders 9:16 exactly', async () => {
     const r = await create({ prompt: 'An oud in a music shop window under a sign that says OPEN', aspect: '9:16' });
     const c = await finished(r.json.id);
     assert.equal(c.model.id, 'gpt-image-2');
+    assert.equal(c.model.provider, 'fal');
     assert.match(c.routeReason, /Specific object: oud/);
-    assert.equal(mock.images()[0].body.size, '1024x1536');
+    const [submit] = fal.submits();
+    assert.equal(submit.path, '/openai/gpt-image-2');
+    assert.deepEqual(submit.body.image_size, { width: 720, height: 1280 });
+    assert.equal(submit.body.quality, 'medium');
     assert.equal(c.image.width / c.image.height, 9 / 16);
-    assert.ok(c.notes.some((n: string) => /Cropped to 9:16 from/.test(n)));
-    assert.equal(c.costUsd, 0.06914947356);
+    assert.ok(!c.notes.some((n: string) => /Cropped/.test(n)));
+    assert.equal(c.costUsd, 0.06);
+    // Status and result come from the owner-and-app URLs, as for the edit models.
+    assert.ok(fal.requests.filter((x) => x.method === 'GET').every((x) => x.path.startsWith('/openai/gpt-image-2/requests/')));
+  });
+
+  it('crops to the shape picked when fal hands back another one', async () => {
+    const c = await finished((await create({ prompt: 'A wide mountain valley [square-only]', aspect: '16:9' })).json.id);
+    assert.equal(c.status, 'done', c.error);
+    assert.equal(c.image.width / c.image.height, 16 / 9);
+    assert.ok(c.notes.some((n: string) => /Cropped to 16:9 from 256x256/.test(n)), JSON.stringify(c.notes));
   });
 
   it('lets the classifier add what rules miss', async () => {
@@ -182,31 +203,38 @@ describe('create', () => {
     const c = await finished(r2.json.id);
     assert.equal(c.status, 'blocked');
     assert.equal(c.costUsd, 0);
-    assert.equal(mock.images().length, 0);
+    assert.equal(fal.requests.length, 0);
   });
 
-  it('reports a Singular balance error and charges nothing', async () => {
-    const r = await create({ prompt: 'A quiet harbour at dawn [402]' });
+  it('reports a fal balance error and charges nothing', async () => {
+    const r = await create({ prompt: 'A quiet harbour at dawn [fal-403]' });
     const c = await finished(r.json.id);
     assert.equal(c.status, 'failed');
-    assert.match(c.error, /balance is used up/);
+    assert.match(c.error, /fal balance is used up/);
     assert.equal(c.costUsd, 0);
   });
 
-  it("treats the image model's safety refusal as blocked", async () => {
-    const r = await create({ prompt: 'A harmless kitten [moderation]' });
+  it("treats the image model's safety refusal as blocked, and counts what fal may have billed", async () => {
+    const r = await create({ prompt: 'A harmless kitten [fal-policy]', model: 'best' });
     const c = await finished(r.json.id);
     assert.equal(c.status, 'blocked');
     assert.match(c.error, /safety filter/);
+    assert.equal(c.costUsd, 0.06);
+    const flagged = await finished((await create({ prompt: 'A harmless puppy [fal-flagged]', model: 'fast' })).json.id);
+    assert.equal(flagged.status, 'blocked');
   });
 
-  it('renders square and crops when Singular turns down a wide size', async () => {
-    const r = await create({ prompt: 'A wide mountain valley [no-wide]', aspect: '16:9' });
-    const c = await finished(r.json.id);
-    assert.equal(c.status, 'done');
-    assert.deepEqual(mock.images().map((x) => x.body.size), ['1280x720', '1024x1024']);
-    assert.equal(c.image.width / c.image.height, 16 / 9);
-    assert.ok(c.notes.some((n: string) => /turned down 16:9/.test(n)));
+  it('refuses to make images when fal is not set up, before spending', async () => {
+    process.env.FAL_KEY = '';
+    try {
+      const r = await create({ prompt: 'A lighthouse in a storm' });
+      assert.equal(r.status, 501);
+      assert.match(r.json.message, /Making images is off/);
+      assert.equal(mock.requests.length, 0);
+      assert.equal(fal.requests.length, 0);
+    } finally {
+      process.env.FAL_KEY = TEST_FAL_KEY;
+    }
   });
 
   it('validates input', async () => {
@@ -238,19 +266,36 @@ describe('create', () => {
 });
 
 describe('spending guardrails', () => {
-  it('stops at the daily cap, counting renders in flight at the dearer price', async () => {
-    process.env.DAILY_SPEND_CAP_USD = '0.1';
+  it('stops at the daily image cap, counting renders in flight at the dearer price', async () => {
+    process.env.FAL_DAILY_SPEND_CAP_USD = '0.1';
     try {
       const first = await create({ prompt: 'A red bicycle against a blue wall [slow:200]' });
       assert.equal(first.status, 202);
       const second = await create({ prompt: 'A green door in a stone wall' });
       assert.equal(second.status, 429);
       assert.equal(second.json.error, 'budget');
+      assert.match(second.json.message, /Today's image budget is used up/);
       await waitForJobs();
+      // The budget's top level is fal's, which pays for every image; `photos` repeats it for older pages.
       const b = await call(request('/api/budget', { cookies: unlocked() }));
-      assert.ok(b.json.spentUsd > 0.069 && b.json.spentUsd < 0.071, String(b.json.spentUsd));
+      assert.equal(b.json.spentUsd, 0.06);
       assert.equal(b.json.capUsd, 0.1);
+      assert.deepEqual(b.json.photos, { spentUsd: b.json.spentUsd, capUsd: b.json.capUsd, leftUsd: b.json.leftUsd, totalSpentUsd: b.json.totalSpentUsd, totalCapUsd: b.json.totalCapUsd });
+      assert.ok(b.json.messages.spentUsd > 0 && b.json.messages.spentUsd < 0.001, String(b.json.messages.spentUsd));
+      assert.equal(b.json.messages.capUsd, 2);
       assert.equal(b.json.unlocked, true);
+    } finally {
+      process.env.FAL_DAILY_SPEND_CAP_USD = '1';
+    }
+  });
+
+  it('stops at the chat model cap, since every render asks the classifier', async () => {
+    process.env.DAILY_SPEND_CAP_USD = '0.0005';
+    try {
+      const r = await create({ prompt: 'A green door in a stone wall' });
+      assert.equal(r.status, 429);
+      assert.match(r.json.message, /Today's budget for the chat model is used up/);
+      assert.equal(fal.requests.length, 0);
     } finally {
       process.env.DAILY_SPEND_CAP_USD = '2';
     }
@@ -269,28 +314,38 @@ describe('spending guardrails', () => {
     }
   });
 
-  it('stops at the total cap, counting earlier days', async () => {
-    process.env.TOTAL_SPEND_CAP_USD = '0.05';
+  it('stops at the total image cap, counting earlier days', async () => {
+    process.env.FAL_TOTAL_SPEND_CAP_USD = '0.05';
     try {
       const db = await getDb();
       await db.insert(creations).values({
         id: 'three-days-ago',
         prompt: 'An earlier image',
         finalPrompt: 'An earlier image',
+        provider: 'fal',
         status: 'done',
         costUsd: 0.04,
         createdAt: new Date(Date.now() - 3 * 86_400_000),
       });
       const r = await create({ prompt: 'A tiny boat on a lake', model: 'fast' });
       assert.equal(r.status, 429);
-      assert.match(r.json.message, /total budget is used up/);
+      assert.match(r.json.message, /total image budget is used up/);
       const b = await call(request('/api/budget', { cookies: locked() }));
       assert.equal(b.json.totalSpentUsd, 0.04);
       assert.equal(b.json.spentUsd, 0);
       assert.ok(Math.abs(b.json.leftUsd - 0.01) < 1e-9);
     } finally {
-      process.env.TOTAL_SPEND_CAP_USD = '5';
+      process.env.FAL_TOTAL_SPEND_CAP_USD = '3';
     }
+  });
+
+  it("keeps images made through Singular on Singular's budget", async () => {
+    const db = await getDb();
+    // A render from before 2026-12-05, when images from a prompt went through Singular.
+    await db.insert(creations).values({ id: 'on-singular', prompt: 'An older image', finalPrompt: 'An older image', provider: 'singular', model: 'flux-2-dev', status: 'done', costUsd: 0.0215 });
+    const b = await call(request('/api/budget', { cookies: locked() }));
+    assert.equal(b.json.spentUsd, 0);
+    assert.equal(b.json.messages.spentUsd, 0.0215);
   });
 
   it('counts chat calls toward spend', async () => {
@@ -462,7 +517,10 @@ describe('lab', () => {
     const lanes = run.json.run.lanes;
     assert.deepEqual(lanes.map((l: { model: { id: string } }) => l.model.id), ['flux-2-dev', 'gpt-image-2']);
     assert.ok(lanes.every((l: { status: string }) => l.status === 'done'));
-    assert.equal(mock.images().length, 2);
+    assert.deepEqual(fal.submits().map((x) => x.path).sort(), ['/fal-ai/flux-2', '/openai/gpt-image-2']);
+    assert.ok(lanes.every((l: { model: { provider: string } }) => l.model.provider === 'fal'));
+    const b = await call(request('/api/budget', { cookies: unlocked() }));
+    assert.equal(b.json.spentUsd, 0.072);
     assert.equal(run.json.run.dream, null);
   });
 
@@ -531,20 +589,15 @@ describe('reimagine', () => {
     assert.doesNotMatch(String(submit.body.prompt), /Fix these problems|watermark/);
   });
 
-  it('renders the prompt anew on Singular when photo input is off', async () => {
+  it('turns Reimagine away when fal is not set up, before spending', async () => {
     process.env.FAL_KEY = '';
     try {
       const form = new FormData();
       form.set('image', await photo(600, 800));
       form.set('prompt', 'An old man playing an oud by a window');
       const r = await call(request('/api/reimagine', { form, cookies: unlocked() }));
-      assert.equal(r.status, 202, JSON.stringify(r.json));
-      await waitForJobs();
-      const got = await call(request('/api/reimagine', { cookies: unlocked() }));
-      const mine = got.json.reimaginings.find((x: { id: string }) => x.id === r.json.id);
-      assert.equal(mine.after.model.id, 'gpt-image-2');
-      assert.equal(mine.after.source, null);
-      assert.equal(mine.after.finalPrompt, 'An old man playing an oud by a window');
+      assert.equal(r.status, 501);
+      assert.equal(mock.requests.length, 0);
       assert.equal(fal.requests.length, 0);
     } finally {
       process.env.FAL_KEY = TEST_FAL_KEY;
@@ -590,8 +643,9 @@ describe('photo edits', () => {
 
     // The image is on fal's budget; Singular only paid for the classifier.
     const b = await call(request('/api/budget', { cookies: unlocked() }));
+    assert.equal(b.json.spentUsd, 0.024);
     assert.equal(b.json.photos.spentUsd, 0.024);
-    assert.ok(b.json.spentUsd > 0 && b.json.spentUsd < 0.001, String(b.json.spentUsd));
+    assert.ok(b.json.messages.spentUsd > 0 && b.json.messages.spentUsd < 0.001, String(b.json.messages.spentUsd));
   });
 
   it('sends edits with text to Nano Banana 2, in the shape picked', async () => {
@@ -662,15 +716,17 @@ describe('photo edits', () => {
     assert.equal(down.costUsd, 0);
   });
 
-  it('keeps the photo budget apart from the Singular one', async () => {
+  it('counts edits and new images against the one image budget on fal', async () => {
     process.env.FAL_DAILY_SPEND_CAP_USD = '0.05';
     try {
       assert.equal((await createFromPhoto({ prompt: 'Make it night time', model: 'fast' }, await photo())).status, 202);
       await waitForJobs();
       const second = await createFromPhoto({ prompt: 'Make it snow' }, await photo());
       assert.equal(second.status, 429);
-      assert.match(second.json.message, /photo budget is used up/);
-      assert.equal((await create({ prompt: 'A fox in the snow' })).status, 202);
+      assert.match(second.json.message, /image budget is used up/);
+      // $0.024 spent: a FLUX.2 image ($0.012) still fits under $0.05, GPT Image 2 ($0.06) does not.
+      assert.equal((await create({ prompt: 'A fox in the snow', model: 'fast' })).status, 202);
+      assert.equal((await create({ prompt: 'A fox in the snow', model: 'best' })).status, 429);
     } finally {
       process.env.FAL_DAILY_SPEND_CAP_USD = '1';
     }

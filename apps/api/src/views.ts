@@ -9,7 +9,8 @@ import { getStyle } from '@dream-study/contract/styles';
 
 export type { CreationView };
 
-// Typical render times per model, from the last finished renders once there are enough.
+// Typical render times per model, from the last finished renders on its provider once there are
+// enough (renders through Singular before 2026-12-05 don't count for the same model on fal).
 const typicalCache = new Map<string, { at: number; value: [number, number] }>();
 
 export const typicalSeconds = Effect.fn('typicalSeconds')(function* (modelId: AnyModelId) {
@@ -19,7 +20,14 @@ export const typicalSeconds = Effect.fn('typicalSeconds')(function* (modelId: An
     db
       .select({ ms: creations.renderMs })
       .from(creations)
-      .where(and(eq(creations.model, modelId), eq(creations.status, 'done'), isNotNull(creations.renderMs)))
+      .where(
+        and(
+          eq(creations.model, modelId),
+          eq(creations.provider, anyModel(modelId)?.provider ?? 'fal'),
+          eq(creations.status, 'done'),
+          isNotNull(creations.renderMs),
+        ),
+      )
       .orderBy(desc(creations.finishedAt))
       .limit(30),
   );
@@ -51,7 +59,8 @@ export const creationView = Effect.fn('creationView')(function* (c: Creation, vi
     style: { id: style.id, name: style.name },
     aspect: c.aspect,
     requested: c.requested,
-    model: m ? { id: m.id, label: m.label, maker: m.maker, tier: m.tier, provider: m.provider } : null,
+    // The provider that made this one: images from before 2026-12-05 came through Singular.
+    model: m ? { id: m.id, label: m.label, maker: m.maker, tier: m.tier, provider: c.provider } : null,
     source: imageUrls(c.sourceImageId),
     fixes: Array.isArray(c.meta?.fixes) ? c.meta.fixes.filter((f): f is string => typeof f === 'string') : null,
     routeReason: c.routeReason,

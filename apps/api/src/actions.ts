@@ -27,17 +27,20 @@ export function estimateFor(choice: ModelChoice, edit = false): number {
   return IMAGE_MODELS[choice === 'fast' ? FAST_MODEL : BEST_MODEL].pricePerImageUsd;
 }
 
-/** What one render can cost, per provider: the image, and the classifier call on Singular. */
+/** What one render can cost, per provider: the image on fal, and the classifier call on Singular. */
 export function spendFor(choice: ModelChoice, edit: boolean): Spend {
-  const image = estimateFor(choice, edit);
-  return edit ? { fal: image, singular: ROUTE_ESTIMATE_USD } : { singular: image + ROUTE_ESTIMATE_USD };
+  return { fal: estimateFor(choice, edit), singular: ROUTE_ESTIMATE_USD };
 }
 
-/** Photo input needs fal. */
+/** fal is set up. Every image needs it, from a prompt or from a photo. */
 export const photosEnabled = AppConfig.pipe(
   Effect.orDie,
   Effect.map((c) => c.falApiKey !== ''),
 );
+
+/** The refusal when fal has no key, so nothing can be made. */
+export const imagesOff = (photo: boolean) =>
+  refuse(501, 'not_offered', photo ? 'Photo input is off on this server.' : 'Making images is off on this server: it has no fal key.');
 
 /** Refuses a prompt the word rules block, before anything is spent. */
 export const checkPrompt = (prompt: string) => {
@@ -76,7 +79,7 @@ type CreateInput = {
   choice: ModelChoice;
   kind?: CreationKind;
   groupId?: string | null;
-  /** A stored photo to edit (through fal) instead of rendering from the prompt alone. */
+  /** A stored photo to edit instead of rendering from the prompt alone. */
   sourceImageId?: string | null;
   /** What the model gets, when it differs from the prompt with its style. */
   finalPrompt?: string;
@@ -86,7 +89,7 @@ type CreateInput = {
 export const createCreation = Effect.fn('createCreation')(function* (input: CreateInput, who: Who) {
   yield* checkPrompt(input.prompt);
   const edit = !!input.sourceImageId;
-  if (edit && !(yield* photosEnabled)) return yield* refuse(501, 'not_offered', 'Photo input is off on this server.');
+  if (!(yield* photosEnabled)) return yield* imagesOff(edit);
   const estimateUsd = estimateFor(input.choice, edit);
   yield* checkLimits({ visitorId: who.visitorId, ip: who.ip, spend: spendFor(input.choice, edit), images: 1 });
 
@@ -103,7 +106,7 @@ export const createCreation = Effect.fn('createCreation')(function* (input: Crea
       finalPrompt: input.finalPrompt ?? applyStyle(input.prompt, input.styleId),
       aspect: input.aspect,
       requested: input.choice,
-      provider: edit ? 'fal' : 'singular',
+      provider: 'fal',
       sourceImageId: input.sourceImageId ?? null,
       status: 'routing',
       estimateUsd,
@@ -122,10 +125,11 @@ export const createLabRun = Effect.fn('createLabRun')(function* (
   who: Who,
 ) {
   yield* checkPrompt(input.prompt);
+  if (!(yield* photosEnabled)) return yield* imagesOff(false);
   const fast = IMAGE_MODELS[FAST_MODEL];
   const best = IMAGE_MODELS[BEST_MODEL];
   const estimateUsd = fast.pricePerImageUsd + best.pricePerImageUsd;
-  yield* checkLimits({ visitorId: who.visitorId, ip: who.ip, spend: { singular: estimateUsd + ROUTE_ESTIMATE_USD }, images: 2 });
+  yield* checkLimits({ visitorId: who.visitorId, ip: who.ip, spend: { fal: estimateUsd, singular: ROUTE_ESTIMATE_USD }, images: 2 });
 
   const route = yield* routePrompt(input.prompt, 'auto');
   if (route.blocked) return yield* refuse(422, 'blocked', blockedMessage(route.reason));
@@ -158,6 +162,7 @@ export const createLabRun = Effect.fn('createLabRun')(function* (
         aspect: input.aspect,
         requested: m.tier,
         model: m.id,
+        provider: 'fal',
         routeSource: 'lab',
         routeReason: 'Lab renders every prompt on both models',
         status: 'routing',
@@ -169,12 +174,9 @@ export const createLabRun = Effect.fn('createLabRun')(function* (
   return runId;
 });
 
-/**
- * Reimagine: an old image and its prompt, made again with today's routed model. With photo
- * input on, the old image itself goes to the edit model; otherwise its prompt is rendered anew.
- */
+/** Reimagine: an old image and its prompt, made again with today's routed model. The old image itself goes to the edit model. */
 export const createReimagining = Effect.fn('createReimagining')(function* (
-  input: { originalImageId: string; prompt: string; note: string | null; aspect: AspectId; fromImage: boolean },
+  input: { originalImageId: string; prompt: string; note: string | null; aspect: AspectId },
   who: Who,
 ) {
   const creationId = yield* createCreation(
@@ -184,7 +186,8 @@ export const createReimagining = Effect.fn('createReimagining')(function* (
       aspect: input.aspect,
       choice: 'auto',
       kind: 'reimagine',
-      ...(input.fromImage ? { sourceImageId: input.originalImageId, finalPrompt: reimagineEditPrompt(input.prompt) } : {}),
+      sourceImageId: input.originalImageId,
+      finalPrompt: reimagineEditPrompt(input.prompt),
     },
     who,
   );

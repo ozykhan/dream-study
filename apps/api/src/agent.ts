@@ -203,7 +203,7 @@ const cleanSuggestions = (list: ReadonlyArray<string>) => {
 
 const STILL_RENDERING = 'That image is still rendering. Send the change again once it is done.';
 const EDITS_OFF = 'Photo edits are off on this server, so I can only make new images.';
-const EDITS_USED_UP = "Today's photo edit budget is used up, so I can only make new images until it resets at 00:00 UTC.";
+const EDITS_USED_UP = "Today's image budget has too little left for an edit, so I can only make new images until it resets at 00:00 UTC.";
 
 function settingsReply(named: Partial<ChatChips>): string {
   const parts: string[] = [];
@@ -332,8 +332,8 @@ Rules:
 
 Styles (id and name): ${styles}.
 Aspect ratios: ${ASPECTS.map((a) => a.id).join(', ')}.
-Routing: a free word check runs first, then a small classifier that is also the safety check. ${fast.label} (${price(fast.pricePerImageUsd)}, about ${fast.measuredSeconds[0]} to ${fast.measuredSeconds[1]} s) makes most images, readable text included: in the evals it spelled every word right. ${best.label} (${price(best.pricePerImageUsd)}, about ${best.measuredSeconds[0]} to ${best.measuredSeconds[1]} s) is used only for fiddly objects such as musical instruments, bicycles, a clock showing a time, a chess position or a landmark, or for three or more people. Edits run on fal: ${fastEdit.label} (${price(fastEdit.pricePerImageUsd)}) for most, ${bestEdit.label} (${price(bestEdit.pricePerImageUsd)}) when the edit involves readable text, a fiddly object or three or more people. Each message also costs about $0.0005 for you.
-Left to spend today across the app: ${price(leftUsd)}.
+Routing: a free word check runs first, then a small classifier that is also the safety check. Every image is made on fal. ${fast.label} (${price(fast.pricePerImageUsd)}, about ${fast.measuredSeconds[0]} to ${fast.measuredSeconds[1]} s) makes most images, readable text included: in the evals it spelled every word right. ${best.label} (${price(best.pricePerImageUsd)}, about ${best.measuredSeconds[0]} to ${best.measuredSeconds[1]} s) is used only for fiddly objects such as musical instruments, bicycles, a clock showing a time, a chess position or a landmark, or for three or more people. Edits: ${fastEdit.label} (${price(fastEdit.pricePerImageUsd)}) for most, ${bestEdit.label} (${price(bestEdit.pricePerImageUsd)}) when the edit involves readable text, a fiddly object or three or more people. Each message also costs about $0.0005 for you, on Singular.
+Left to spend on images today across the app: ${price(leftUsd)}.
 
 Reply with one JSON object and nothing else:
 {"action": "create", "prompt": "", "target": null, "settings": {}, "reply": "", "alternative": null, "suggestions": [], "subject": ""}

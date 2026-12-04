@@ -12,7 +12,7 @@ import { isAspect, type AspectId } from '@dream-study/contract/aspect';
 import { anyModel } from '@dream-study/contract/models';
 import { getStyle } from '@dream-study/contract/styles';
 import type { ChatChips as ChipsView, ChatMessageView } from '@dream-study/contract/views';
-import { createCreation, estimateFor, photosEnabled, spendFor, type Who } from '../actions';
+import { createCreation, estimateFor, imagesOff, photosEnabled, spendFor, type Who } from '../actions';
 import {
   AGENT_ESTIMATE_USD,
   AGENT_HISTORY,
@@ -228,7 +228,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
             const chips: ChatChips = { styleId: body.styleId, aspect: body.aspect, model: body.model };
             const photoBytes = form ? yield* readUpload(form.image) : null;
             const photo = !!photoBytes && photoBytes.length > 0;
-            if (photo && !(yield* photosEnabled)) return yield* refuse(501, 'not_offered', 'Photo input is off on this server.');
+            if (!(yield* photosEnabled)) return yield* imagesOff(photo);
 
             // 1. Every limit first, counting the image the message might start, so a refused message spends nothing.
             yield* checkMessageLimit(who.visitorId);

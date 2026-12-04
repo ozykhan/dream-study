@@ -1,5 +1,5 @@
-// Spending guardrails: hard caps on spend per provider (Singular for prompts and chat calls,
-// fal for photo edits), per UTC day and in total; an hourly image limit per visitor and per IP;
+// Spending guardrails: hard caps on spend per provider (fal for every image, Singular for the
+// chat calls: agent, classifier, Enhance, critic), per UTC day and in total; an hourly image limit per visitor and per IP;
 // an hourly chat message limit per visitor; and a cap on renders in flight. Unfinished renders
 // count at their estimate.
 
@@ -22,7 +22,7 @@ export function nextUtcMidnight(now = new Date()): Date {
 
 const PENDING = ['routing', 'running'] as const;
 
-/** One provider's spend since `since` (all time when null). Chat calls are all Singular's. */
+/** One provider's spend since `since` (all time when null). Chat calls are all Singular's, and so are images made before 2026-12-05. */
 export const spentSinceUsd = Effect.fn('spentSinceUsd')(function* (since: Date | null, provider: Provider = 'singular') {
   const filters = [sql`${creations.kind} <> 'seed'`, eq(creations.provider, provider)];
   if (since) filters.push(gte(creations.createdAt, since));
@@ -59,12 +59,11 @@ const providerBudget = Effect.fn('providerBudget')(function* (provider: Provider
   return { spentUsd, capUsd, leftUsd: Math.max(0, Math.min(capUsd - spentUsd, totalCapUsd - totalSpentUsd)), totalSpentUsd, totalCapUsd } satisfies ProviderBudget;
 });
 
+/** fal's budget (every image) at the top level and again as `photos` for older pages; Singular's (chat calls) as `messages`. */
 export const budget = Effect.fn('budget')(function* (now: Date = new Date()) {
   const { falApiKey } = yield* AppConfig.pipe(Effect.orDie);
-  const [singular, photos] = yield* Effect.all([providerBudget('singular', now), falApiKey ? providerBudget('fal', now) : Effect.succeed(null)], {
-    concurrency: 'unbounded',
-  });
-  return { ...singular, resetsAt: nextUtcMidnight(now).toISOString(), photos } satisfies Budget;
+  const [images, messages] = yield* Effect.all([providerBudget('fal', now), providerBudget('singular', now)], { concurrency: 'unbounded' });
+  return { ...images, resetsAt: nextUtcMidnight(now).toISOString(), photos: falApiKey ? images : null, messages } satisfies Budget;
 });
 
 /** The worst-case cost of a request, per provider. */
@@ -78,13 +77,13 @@ export const checkLimits = Effect.fn('checkLimits')(function* (args: { visitorId
   for (const [provider, estimate] of Object.entries(args.spend) as Array<[Provider, number]>) {
     if (!(estimate > 0)) continue;
     const caps = capsFor(c, provider);
-    const what = provider === 'fal' ? 'photo budget' : 'budget';
+    const what = provider === 'fal' ? 'image budget' : 'budget for the chat model';
     const total = yield* spentSinceUsd(null, provider);
     if (total + estimate > caps.total) {
       return yield* refuse(
         429,
         'budget',
-        `This demo's total ${what} is used up ($${total.toFixed(2)} of $${caps.total.toFixed(2)}), so it can't make more ${provider === 'fal' ? 'photo edits' : 'images'}.`,
+        `This demo's total ${what} is used up ($${total.toFixed(2)} of $${caps.total.toFixed(2)}), so it can't ${provider === 'fal' ? 'make more images' : 'take more requests'}.`,
       );
     }
     const spent = yield* spentTodayUsd(now, provider);
