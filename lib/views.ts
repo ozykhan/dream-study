@@ -1,5 +1,6 @@
 import { and, desc, eq, isNotNull } from 'drizzle-orm';
-import { getDb } from './db';
+import { Effect } from 'effect';
+import { query } from './db';
 import { creations, type Creation } from './db/schema';
 import { imageUrls } from './images';
 import { anyModel, type AnyModelId, type Provider } from './models';
@@ -39,16 +40,17 @@ export type CreationView = {
 // Typical render times per model, from the last finished renders once there are enough.
 const typicalCache = new Map<string, { at: number; value: [number, number] }>();
 
-export async function typicalSeconds(modelId: AnyModelId): Promise<[number, number]> {
+export const typicalSeconds = Effect.fn('typicalSeconds')(function* (modelId: AnyModelId) {
   const cached = typicalCache.get(modelId);
   if (cached && Date.now() - cached.at < 60_000) return cached.value;
-  const db = await getDb();
-  const rows = await db
-    .select({ ms: creations.renderMs })
-    .from(creations)
-    .where(and(eq(creations.model, modelId), eq(creations.status, 'done'), isNotNull(creations.renderMs)))
-    .orderBy(desc(creations.finishedAt))
-    .limit(30);
+  const rows = yield* query((db) =>
+    db
+      .select({ ms: creations.renderMs })
+      .from(creations)
+      .where(and(eq(creations.model, modelId), eq(creations.status, 'done'), isNotNull(creations.renderMs)))
+      .orderBy(desc(creations.finishedAt))
+      .limit(30),
+  );
   let value = anyModel(modelId)?.measuredSeconds ?? [10, 60];
   const ms = rows.map((r) => r.ms!).sort((a, b) => a - b);
   if (ms.length >= 6) {
@@ -58,9 +60,9 @@ export async function typicalSeconds(modelId: AnyModelId): Promise<[number, numb
   }
   typicalCache.set(modelId, { at: Date.now(), value });
   return value;
-}
+});
 
-export async function creationView(c: Creation, visitorId: string | null): Promise<CreationView> {
+export const creationView = Effect.fn('creationView')(function* (c: Creation, visitorId: string | null) {
   const m = anyModel(c.model);
   const urls = imageUrls(c.imageId);
   const style = getStyle(c.styleId);
@@ -89,14 +91,14 @@ export async function creationView(c: Creation, visitorId: string | null): Promi
     startedAt: c.startedAt?.toISOString() ?? null,
     finishedAt: c.finishedAt?.toISOString() ?? null,
     now: new Date().toISOString(),
-    expectedSeconds: m ? await typicalSeconds(m.id) : null,
+    expectedSeconds: m ? yield* typicalSeconds(m.id) : null,
     image: urls && c.width && c.height ? { ...urls, width: c.width, height: c.height } : null,
     error: c.error,
     featured: c.featured,
     notes,
     mine: !!visitorId && c.visitorId === visitorId,
-  };
-}
+  } satisfies CreationView;
+});
 
 /** Visitors see their own creations and the featured ones. */
 export function canSee(c: Pick<Creation, 'visitorId' | 'featured'>, visitorId: string | null): boolean {

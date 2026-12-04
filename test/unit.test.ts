@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { Effect } from 'effect';
 import sharp from 'sharp';
 import { accessToken } from '@/lib/access';
 import { cropBox, planSize } from '@/lib/aspect';
@@ -110,13 +111,13 @@ describe('sizes and crops', () => {
 
   it('crops a square render to 16:9 and makes a thumbnail', async () => {
     const square = await sharp({ create: { width: 400, height: 400, channels: 3, background: '#336699' } }).png().toBuffer();
-    const p = await prepareImage(square, 16 / 9);
+    const p = await Effect.runPromise(prepareImage(square, 16 / 9));
     assert.equal(p.width, 400);
     assert.equal(p.height, 225);
     assert.equal(p.croppedFrom, '400x400');
     assert.equal(p.mime, 'image/jpeg');
     assert.equal(sniffImageType(p.thumbBytes), 'image/webp');
-    const same = await prepareImage(square, 1);
+    const same = await Effect.runPromise(prepareImage(square, 1));
     assert.equal(same.bytes, square);
     assert.equal(same.mime, 'image/png');
   });
@@ -197,7 +198,7 @@ describe('fal', () => {
 
   it('sends at most one megapixel and keeps the shape', async () => {
     const big = await sharp({ create: { width: 3000, height: 2000, channels: 3, background: '#123456' } }).png().toBuffer();
-    const uri = await editSourceUri(big);
+    const uri = await Effect.runPromise(editSourceUri(big));
     assert.match(uri, /^data:image\/jpeg;base64,/);
     const meta = await sharp(decodeDataUri(uri)!).metadata();
     assert.ok(meta.width! * meta.height! <= 1_000_000, `${meta.width}x${meta.height}`);

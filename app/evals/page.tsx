@@ -3,6 +3,7 @@ import { connection } from 'next/server';
 import { isTextKind, readLatestReport, type EvalItem, type EvalReport, type ModeSummary } from '@/lib/evals';
 import { formatWhen } from '@/lib/format';
 import { formatSeconds, formatUsd, IMAGE_MODELS, type ImageModelId } from '@/lib/models';
+import { runApp } from '@/lib/runtime';
 
 export const metadata: Metadata = { title: 'Evals' };
 
@@ -305,7 +306,7 @@ function Report({ r }: { r: EvalReport }) {
 
 export default async function EvalsPage() {
   await connection();
-  const report = await readLatestReport();
+  const report = await runApp(readLatestReport());
   return (
     <>
       <div className="page-head">

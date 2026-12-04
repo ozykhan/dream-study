@@ -1,18 +1,13 @@
 // Client for Singular's OpenAI-compatible API: /images/generations and /chat/completions.
-// Requests never stream, so errors arrive with their HTTP status and body.
+// Requests never stream, so errors arrive with their HTTP status and body. Settings are read on
+// every call, so the key and base URL can change without a restart (tests rely on it).
 
-import { config } from './config';
-import { ModelError, type ModelErrorCode } from './errors';
+import { Clock, Context, Effect, Layer } from 'effect';
+import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http';
+import { AppConfig } from './config';
+import { billedByDefault, SingularError, type ModelErrorCode } from './errors';
 
 export type SingularErrorCode = ModelErrorCode;
-
-/** A failed Singular call. Timeouts and network errors count as maybe billed. */
-export class SingularError extends ModelError {
-  constructor(code: SingularErrorCode, message: string, status = 0, detail = '') {
-    super(code, message, status, detail);
-    this.name = 'SingularError';
-  }
-}
 
 const FRIENDLY: Record<SingularErrorCode, string> = {
   no_key: 'The server has no Singular key set.',
@@ -30,7 +25,11 @@ const FRIENDLY: Record<SingularErrorCode, string> = {
   bad_response: 'Singular sent a response the app could not read.',
 };
 
-function classify(status: number, body: string): { code: SingularErrorCode; detail: string } {
+/** A Singular error with its friendly message. Timeouts and network errors count as maybe billed. */
+export const singularError = (code: SingularErrorCode, opts: { message?: string; status?: number; detail?: string } = {}) =>
+  new SingularError({ code, message: opts.message ?? FRIENDLY[code], status: opts.status ?? 0, detail: opts.detail ?? '', billed: billedByDefault(code) });
+
+export function classify(status: number, body: string): { code: SingularErrorCode; detail: string } {
   let detail = body.slice(0, 400);
   let errCode = '';
   try {
@@ -52,57 +51,11 @@ function classify(status: number, body: string): { code: SingularErrorCode; deta
   return { code: 'bad_request', detail };
 }
 
-async function post(path: string, body: unknown, timeoutMs: number): Promise<{ status: number; text: string; ms: number }> {
-  const { singularBaseUrl, singularApiKey } = config();
-  if (!singularApiKey) throw new SingularError('no_key', FRIENDLY.no_key);
-  const started = performance.now();
-  let res: Response;
-  try {
-    res = await fetch(`${singularBaseUrl}${path}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${singularApiKey}` },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-  } catch (err) {
-    const name = (err as Error)?.name;
-    if (name === 'TimeoutError' || name === 'AbortError') {
-      throw new SingularError('timeout', `${FRIENDLY.timeout} (no answer in ${Math.round(timeoutMs / 1000)} s)`);
-    }
-    throw new SingularError('network', FRIENDLY.network, 0, String((err as Error)?.message ?? err));
-  }
-  const text = await res.text();
-  const ms = Math.round(performance.now() - started);
-  if (!res.ok) {
-    const { code, detail } = classify(res.status, text);
-    throw new SingularError(code, FRIENDLY[code], res.status, detail);
-  }
-  return { status: res.status, text, ms };
-}
+/** Parses a JSON body, or fails with bad_response. */
+const parseBody = <A>(text: string): Effect.Effect<A, SingularError> =>
+  Effect.try({ try: () => JSON.parse(text) as A, catch: () => singularError('bad_response', { status: 200, detail: text.slice(0, 200) }) });
 
 export type GeneratedImage = { bytes: Buffer; ms: number; revisedPrompt?: string };
-
-export async function generateImage(args: { model: string; prompt: string; size: string }): Promise<GeneratedImage> {
-  const { imageTimeoutMs } = config();
-  const started = performance.now();
-  const { text } = await post('/images/generations', { model: args.model, prompt: args.prompt, n: 1, size: args.size }, imageTimeoutMs);
-  let json: { data?: Array<{ b64_json?: string; url?: string; revised_prompt?: string }> };
-  try {
-    json = JSON.parse(text);
-  } catch {
-    throw new SingularError('bad_response', FRIENDLY.bad_response, 200, text.slice(0, 200));
-  }
-  const item = json.data?.[0];
-  let bytes: Buffer | null = null;
-  if (item?.b64_json) bytes = Buffer.from(item.b64_json, 'base64');
-  else if (item?.url) {
-    const res = await fetch(item.url, { signal: AbortSignal.timeout(60_000) }).catch(() => null);
-    if (!res?.ok) throw new SingularError('no_image', 'Could not download the image Singular linked to.');
-    bytes = Buffer.from(await res.arrayBuffer());
-  }
-  if (!bytes || bytes.length === 0) throw new SingularError('no_image', FRIENDLY.no_image);
-  return { bytes, ms: Math.round(performance.now() - started), revisedPrompt: item?.revised_prompt };
-}
 
 export type ChatMessage = {
   role: 'system' | 'user' | 'assistant';
@@ -112,44 +65,101 @@ export type ChatMessage = {
 /** `finishReason` is "length" when the answer hit max_tokens and was cut off. */
 export type ChatResult = { text: string; promptTokens: number; completionTokens: number; ms: number; finishReason: string | null };
 
-export async function chat(args: {
-  model: string;
-  messages: ChatMessage[];
-  maxTokens?: number;
-  temperature?: number;
-  timeoutMs?: number;
-}): Promise<ChatResult> {
-  const { text, ms } = await post(
-    '/chat/completions',
-    {
-      model: args.model,
-      messages: args.messages,
-      max_tokens: args.maxTokens ?? 400,
-      temperature: args.temperature ?? 0,
-    },
-    args.timeoutMs ?? config().chatTimeoutMs,
-  );
-  let json: {
-    choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> }; finish_reason?: string | null }>;
-    usage?: { prompt_tokens?: number; completion_tokens?: number };
-  };
-  try {
-    json = JSON.parse(text);
-  } catch {
-    throw new SingularError('bad_response', FRIENDLY.bad_response, 200, text.slice(0, 200));
+export type ChatArgs = { model: string; messages: ChatMessage[]; maxTokens?: number; temperature?: number; timeoutMs?: number };
+
+export class Singular extends Context.Service<
+  Singular,
+  {
+    generateImage(args: { model: string; prompt: string; size: string }): Effect.Effect<GeneratedImage, SingularError>;
+    chat(args: ChatArgs): Effect.Effect<ChatResult, SingularError>;
   }
-  const content = json.choices?.[0]?.message?.content;
-  const out = Array.isArray(content) ? content.map((c) => c.text ?? '').join('') : (content ?? '');
-  return {
-    text: out,
-    promptTokens: json.usage?.prompt_tokens ?? 0,
-    completionTokens: json.usage?.completion_tokens ?? 0,
-    ms,
-    finishReason: json.choices?.[0]?.finish_reason ?? null,
-  };
+>()('dream-study/Singular') {
+  static readonly layer = Layer.effect(
+    Singular,
+    Effect.gen(function* () {
+      const client = yield* HttpClient.HttpClient;
+
+      const post = Effect.fnUntraced(function* (path: string, body: unknown, timeoutMs: number) {
+        const { singularBaseUrl, singularApiKey } = yield* AppConfig.pipe(Effect.orDie);
+        if (!singularApiKey) return yield* singularError('no_key');
+        const started = yield* Clock.currentTimeMillis;
+        const { status, ok, text } = yield* HttpClientRequest.post(`${singularBaseUrl}${path}`).pipe(
+          HttpClientRequest.setHeaders({ 'content-type': 'application/json', authorization: `Bearer ${singularApiKey}` }),
+          HttpClientRequest.bodyJsonUnsafe(body),
+          client.execute,
+          Effect.flatMap((res) => Effect.map(res.text, (text) => ({ status: res.status, ok: res.status >= 200 && res.status < 300, text }))),
+          Effect.timeout(timeoutMs),
+          Effect.catchTag('TimeoutError', () =>
+            Effect.fail(singularError('timeout', { message: `${FRIENDLY.timeout} (no answer in ${Math.round(timeoutMs / 1000)} s)` })),
+          ),
+          Effect.catchTag('HttpClientError', (err) => Effect.fail(singularError('network', { detail: err.message }))),
+        );
+        const ms = (yield* Clock.currentTimeMillis) - started;
+        if (!ok) {
+          const { code, detail } = classify(status, text);
+          return yield* singularError(code, { status, detail });
+        }
+        return { status, text, ms };
+      });
+
+      /** Fetches an image Singular linked to instead of sending it inline. */
+      const download = (url: string) =>
+        client.get(url).pipe(
+          Effect.filterOrFail(
+            (res) => res.status >= 200 && res.status < 300,
+            () => singularError('no_image', { message: 'Could not download the image Singular linked to.' }),
+          ),
+          Effect.flatMap((res) => res.arrayBuffer),
+          Effect.timeout('60 seconds'),
+          Effect.map((buf) => Buffer.from(buf)),
+          Effect.catchTags({
+            TimeoutError: () => Effect.fail(singularError('no_image', { message: 'Could not download the image Singular linked to.' })),
+            HttpClientError: () => Effect.fail(singularError('no_image', { message: 'Could not download the image Singular linked to.' })),
+          }),
+        );
+
+      const generateImage = Effect.fn('Singular.generateImage')(function* (args: { model: string; prompt: string; size: string }) {
+        const { imageTimeoutMs } = yield* AppConfig.pipe(Effect.orDie);
+        const started = yield* Clock.currentTimeMillis;
+        const { text } = yield* post('/images/generations', { model: args.model, prompt: args.prompt, n: 1, size: args.size }, imageTimeoutMs);
+        const json = yield* parseBody<{ data?: Array<{ b64_json?: string; url?: string; revised_prompt?: string }> }>(text);
+        const item = json.data?.[0];
+        let bytes: Buffer | null = null;
+        if (item?.b64_json) bytes = Buffer.from(item.b64_json, 'base64');
+        else if (item?.url) bytes = yield* download(item.url);
+        if (!bytes || bytes.length === 0) return yield* singularError('no_image');
+        const ms = (yield* Clock.currentTimeMillis) - started;
+        return { bytes, ms, revisedPrompt: item?.revised_prompt } satisfies GeneratedImage;
+      });
+
+      const chat = Effect.fn('Singular.chat')(function* (args: ChatArgs) {
+        const { chatTimeoutMs } = yield* AppConfig.pipe(Effect.orDie);
+        const { text, ms } = yield* post(
+          '/chat/completions',
+          { model: args.model, messages: args.messages, max_tokens: args.maxTokens ?? 400, temperature: args.temperature ?? 0 },
+          args.timeoutMs ?? chatTimeoutMs,
+        );
+        const json = yield* parseBody<{
+          choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> }; finish_reason?: string | null }>;
+          usage?: { prompt_tokens?: number; completion_tokens?: number };
+        }>(text);
+        const content = json.choices?.[0]?.message?.content;
+        const out = Array.isArray(content) ? content.map((c) => c.text ?? '').join('') : (content ?? '');
+        return {
+          text: out,
+          promptTokens: json.usage?.prompt_tokens ?? 0,
+          completionTokens: json.usage?.completion_tokens ?? 0,
+          ms,
+          finishReason: json.choices?.[0]?.finish_reason ?? null,
+        } satisfies ChatResult;
+      });
+
+      return Singular.of({ generateImage, chat });
+    }),
+  ).pipe(Layer.provide(FetchHttpClient.layer));
 }
 
-/** Pulls the first JSON object out of a model's answer (it may wrap it in prose or a code fence). */
+/** Pulls the first JSON object out of a model's answer (it may wrap it in prose or a code fence). Throws if there is none. */
 export function extractJson(text: string): unknown {
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidate = fenced ? fenced[1] : text;

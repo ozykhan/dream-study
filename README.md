@@ -75,7 +75,9 @@ Each reads keys from `.env` and prints what it spent.
 ## Tests
 
 ```bash
-npm test
+npm test             # app and comparison tool, against the mocks
+npm run typecheck    # tsc
+npm run lint         # Effect's diagnostics (@effect/language-service)
 ```
 
 They run against mock Singular and fal servers that answer the way the real ones did on 2026-12-04: routing and its fallback, safety, the spend caps and rate limits, photo edits and fal's failure modes, Reimagine with and without the critic, the seed data, albums and the Lab. The comparison tool's tests run too.
@@ -87,6 +89,8 @@ They run against mock Singular and fal servers that answer the way the real ones
 - `lib/singular.ts`, `lib/fal.ts`: the two provider clients, with their errors mapped to plain messages.
 - `evals/`: the prompts, the labelled router set and the scripts. `seed/`: the comparison images and the remakes.
 - `compare/`: the first step of this study, below.
+
+The server code is TypeScript on [Effect](https://effect.website) 4. The database, the two provider clients and the background jobs are Effect services (`Db`, `Singular`, `Fal`, `Jobs`), put together in `lib/runtime.ts`; route handlers and pages run their Effects through that one runtime. Errors are typed: a provider failure is a `SingularError` or `FalError`, a request the app turns down is a `Refusal` that `lib/http.ts` turns into its JSON answer, and anything else is a 500. Settings come from `lib/config.ts` (Effect `Config`), and request bodies and model answers are checked with Effect `Schema`. The scripts in `scripts/` and `evals/` run on the same services through `scripts/runtime.ts`.
 
 ## Deploying
 
@@ -100,7 +104,7 @@ On Vercel: import the repo as a Next.js project. `vercel.json` runs the function
 
 ## The comparison tool
 
-`compare/` renders one prompt side by side: a Dream screenshot (Dream has no public API, so these were saved by hand) next to two models through Singular, with time and cost. It has no npm dependencies.
+`compare/` renders one prompt side by side: a Dream screenshot (Dream has no public API, so these were saved by hand) next to two models through Singular, with time and cost. It is TypeScript, run with `tsx`, and calls the providers through Effect's HTTP client; the page (`compare/public/app.js`) is plain browser JavaScript, served as it is.
 
 ```bash
 npm run compare:models singular   # list Singular's image models

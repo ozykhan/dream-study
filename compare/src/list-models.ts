@@ -1,15 +1,22 @@
-// npm run models singular|wai [filter]
+// npm run compare:models singular|wai [filter]
 // Lists a provider's models so you can pick ids for lanes.json.
-import { loadConfig, loadDotEnv } from './config.mjs';
-import { listModels } from './providers/openai-images.mjs';
+
+import { loadConfig, loadDotEnv } from './config';
+import { listModels, runWithFetch } from './providers/openai-images';
 
 loadDotEnv();
 const config = loadConfig();
 const [providerId = 'singular', filter = ''] = process.argv.slice(2);
 const provider = config.providers[providerId];
-if (!provider) { console.error(`unknown provider "${providerId}". Try: ${Object.keys(config.providers).join(', ')}`); process.exit(1); }
+if (!provider) {
+  console.error(`unknown provider "${providerId}". Try: ${Object.keys(config.providers).join(', ')}`);
+  process.exit(1);
+}
 
-const models = await listModels({ baseUrl: provider.baseUrl, apiKey: process.env[provider.keyEnv] });
+const models = await runWithFetch(listModels({ baseUrl: provider.baseUrl, apiKey: process.env[provider.keyEnv] })).catch((err: Error) => {
+  console.error(err.message);
+  process.exit(1);
+});
 const IMAGE_HINT = /(image|flux|sdxl|diffusion|dall|imagen|seedream|ideogram|recraft|kolors|hidream|qwen-image|z-image|fibo|playground|kontext)/i;
 const rows = (Array.isArray(models) ? models : []).map((m) => {
   const id = m.id || m.name || String(m);

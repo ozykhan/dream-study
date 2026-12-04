@@ -1,6 +1,7 @@
-import type { NextRequest } from 'next/server';
+import { Effect, Schema } from 'effect';
 import { ACCESS_COOKIE, accessToken, clientIp, codeIsValid, cookieOptions } from '@/lib/access';
-import { fail, json, readJson } from '@/lib/http';
+import { refuse } from '@/lib/errors';
+import { json, readJson, route } from '@/lib/http';
 import { UnlockBody } from '@/lib/schemas';
 
 // Ten tries per IP per ten minutes, kept in memory (one instance).
@@ -14,17 +15,26 @@ function tooMany(ip: string): boolean {
   return recent.length > 10;
 }
 
-export async function POST(req: NextRequest) {
-  if (tooMany(clientIp(req.headers) ?? 'unknown')) return fail(429, 'rate_limited', 'Too many tries. Wait ten minutes.');
-  const body = UnlockBody.safeParse(await readJson(req));
-  if (!body.success || !codeIsValid(body.data.code)) return fail(401, 'wrong_code', "That code didn't work.");
-  const res = json({ ok: true });
-  res.cookies.set(ACCESS_COOKIE, accessToken(body.data.code.trim()), cookieOptions(60 * 60 * 24 * 30));
-  return res;
-}
+const wrongCode = () => refuse(401, 'wrong_code', "That code didn't work.");
 
-export async function DELETE() {
-  const res = json({ ok: true });
-  res.cookies.set(ACCESS_COOKIE, '', { ...cookieOptions(0), maxAge: 0 });
-  return res;
-}
+export const POST = route((req) =>
+  Effect.gen(function* () {
+    if (tooMany(clientIp(req.headers) ?? 'unknown')) return yield* refuse(429, 'rate_limited', 'Too many tries. Wait ten minutes.');
+    const body = yield* readJson(req).pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(UnlockBody)),
+      Effect.mapError(wrongCode),
+    );
+    if (!(yield* codeIsValid(body.code))) return yield* wrongCode();
+    const res = json({ ok: true });
+    res.cookies.set(ACCESS_COOKIE, accessToken(body.code.trim()), cookieOptions(60 * 60 * 24 * 30));
+    return res;
+  }),
+);
+
+export const DELETE = route(() =>
+  Effect.sync(() => {
+    const res = json({ ok: true });
+    res.cookies.set(ACCESS_COOKIE, '', { ...cookieOptions(0), maxAge: 0 });
+    return res;
+  }),
+);

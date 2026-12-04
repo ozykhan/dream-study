@@ -4,13 +4,14 @@ import { notFound } from 'next/navigation';
 import { AlbumControls, RemoveFromAlbum } from '@/components/AlbumForms';
 import { getAlbum } from '@/lib/queries';
 import { getSession } from '@/lib/session';
+import { runApp } from '@/lib/runtime';
 
 export const metadata: Metadata = { title: 'Album' };
 
 export default async function AlbumPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { visitorId } = await getSession();
-  const album = visitorId ? await getAlbum(id, visitorId) : null;
+  const album = visitorId ? await runApp(getAlbum(id, visitorId)) : null;
   if (!album) notFound();
   return (
     <>

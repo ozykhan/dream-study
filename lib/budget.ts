@@ -3,9 +3,11 @@
 // and a cap on renders in flight. Unfinished renders count at their estimate.
 
 import { and, eq, gte, inArray, or, sql } from 'drizzle-orm';
-import { config } from './config';
-import { getDb } from './db';
+import { Effect } from 'effect';
+import { AppConfig } from './config';
+import { query } from './db';
 import { creations, llmCalls } from './db/schema';
+import { refuse } from './errors';
 import type { Provider } from './models';
 
 export function startOfUtcDay(now = new Date()): Date {
@@ -19,30 +21,30 @@ export function nextUtcMidnight(now = new Date()): Date {
 const PENDING = ['routing', 'running'] as const;
 
 /** One provider's spend since `since` (all time when null). Chat calls are all Singular's. */
-export async function spentSinceUsd(since: Date | null, provider: Provider = 'singular'): Promise<number> {
-  const db = await getDb();
+export const spentSinceUsd = Effect.fn('spentSinceUsd')(function* (since: Date | null, provider: Provider = 'singular') {
   const filters = [sql`${creations.kind} <> 'seed'`, eq(creations.provider, provider)];
   if (since) filters.push(gte(creations.createdAt, since));
-  const [img] = await db
-    .select({
-      total: sql<number>`coalesce(sum(case when ${creations.status} in ('routing', 'running') then greatest(${creations.estimateUsd}, ${creations.costUsd}) else ${creations.costUsd} end), 0)`,
-    })
-    .from(creations)
-    .where(and(...filters));
+  const [img] = yield* query((db) =>
+    db
+      .select({
+        total: sql<number>`coalesce(sum(case when ${creations.status} in ('routing', 'running') then greatest(${creations.estimateUsd}, ${creations.costUsd}) else ${creations.costUsd} end), 0)`,
+      })
+      .from(creations)
+      .where(and(...filters)),
+  );
   if (provider !== 'singular') return Number(img?.total ?? 0);
-  const [chat] = await db
-    .select({ total: sql<number>`coalesce(sum(${llmCalls.costUsd}), 0)` })
-    .from(llmCalls)
-    .where(since ? gte(llmCalls.createdAt, since) : undefined);
+  const [chat] = yield* query((db) =>
+    db
+      .select({ total: sql<number>`coalesce(sum(${llmCalls.costUsd}), 0)` })
+      .from(llmCalls)
+      .where(since ? gte(llmCalls.createdAt, since) : undefined),
+  );
   return Number(img?.total ?? 0) + Number(chat?.total ?? 0);
-}
+});
 
-export function spentTodayUsd(now = new Date(), provider: Provider = 'singular'): Promise<number> {
-  return spentSinceUsd(startOfUtcDay(now), provider);
-}
+export const spentTodayUsd = (now = new Date(), provider: Provider = 'singular') => spentSinceUsd(startOfUtcDay(now), provider);
 
-function capsFor(provider: Provider): { daily: number; total: number } {
-  const c = config();
+function capsFor(c: AppConfig, provider: Provider): { daily: number; total: number } {
   return provider === 'fal' ? { daily: c.falDailyCapUsd, total: c.falTotalCapUsd } : { daily: c.dailyCapUsd, total: c.totalCapUsd };
 }
 
@@ -58,69 +60,67 @@ export type ProviderBudget = {
 /** Singular's budget at the top level; `photos` is fal's, or null when photo input is off. */
 export type Budget = ProviderBudget & { resetsAt: string; photos: ProviderBudget | null };
 
-async function providerBudget(provider: Provider, now: Date): Promise<ProviderBudget> {
-  const [spentUsd, totalSpentUsd] = await Promise.all([spentTodayUsd(now, provider), spentSinceUsd(null, provider)]);
-  const { daily: capUsd, total: totalCapUsd } = capsFor(provider);
-  return { spentUsd, capUsd, leftUsd: Math.max(0, Math.min(capUsd - spentUsd, totalCapUsd - totalSpentUsd)), totalSpentUsd, totalCapUsd };
-}
+const providerBudget = Effect.fn('providerBudget')(function* (provider: Provider, now: Date) {
+  const c = yield* AppConfig.pipe(Effect.orDie);
+  const [spentUsd, totalSpentUsd] = yield* Effect.all([spentTodayUsd(now, provider), spentSinceUsd(null, provider)], { concurrency: 'unbounded' });
+  const { daily: capUsd, total: totalCapUsd } = capsFor(c, provider);
+  return { spentUsd, capUsd, leftUsd: Math.max(0, Math.min(capUsd - spentUsd, totalCapUsd - totalSpentUsd)), totalSpentUsd, totalCapUsd } satisfies ProviderBudget;
+});
 
-export async function budget(now = new Date()): Promise<Budget> {
-  const [singular, photos] = await Promise.all([providerBudget('singular', now), config().falApiKey ? providerBudget('fal', now) : null]);
-  return { ...singular, resetsAt: nextUtcMidnight(now).toISOString(), photos };
-}
-
-export type LimitCheck = { ok: true } | { ok: false; status: number; error: string; message: string };
+export const budget = Effect.fn('budget')(function* (now: Date = new Date()) {
+  const { falApiKey } = yield* AppConfig.pipe(Effect.orDie);
+  const [singular, photos] = yield* Effect.all([providerBudget('singular', now), falApiKey ? providerBudget('fal', now) : Effect.succeed(null)], {
+    concurrency: 'unbounded',
+  });
+  return { ...singular, resetsAt: nextUtcMidnight(now).toISOString(), photos } satisfies Budget;
+});
 
 /** The worst-case cost of a request, per provider. */
 export type Spend = Partial<Record<Provider, number>>;
 
-/** Everything that must pass before a render starts. */
-export async function checkLimits(args: { visitorId: string; ip: string | null; spend: Spend; images: number }): Promise<LimitCheck> {
-  const { hourlyImageLimit, maxInFlight } = config();
-  const db = await getDb();
+/** Everything that must pass before a render starts. Fails with the Refusal to send back. */
+export const checkLimits = Effect.fn('checkLimits')(function* (args: { visitorId: string; ip: string | null; spend: Spend; images: number }) {
+  const c = yield* AppConfig.pipe(Effect.orDie);
   const now = new Date();
 
   for (const [provider, estimate] of Object.entries(args.spend) as Array<[Provider, number]>) {
     if (!(estimate > 0)) continue;
-    const caps = capsFor(provider);
+    const caps = capsFor(c, provider);
     const what = provider === 'fal' ? 'photo budget' : 'budget';
-    const total = await spentSinceUsd(null, provider);
+    const total = yield* spentSinceUsd(null, provider);
     if (total + estimate > caps.total) {
-      return {
-        ok: false,
-        status: 429,
-        error: 'budget',
-        message: `This demo's total ${what} is used up ($${total.toFixed(2)} of $${caps.total.toFixed(2)}), so it can't make more ${provider === 'fal' ? 'photo edits' : 'images'}.`,
-      };
+      return yield* refuse(
+        429,
+        'budget',
+        `This demo's total ${what} is used up ($${total.toFixed(2)} of $${caps.total.toFixed(2)}), so it can't make more ${provider === 'fal' ? 'photo edits' : 'images'}.`,
+      );
     }
-    const spent = await spentTodayUsd(now, provider);
+    const spent = yield* spentTodayUsd(now, provider);
     if (spent + estimate > caps.daily) {
-      return {
-        ok: false,
-        status: 429,
-        error: 'budget',
-        message: `Today's ${what} is used up ($${spent.toFixed(2)} of $${caps.daily.toFixed(2)}). It resets at 00:00 UTC.`,
-      };
+      return yield* refuse(429, 'budget', `Today's ${what} is used up ($${spent.toFixed(2)} of $${caps.daily.toFixed(2)}). It resets at 00:00 UTC.`);
     }
   }
 
   const hourAgo = new Date(now.getTime() - 3_600_000);
   const who = args.ip ? or(eq(creations.visitorId, args.visitorId), eq(creations.ip, args.ip)) : eq(creations.visitorId, args.visitorId);
-  const [recent] = await db
-    .select({ n: sql<number>`count(*)` })
-    .from(creations)
-    .where(and(gte(creations.createdAt, hourAgo), who));
-  if (Number(recent?.n ?? 0) + args.images > hourlyImageLimit) {
-    return { ok: false, status: 429, error: 'rate_limited', message: `That's ${hourlyImageLimit} images this hour, the limit here. Try again later.` };
+  const [recent] = yield* query((db) =>
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(creations)
+      .where(and(gte(creations.createdAt, hourAgo), who)),
+  );
+  if (Number(recent?.n ?? 0) + args.images > c.hourlyImageLimit) {
+    return yield* refuse(429, 'rate_limited', `That's ${c.hourlyImageLimit} images this hour, the limit here. Try again later.`);
   }
 
   const tenMinutesAgo = new Date(now.getTime() - 600_000);
-  const [inFlight] = await db
-    .select({ n: sql<number>`count(*)` })
-    .from(creations)
-    .where(and(inArray(creations.status, [...PENDING]), gte(creations.createdAt, tenMinutesAgo)));
-  if (Number(inFlight?.n ?? 0) + args.images > maxInFlight) {
-    return { ok: false, status: 503, error: 'busy', message: 'Lots of renders are running right now. Try again in a minute.' };
+  const [inFlight] = yield* query((db) =>
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(creations)
+      .where(and(inArray(creations.status, [...PENDING]), gte(creations.createdAt, tenMinutesAgo))),
+  );
+  if (Number(inFlight?.n ?? 0) + args.images > c.maxInFlight) {
+    return yield* refuse(503, 'busy', 'Lots of renders are running right now. Try again in a minute.');
   }
-  return { ok: true };
-}
+});

@@ -1,14 +1,13 @@
 import { sql } from 'drizzle-orm';
-import { getDb } from '@/lib/db';
+import { Effect } from 'effect';
+import { query } from '@/lib/db';
+import { route } from '@/lib/http';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
-  try {
-    const db = await getDb();
-    await db.execute(sql`select 1`);
-    return Response.json({ ok: true });
-  } catch {
-    return Response.json({ ok: false }, { status: 503 });
-  }
-}
+export const GET = route(() =>
+  query((db) => db.execute(sql`select 1`)).pipe(
+    Effect.as(Response.json({ ok: true })),
+    Effect.orElseSucceed(() => Response.json({ ok: false }, { status: 503 })),
+  ),
+);

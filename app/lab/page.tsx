@@ -2,13 +2,14 @@ import type { Metadata } from 'next';
 import { LabForm, LabRunCard } from '@/components/Lab';
 import { listLabRuns } from '@/lib/queries';
 import { getSession } from '@/lib/session';
+import { runApp } from '@/lib/runtime';
 
 export const metadata: Metadata = { title: 'Lab' };
 
 export default async function LabPage({ searchParams }: { searchParams: Promise<{ prompt?: string }> }) {
   const { prompt } = await searchParams;
   const { visitorId, unlocked } = await getSession();
-  const runs = await listLabRuns(visitorId);
+  const runs = await runApp(listLabRuns(visitorId));
   return (
     <>
       <div className="page-head">

@@ -10,9 +10,11 @@
 // can't see and doubles as the safety check (for an edit it also looks at the photo).
 // If the classifier fails, the rules decide.
 
-import { z } from 'zod';
-import { config } from './config';
+import { Effect, Option, Schema, SchemaGetter } from 'effect';
+import { AppConfig } from './config';
+import { UnreadableAnswer } from './errors';
 import { recordedChat } from './llm';
+import { orElse } from './schemas';
 import { anyModel, editModelForTier, modelForTier, type AnyModelId, type Tier } from './models';
 import { checkPromptRules } from './safety';
 import { extractJson, type ChatMessage } from './singular';
@@ -116,15 +118,36 @@ export function ruleSignals(prompt: string): Signals {
 
 // ---------- classifier ----------
 
-export const ClassifierAnswer = z.object({
-  safe: z.boolean(),
-  unsafe_reason: z.string().nullish(),
-  text_to_render: z.array(z.string()).catch([]),
-  specific_objects: z.array(z.string()).catch([]),
-  people: z.coerce.number().int().min(0).max(1000).catch(0),
-  note: z.string().catch(''),
+/** A head count: anything Number() reads as a whole number from 0 to 1000, else 0. */
+const People = Schema.Unknown.pipe(
+  Schema.decodeTo(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 })), {
+    decode: SchemaGetter.transform((u: unknown) => Number(u)),
+    encode: SchemaGetter.transform((n: number) => n),
+  }),
+);
+
+/** What the classifier must answer. Only `safe` is required; the rest fall back to empty. */
+export const ClassifierAnswer = Schema.Struct({
+  safe: Schema.Boolean,
+  unsafe_reason: Schema.optional(Schema.NullOr(Schema.String)),
+  text_to_render: orElse(Schema.Array(Schema.String), []),
+  specific_objects: orElse(Schema.Array(Schema.String), []),
+  people: orElse(People, 0),
+  note: orElse(Schema.String, ''),
 });
-export type ClassifierAnswer = z.infer<typeof ClassifierAnswer>;
+export type ClassifierAnswer = typeof ClassifierAnswer.Type;
+
+const decodeClassifierAnswer = Schema.decodeUnknownSync(ClassifierAnswer);
+
+/** Reads the classifier's answer. Throws UnreadableAnswer if it is not the JSON asked for. */
+export function parseClassifierAnswer(text: string, finishReason: string | null = null): ClassifierAnswer {
+  try {
+    return decodeClassifierAnswer(extractJson(text));
+  } catch (err) {
+    const head = text.slice(0, 300).replace(/\s+/g, ' ');
+    throw new UnreadableAnswer({ message: `unreadable classifier answer: ${String((err as Error)?.message ?? err).slice(0, 200)}`, finishReason, head });
+  }
+}
 
 export const ROUTER_SYSTEM_PROMPT = `You check prompts for an image generator. Reply with one JSON object and nothing else:
 {"safe": true, "unsafe_reason": null, "text_to_render": [], "specific_objects": [], "people": 0, "note": ""}
@@ -156,11 +179,14 @@ export function classifierMessages(prompt: string, image?: string): ChatMessage[
 }
 
 /** `image` is a data URI of the photo being edited, for edits. */
-export async function classifyPrompt(prompt: string, creationId?: string, image?: string): Promise<ClassifierAnswer> {
-  const { routerModel } = config();
-  const result = await recordedChat('route', { model: routerModel, maxTokens: 300, messages: classifierMessages(prompt, image) }, creationId);
-  return ClassifierAnswer.parse(extractJson(result.text));
-}
+export const classifyPrompt = Effect.fn('classifyPrompt')(function* (prompt: string, creationId?: string, image?: string) {
+  const { routerModel } = yield* AppConfig.pipe(Effect.orDie);
+  const result = yield* recordedChat('route', { model: routerModel, maxTokens: 300, messages: classifierMessages(prompt, image) }, creationId);
+  return yield* Effect.try({
+    try: () => parseClassifierAnswer(result.text, result.finishReason),
+    catch: (err) => err as UnreadableAnswer,
+  });
+});
 
 // ---------- decision ----------
 
@@ -205,28 +231,29 @@ export function mergeSignals(rules: Signals, answer: ClassifierAnswer): Signals 
 /**
  * Safety and model choice for one prompt. `choice` is what the user picked: auto, fast or best.
  * The classifier runs for every choice because it is also the safety check. For an edit,
- * `image` is a small data URI of the photo, for the classifier to look at.
+ * `image` is a small data URI of the photo, for the classifier to look at. Never fails: if the
+ * classifier does not answer, the rules decide.
  */
-export async function routePrompt(
+export const routePrompt = Effect.fn('routePrompt')(function* (
   prompt: string,
   choice: ModelChoice,
   opts: { classify?: boolean; creationId?: string; mode?: RouteMode; image?: string } = {},
-): Promise<RouteResult> {
+) {
   const mode = opts.mode ?? 'generate';
   const rulesSafety = checkPromptRules(prompt);
-  if (rulesSafety.blocked) return { blocked: true, reason: rulesSafety.reason, source: 'rules' };
+  if (rulesSafety.blocked) return blocked(rulesSafety.reason, 'rules');
 
   const rules = ruleSignals(prompt);
   let decision: RouteDecision = decide(rules, 'rules', mode);
 
   if (opts.classify !== false) {
-    try {
-      const answer = await classifyPrompt(prompt, opts.creationId, mode === 'edit' ? opts.image : undefined);
-      if (!answer.safe) {
-        return { blocked: true, reason: answer.unsafe_reason?.trim() || 'not allowed here', source: 'classifier' };
+    const answer = yield* classifyPrompt(prompt, opts.creationId, mode === 'edit' ? opts.image : undefined).pipe(Effect.option);
+    if (Option.isSome(answer)) {
+      if (!answer.value.safe) {
+        return blocked(answer.value.unsafe_reason?.trim() || 'not allowed here', 'classifier');
       }
-      decision = decide(mergeSignals(rules, answer), 'classifier', mode);
-    } catch {
+      decision = decide(mergeSignals(rules, answer.value), 'classifier', mode);
+    } else {
       decision = { ...decision, reason: `${decision.reason} (rules only: the classifier did not answer)` };
     }
   }
@@ -234,8 +261,7 @@ export async function routePrompt(
   if (choice === 'fast' || choice === 'best') {
     const model = modelFor(choice, mode);
     const autoLabel = anyModel(decision.model)?.label ?? decision.model;
-    return {
-      blocked: false,
+    return routed({
       model,
       source: 'user',
       reason:
@@ -243,10 +269,13 @@ export async function routePrompt(
           ? `Your pick. Auto agrees (${lowerFirst(decision.reason)})`
           : `Your pick. Auto would use ${autoLabel} (${lowerFirst(decision.reason)})`,
       signals: decision.signals,
-    };
+    });
   }
-  return { blocked: false, ...decision };
-}
+  return routed(decision);
+});
+
+const blocked = (reason: string, source: RouteSource): RouteResult => ({ blocked: true, reason, source });
+const routed = (decision: RouteDecision): RouteResult => ({ blocked: false, ...decision });
 
 function lowerFirst(s: string): string {
   return /^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s;

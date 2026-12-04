@@ -13,10 +13,9 @@ import * as labRunRoute from '@/app/api/lab/[id]/route';
 import * as labRoute from '@/app/api/lab/route';
 import * as reimagineRoute from '@/app/api/reimagine/route';
 import * as unlockRoute from '@/app/api/unlock/route';
-import { getDb } from '@/lib/db';
 import { creations, llmCalls } from '@/lib/db/schema';
-import { waitForJobs } from '@/lib/jobs';
-import { call, CODE, locked, OTHER, request, setupApp, unlocked, VISITOR } from './helpers/app';
+import { waitForJobs } from '@/lib/runtime';
+import { call, CODE, getDb, locked, OTHER, request, setupApp, unlocked, VISITOR } from './helpers/app';
 import { TEST_FAL_KEY, type MockFal } from './helpers/mock-fal';
 import type { MockSingular } from './helpers/mock-singular';
 

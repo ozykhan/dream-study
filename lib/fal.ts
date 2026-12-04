@@ -6,17 +6,12 @@
 // Photos go in inline as data URIs and results come back inline (sync_mode), with payload
 // storage off, so nothing is left in fal's request history or on its CDN.
 
+import { Clock, Context, Duration, Effect, Layer } from 'effect';
+import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http';
 import { planSize, type AspectId } from './aspect';
-import { config } from './config';
-import { ModelError, type ModelErrorCode } from './errors';
+import { AppConfig } from './config';
+import { FalError, type ModelErrorCode } from './errors';
 import { EDIT_MODELS, IMAGE_MODELS, type EditModelId } from './models';
-
-export class FalError extends ModelError {
-  constructor(code: ModelErrorCode, message: string, status = 0, detail = '', billed?: boolean) {
-    super(code, message, status, detail, billed);
-    this.name = 'FalError';
-  }
-}
 
 const FRIENDLY: Record<ModelErrorCode, string> = {
   no_key: 'Photo input is off: the server has no fal key set.',
@@ -33,6 +28,10 @@ const FRIENDLY: Record<ModelErrorCode, string> = {
   no_image: 'fal answered without an image.',
   bad_response: 'fal sent a response the app could not read.',
 };
+
+/** A fal error with its friendly message. Errors before a request is queued are not billed. */
+export const falError = (code: ModelErrorCode, billed: boolean, opts: { message?: string; status?: number; detail?: string } = {}) =>
+  new FalError({ code, message: opts.message ?? FRIENDLY[code], status: opts.status ?? 0, detail: opts.detail ?? '', billed });
 
 type DetailItem = { loc?: unknown[]; msg?: string; type?: string };
 
@@ -111,124 +110,148 @@ export function buildEditInput(modelId: EditModelId, args: { prompt: string; ima
   };
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-function networkError(err: unknown, billed: boolean): FalError {
-  const name = (err as Error)?.name;
-  if (name === 'TimeoutError' || name === 'AbortError') return new FalError('timeout', FRIENDLY.timeout, 0, String((err as Error)?.message ?? err), billed);
-  return new FalError('network', FRIENDLY.network, 0, String((err as Error)?.message ?? err), billed);
-}
-
 export type FalResult = { bytes: Buffer; ms: number; requestId: string; description?: string };
 
-/**
- * Runs one request through fal's queue and returns the first image. Errors before the request
- * is queued are not billed; once it is queued, a failure may be (fal can bill 422s).
- */
-export async function falRun(args: { endpoint: string; input: Record<string, unknown>; timeoutMs?: number; pollMs?: number }): Promise<FalResult> {
-  const { falApiKey, falQueueUrl, imageTimeoutMs } = config();
-  if (!falApiKey) throw new FalError('no_key', FRIENDLY.no_key);
-  const auth = { authorization: `Key ${falApiKey}` };
-  const started = performance.now();
-  const timeoutMs = args.timeoutMs ?? imageTimeoutMs;
-  const deadline = Date.now() + timeoutMs;
-  const pollMs = args.pollMs ?? 1000;
+export type FalRunArgs = { endpoint: string; input: Record<string, unknown>; timeoutMs?: number; pollMs?: number };
+export type EditArgs = { model: EditModelId; prompt: string; imageUri: string; aspect: AspectId; timeoutMs?: number; pollMs?: number };
 
-  let res: Response;
+type Answer = { status: number; ok: boolean; text: string; errorType: string | null };
+
+/** The `status` field of a queue status answer, or null when it can't be read (the poll keeps the last one). */
+function statusOf(text: string): string | null {
   try {
-    res = await fetch(`${falQueueUrl}/${args.endpoint}`, {
-      method: 'POST',
-      headers: { ...auth, 'content-type': 'application/json', 'x-fal-store-io': '0' },
-      body: JSON.stringify(args.input),
-      signal: AbortSignal.timeout(60_000),
-    });
-  } catch (err) {
-    throw networkError(err, true);
-  }
-  const submitText = await res.text();
-  if (!res.ok) {
-    const c = classifyFal(res.status, submitText, res.headers.get('x-fal-error-type'));
-    throw new FalError(c.code, FRIENDLY[c.code], res.status, c.detail, false);
-  }
-  let submit: { request_id?: string; status_url?: string; response_url?: string; cancel_url?: string };
-  try {
-    submit = JSON.parse(submitText);
+    const status = (JSON.parse(text) as { status?: unknown }).status;
+    return status == null ? null : String(status);
   } catch {
-    throw new FalError('bad_response', FRIENDLY.bad_response, res.status, submitText.slice(0, 200), true);
+    return null;
   }
-  if (!submit.request_id || !submit.status_url || !submit.response_url) {
-    throw new FalError('bad_response', FRIENDLY.bad_response, res.status, submitText.slice(0, 200), true);
-  }
-
-  let state = 'IN_QUEUE';
-  let misses = 0;
-  for (;;) {
-    if (Date.now() > deadline) {
-      if (submit.cancel_url) fetch(submit.cancel_url, { method: 'PUT', headers: auth, signal: AbortSignal.timeout(10_000) }).catch(() => {});
-      throw new FalError('timeout', `${FRIENDLY.timeout} (no answer in ${Math.round(timeoutMs / 1000)} s)`, 0, `last status ${state}`, state !== 'IN_QUEUE');
-    }
-    await sleep(pollMs);
-    let st: Response;
-    try {
-      st = await fetch(submit.status_url, { headers: auth, signal: AbortSignal.timeout(15_000) });
-    } catch (err) {
-      if (++misses >= 5) throw networkError(err, true);
-      continue;
-    }
-    const text = await st.text();
-    if (!st.ok) {
-      if (st.status >= 500 && ++misses < 5) continue;
-      const c = classifyFal(st.status, text, st.headers.get('x-fal-error-type'));
-      throw new FalError(c.code, FRIENDLY[c.code], st.status, c.detail, true);
-    }
-    misses = 0;
-    try {
-      state = String(JSON.parse(text).status ?? state);
-    } catch {
-      /* keep the last state */
-    }
-    if (state === 'COMPLETED') break;
-  }
-
-  // A failed request is also COMPLETED; the result says how it ended.
-  let out: Response;
-  try {
-    out = await fetch(submit.response_url, { headers: auth, signal: AbortSignal.timeout(60_000) });
-  } catch (err) {
-    throw networkError(err, true);
-  }
-  const outText = await out.text();
-  if (!out.ok) {
-    const c = classifyFal(out.status, outText, out.headers.get('x-fal-error-type'));
-    // fal says 5xx errors are never charged and 422s may be.
-    throw new FalError(c.code, FRIENDLY[c.code], out.status, c.detail, out.status < 500);
-  }
-  let json: { images?: Array<{ url?: string }>; has_nsfw_concepts?: boolean[]; description?: string };
-  try {
-    json = JSON.parse(outText);
-  } catch {
-    throw new FalError('bad_response', FRIENDLY.bad_response, out.status, outText.slice(0, 200), true);
-  }
-  // FLUX.2's safety checker returns a black image and flags it instead of failing.
-  if (json.has_nsfw_concepts?.[0] === true) throw new FalError('moderation', FRIENDLY.moderation, 200, 'has_nsfw_concepts', true);
-  const url = json.images?.[0]?.url;
-  if (!url) throw new FalError('no_image', FRIENDLY.no_image, 200, outText.slice(0, 200), true);
-  let bytes = decodeDataUri(url);
-  if (!bytes) {
-    const img = await fetch(url, { signal: AbortSignal.timeout(60_000) }).catch(() => null);
-    if (!img?.ok) throw new FalError('no_image', 'Could not download the image fal linked to.', img?.status ?? 0, '', true);
-    bytes = Buffer.from(await img.arrayBuffer());
-  }
-  if (bytes.length === 0) throw new FalError('no_image', FRIENDLY.no_image, 200, '', true);
-  return { bytes, ms: Math.round(performance.now() - started), requestId: submit.request_id, description: json.description };
 }
 
-/** One photo edit on the given model. */
-export function editImage(args: { model: EditModelId; prompt: string; imageUri: string; aspect: AspectId; timeoutMs?: number; pollMs?: number }): Promise<FalResult> {
-  return falRun({
-    endpoint: EDIT_MODELS[args.model].endpoint,
-    input: buildEditInput(args.model, args),
-    timeoutMs: args.timeoutMs,
-    pollMs: args.pollMs,
-  });
+export class Fal extends Context.Service<
+  Fal,
+  {
+    /**
+     * Runs one request through fal's queue and returns the first image. Errors before the request
+     * is queued are not billed; once it is queued, a failure may be (fal can bill 422s).
+     */
+    run(args: FalRunArgs): Effect.Effect<FalResult, FalError>;
+    /** One photo edit on the given model. */
+    editImage(args: EditArgs): Effect.Effect<FalResult, FalError>;
+  }
+>()('dream-study/Fal') {
+  static readonly layer = Layer.effect(
+    Fal,
+    Effect.gen(function* () {
+      const client = yield* HttpClient.HttpClient;
+
+      /** One HTTP call with a time limit. A timeout or a network failure becomes a FalError. */
+      const call = (request: HttpClientRequest.HttpClientRequest, timeout: Duration.Input, billed: boolean) =>
+        client.execute(request).pipe(
+          Effect.flatMap((res) =>
+            Effect.map(res.text, (text): Answer => ({ status: res.status, ok: res.status >= 200 && res.status < 300, text, errorType: res.headers['x-fal-error-type'] ?? null })),
+          ),
+          Effect.timeout(timeout),
+          Effect.catchTags({
+            TimeoutError: (err) => Effect.fail(falError('timeout', billed, { detail: err.message })),
+            HttpClientError: (err) => Effect.fail(falError('network', billed, { detail: err.message })),
+          }),
+        );
+
+      const fail = (answer: Answer, billed: boolean) => {
+        const c = classifyFal(answer.status, answer.text, answer.errorType);
+        return falError(c.code, billed, { status: answer.status, detail: c.detail });
+      };
+
+      const run = Effect.fn('Fal.run')(function* (args: FalRunArgs) {
+        const { falApiKey, falQueueUrl, imageTimeoutMs } = yield* AppConfig.pipe(Effect.orDie);
+        if (!falApiKey) return yield* falError('no_key', false);
+        const auth = { authorization: `Key ${falApiKey}` };
+        const started = yield* Clock.currentTimeMillis;
+        const timeoutMs = args.timeoutMs ?? imageTimeoutMs;
+        const deadline = started + timeoutMs;
+        const pollMs = args.pollMs ?? 1000;
+
+        const submitted = yield* call(
+          HttpClientRequest.post(`${falQueueUrl}/${args.endpoint}`).pipe(
+            HttpClientRequest.setHeaders({ ...auth, 'content-type': 'application/json', 'x-fal-store-io': '0' }),
+            HttpClientRequest.bodyJsonUnsafe(args.input),
+          ),
+          '60 seconds',
+          true,
+        );
+        if (!submitted.ok) return yield* fail(submitted, false);
+        const bad = (answer: Answer) => falError('bad_response', true, { status: answer.status, detail: answer.text.slice(0, 200) });
+        const submit = yield* Effect.try({
+          try: () => JSON.parse(submitted.text) as { request_id?: string; status_url?: string; response_url?: string; cancel_url?: string },
+          catch: () => bad(submitted),
+        });
+        if (!submit.request_id || !submit.status_url || !submit.response_url) return yield* bad(submitted);
+
+        let state = 'IN_QUEUE';
+        let misses = 0;
+        for (;;) {
+          if ((yield* Clock.currentTimeMillis) > deadline) {
+            // Ask fal to drop it, without waiting for the answer.
+            if (submit.cancel_url) {
+              yield* Effect.forkDetach(
+                call(HttpClientRequest.put(submit.cancel_url).pipe(HttpClientRequest.setHeaders(auth)), '10 seconds', true).pipe(Effect.ignore),
+              );
+            }
+            return yield* falError('timeout', state !== 'IN_QUEUE', {
+              message: `${FRIENDLY.timeout} (no answer in ${Math.round(timeoutMs / 1000)} s)`,
+              detail: `last status ${state}`,
+            });
+          }
+          yield* Effect.sleep(pollMs);
+          const polled = yield* call(HttpClientRequest.get(submit.status_url).pipe(HttpClientRequest.setHeaders(auth)), '15 seconds', true).pipe(
+            Effect.map((answer) => ({ answer, missed: null })),
+            Effect.catch((err) => Effect.succeed({ answer: null, missed: err })),
+          );
+          if (polled.missed) {
+            if (++misses >= 5) return yield* polled.missed;
+            continue;
+          }
+          const st = polled.answer!;
+          if (!st.ok) {
+            if (st.status >= 500 && ++misses < 5) continue;
+            return yield* fail(st, true);
+          }
+          misses = 0;
+          state = statusOf(st.text) ?? state;
+          if (state === 'COMPLETED') break;
+        }
+
+        // A failed request is also COMPLETED; the result says how it ended.
+        const out = yield* call(HttpClientRequest.get(submit.response_url).pipe(HttpClientRequest.setHeaders(auth)), '60 seconds', true);
+        // fal says 5xx errors are never charged and 422s may be.
+        if (!out.ok) return yield* fail(out, out.status < 500);
+        const json = yield* Effect.try({
+          try: () => JSON.parse(out.text) as { images?: Array<{ url?: string }>; has_nsfw_concepts?: boolean[]; description?: string },
+          catch: () => bad(out),
+        });
+        // FLUX.2's safety checker returns a black image and flags it instead of failing.
+        if (json.has_nsfw_concepts?.[0] === true) return yield* falError('moderation', true, { status: 200, detail: 'has_nsfw_concepts' });
+        const url = json.images?.[0]?.url;
+        if (!url) return yield* falError('no_image', true, { status: 200, detail: out.text.slice(0, 200) });
+        let bytes = decodeDataUri(url);
+        if (!bytes) {
+          const noImage = (status = 0) => falError('no_image', true, { message: 'Could not download the image fal linked to.', status });
+          const img = yield* client.get(url).pipe(
+            Effect.timeout('60 seconds'),
+            Effect.mapError(() => noImage()),
+          );
+          if (img.status < 200 || img.status >= 300) return yield* noImage(img.status);
+          bytes = Buffer.from(yield* img.arrayBuffer.pipe(Effect.mapError(() => noImage(img.status))));
+        }
+        if (bytes.length === 0) return yield* falError('no_image', true, { status: 200 });
+        const ms = (yield* Clock.currentTimeMillis) - started;
+        return { bytes, ms, requestId: submit.request_id, description: json.description } satisfies FalResult;
+      });
+
+      const editImage = (args: EditArgs) =>
+        run({ endpoint: EDIT_MODELS[args.model].endpoint, input: buildEditInput(args.model, args), timeoutMs: args.timeoutMs, pollMs: args.pollMs });
+
+      return Fal.of({ run, editImage });
+    }),
+  ).pipe(Layer.provide(FetchHttpClient.layer));
 }

@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { config } from '@/lib/config';
+import { readConfig } from '@/lib/config';
 import { EDIT_MODELS, formatUsd, IMAGE_MODELS } from '@/lib/models';
 
 export const metadata: Metadata = { title: 'About' };
@@ -10,7 +10,7 @@ export default function AboutPage() {
   const best = IMAGE_MODELS['gpt-image-2'];
   const fastEdit = EDIT_MODELS['flux-2-edit'];
   const bestEdit = EDIT_MODELS['nano-banana-2-edit'];
-  const { dailyCapUsd, totalCapUsd, falDailyCapUsd, falTotalCapUsd, hourlyImageLimit } = config();
+  const { dailyCapUsd, totalCapUsd, falDailyCapUsd, falTotalCapUsd, hourlyImageLimit, routerModel, repoUrl } = readConfig();
   return (
     <>
       <div className="page-head">
@@ -64,7 +64,7 @@ export default function AboutPage() {
         <ul>
           <li>Rules first, at no cost: quoted words, words after &quot;that says&quot; and similar, runs of capitals, a list of instruments and other fiddly objects, and counts of people.</li>
           <li>
-            Then a small chat model through Singular ({config().routerModel}) reads the prompt for text to render, specific objects and the number of
+            Then a small chat model through Singular ({routerModel}) reads the prompt for text to render, specific objects and the number of
             people, and checks it is safe to make. It costs a fraction of a cent. If it does not answer, the rules decide.
           </li>
           <li>You can override it with Fast or Best, and the reason then says what auto would have done.</li>
@@ -100,7 +100,7 @@ export default function AboutPage() {
           Next.js 16 and React 19, Postgres through Drizzle (images are stored in the database), renders run in the server process after the
           request returns and the page polls for them. Photo edits use fal&apos;s queue API with the photo sent inline and payload storage off, so
           photos are not kept on fal. It runs on Railway. Tests run against a mock Singular and an in-memory Postgres.{' '}
-          <a href={config().repoUrl}>Source code</a>.
+          <a href={repoUrl}>Source code</a>.
         </p>
       </div>
     </>

@@ -1,13 +1,16 @@
 import { NextRequest } from 'next/server';
 import { accessToken } from '@/lib/access';
-import { closeDb, getDb } from '@/lib/db';
-import { waitForJobs } from '@/lib/jobs';
+import { Db } from '@/lib/db';
+import { disposeApp, runApp, waitForJobs } from '@/lib/runtime';
 import { startMockFal, TEST_FAL_KEY, type MockFal } from './mock-fal';
 import { startMockSingular, TEST_KEY, type MockSingular } from './mock-singular';
 
 export const CODE = 'open-sesame';
 export const VISITOR = '11111111-1111-4111-8111-111111111111';
 export const OTHER = '22222222-2222-4222-8222-222222222222';
+
+/** The test database's Drizzle client, for setting up and checking rows. */
+export const getDb = () => runApp(Db.use((db) => db.client));
 
 export const unlocked = (visitor = VISITOR) => ({ ds_vid: visitor, ds_access: accessToken(CODE) });
 export const locked = (visitor = VISITOR) => ({ ds_vid: visitor });
@@ -31,14 +34,14 @@ export async function setupApp(env: Record<string, string> = {}): Promise<{ mock
     ...env,
   });
   delete process.env.DATABASE_URL;
-  await closeDb();
+  await disposeApp();
   await getDb();
   return {
     mock,
     fal,
     close: async () => {
       await waitForJobs();
-      await closeDb();
+      await disposeApp();
       await mock.close();
       await fal.close();
     },

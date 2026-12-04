@@ -6,11 +6,12 @@
 // Fixed ids make it safe to run on every start.
 
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { eq, inArray } from 'drizzle-orm';
-import { getDb } from './db';
+import { Effect } from 'effect';
+import { query } from './db';
 import { creations, images, labRuns, reimaginings, type CreationMeta } from './db/schema';
+import { readBytes, readJsonFile } from './files';
 import { prepareImage, saveImage } from './images';
 import { BEST_MODEL, EDIT_MODELS, FAST_MODEL, IMAGE_MODELS, type EditModelId, type ImageModelId } from './models';
 import { getPreset, PRESETS, type Preset } from './presets';
@@ -42,29 +43,28 @@ type ReimagineManifest = {
 
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
-export async function seed(root = process.cwd()): Promise<{ loaded: boolean }> {
-  const comparison = await seedComparison(root);
-  const remakes = await seedImageReimaginings(root);
+export const seed = Effect.fn('seed')(function* (root: string = process.cwd()) {
+  const comparison = yield* seedComparison(root);
+  const remakes = yield* seedImageReimaginings(root);
   return { loaded: comparison || remakes };
-}
+});
 
-async function seedComparison(root: string): Promise<boolean> {
-  const db = await getDb();
-  const [done] = await db.select({ id: labRuns.id }).from(labRuns).where(eq(labRuns.id, 'seed-lab-two-people'));
+const seedComparison = Effect.fn('seedComparison')(function* (root: string) {
+  const [done] = yield* query((db) => db.select({ id: labRuns.id }).from(labRuns).where(eq(labRuns.id, 'seed-lab-two-people')));
   if (done) {
     // Loaded on an earlier start: only Auto's pick can have changed, with the routing policy.
-    for (const preset of PRESETS) await updateComparisonPick(preset);
+    for (const preset of PRESETS) yield* updateComparisonPick(preset);
     return false;
   }
 
-  const manifest: Manifest = JSON.parse(await readFile(path.join(root, 'seed', 'manifest.json'), 'utf8'));
+  const manifest = yield* readJsonFile<Manifest>(path.join(root, 'seed', 'manifest.json'));
   for (const run of manifest.runs) {
     const preset = getPreset(run.preset);
     if (!preset) continue;
     const at = new Date(run.at);
 
-    const dreamBytes = await readFile(path.join(root, 'compare', 'dream', `${preset.id}.jpg`));
-    await saveImage(await prepareImage(dreamBytes), preset.dream.imageId);
+    const dreamBytes = yield* readBytes(path.join(root, 'compare', 'dream', `${preset.id}.jpg`));
+    yield* saveImage(yield* prepareImage(dreamBytes), preset.dream.imageId);
 
     const pick = decide(ruleSignals(preset.prompt), 'rules');
     const labId = `seed-lab-${preset.id}`;
@@ -72,9 +72,9 @@ async function seedComparison(root: string): Promise<boolean> {
 
     for (const [modelId, lane] of [[FAST_MODEL, run.flux], [BEST_MODEL, run.gpt]] as const) {
       const model = IMAGE_MODELS[modelId];
-      const prepared = await prepareImage(await readFile(path.join(root, 'seed', lane.file)));
-      const imageId = await saveImage(prepared, `seed-img-${modelId}-${preset.id}`);
-      await db
+      const prepared = yield* prepareImage(yield* readBytes(path.join(root, 'seed', lane.file)));
+      const imageId = yield* saveImage(prepared, `seed-img-${modelId}-${preset.id}`);
+      yield* query((db) => db
         .insert(creations)
         .values({
           id: laneIds[modelId],
@@ -101,10 +101,10 @@ async function seedComparison(root: string): Promise<boolean> {
           startedAt: at,
           finishedAt: new Date(at.getTime() + lane.ms),
         })
-        .onConflictDoNothing();
+        .onConflictDoNothing());
     }
 
-    await db
+    yield* query((db) => db
       .insert(reimaginings)
       .values({
         id: `seed-reimagine-${preset.id}`,
@@ -116,10 +116,10 @@ async function seedComparison(root: string): Promise<boolean> {
         featured: true,
         createdAt: at,
       })
-      .onConflictDoNothing();
+      .onConflictDoNothing());
 
     // The lab run goes last: its id is what marks the seed as loaded.
-    await db
+    yield* query((db) => db
       .insert(labRuns)
       .values({
         id: labId,
@@ -130,28 +130,27 @@ async function seedComparison(root: string): Promise<boolean> {
         featured: true,
         createdAt: at,
       })
-      .onConflictDoNothing();
+      .onConflictDoNothing());
   }
   return true;
-}
+});
 
 /** Auto's pick for a loaded comparison, under the routing policy this code has. */
-async function updateComparisonPick(preset: Preset): Promise<void> {
-  const db = await getDb();
+const updateComparisonPick = Effect.fn('updateComparisonPick')(function* (preset: Preset) {
   const pick = decide(ruleSignals(preset.prompt), 'rules');
   const laneIds: Record<string, string> = { [FAST_MODEL]: `seed-flux-${preset.id}`, [BEST_MODEL]: `seed-gpt-${preset.id}` };
-  await db
+  yield* query((db) => db
     .update(labRuns)
     .set({ autoPick: { model: pick.model, reason: pick.reason, source: 'rules' } })
-    .where(eq(labRuns.id, `seed-lab-${preset.id}`));
+    .where(eq(labRuns.id, `seed-lab-${preset.id}`)));
   for (const [modelId, id] of Object.entries(laneIds)) {
-    await db
+    yield* query((db) => db
       .update(creations)
       .set({ routeReason: modelId === pick.model ? `Auto picks this model: ${lowerFirst(pick.reason)}` : 'Rendered for comparison on 2026-12-04' })
-      .where(eq(creations.id, id));
+      .where(eq(creations.id, id)));
   }
-  await db.update(reimaginings).set({ creationId: laneIds[pick.model] }).where(eq(reimaginings.id, `seed-reimagine-${preset.id}`));
-}
+  yield* query((db) => db.update(reimaginings).set({ creationId: laneIds[pick.model] }).where(eq(reimaginings.id, `seed-reimagine-${preset.id}`)));
+});
 
 /**
  * The Dream images remade from the image itself on fal (scripts/reimagine-seeds.ts), both edit
@@ -161,22 +160,21 @@ async function updateComparisonPick(preset: Preset): Promise<void> {
  * version changes, the remakes loaded earlier are replaced under the same ids, so album links to
  * them keep working.
  */
-async function seedImageReimaginings(root: string): Promise<boolean> {
+const seedImageReimaginings = Effect.fn('seedImageReimaginings')(function* (root: string) {
   const file = path.join(root, 'seed', 'reimagine.json');
   if (!existsSync(file)) return false;
-  const db = await getDb();
-  const manifest: ReimagineManifest = JSON.parse(await readFile(file, 'utf8'));
+  const manifest = yield* readJsonFile<ReimagineManifest>(file);
   const version = manifest.version ?? 'v1';
   const presets = PRESETS.filter((p) => manifest.runs.some((r) => r.preset === p.id && r.ok && r.file && r.model in EDIT_MODELS));
   if (presets.length === 0) return false;
 
   const pairIds = presets.map((p) => `seed-reimagine-image-${p.id}`);
-  const pairs = await db.select({ creationId: reimaginings.creationId }).from(reimaginings).where(inArray(reimaginings.id, pairIds));
+  const pairs = yield* query((db) => db.select({ creationId: reimaginings.creationId }).from(reimaginings).where(inArray(reimaginings.id, pairIds)));
   if (pairs.length === pairIds.length) {
-    const made = await db
+    const made = yield* query((db) => db
       .select({ meta: creations.meta })
       .from(creations)
-      .where(inArray(creations.id, pairs.map((p) => p.creationId)));
+      .where(inArray(creations.id, pairs.map((p) => p.creationId))));
     if (made.length === pairs.length && made.every((m) => m.meta?.seedVersion === version)) return false;
   }
 
@@ -192,22 +190,22 @@ async function seedImageReimaginings(root: string): Promise<boolean> {
 
     // Clear an earlier version of this preset's remakes (seed rows only).
     const editIds = Object.keys(EDIT_MODELS) as EditModelId[];
-    await db.delete(reimaginings).where(eq(reimaginings.id, pairId));
-    await db.delete(creations).where(inArray(creations.id, editIds.map((m) => `seed-${m}-${preset.id}`)));
-    await db.delete(images).where(inArray(images.id, editIds.map((m) => `seed-img-${m}-${preset.id}`)));
+    yield* query((db) => db.delete(reimaginings).where(eq(reimaginings.id, pairId)));
+    yield* query((db) => db.delete(creations).where(inArray(creations.id, editIds.map((m) => `seed-${m}-${preset.id}`))));
+    yield* query((db) => db.delete(images).where(inArray(images.id, editIds.map((m) => `seed-img-${m}-${preset.id}`))));
 
     for (const run of runs) {
       const model = EDIT_MODELS[run.model];
       const at = new Date(run.at);
-      const prepared = await prepareImage(await readFile(path.join(root, 'seed', run.file!)));
-      const imageId = await saveImage(prepared, `seed-img-${run.model}-${preset.id}`);
+      const prepared = yield* prepareImage(yield* readBytes(path.join(root, 'seed', run.file!)));
+      const imageId = yield* saveImage(prepared, `seed-img-${run.model}-${preset.id}`);
       const seen = check?.notes?.[run.model];
       const meta: CreationMeta = {
         seedNote: `Remade from the Dream image on ${run.at.slice(0, 10)}${seen ? `. ${seen.replace(/\.$/, '')}` : ''}`,
         seedVersion: version,
         ...(critique ? { fixes: critique.fixes, ...(critique.watermark ? { watermark: critique.watermark } : {}) } : {}),
       };
-      await db
+      yield* query((db) => db
         .insert(creations)
         .values({
           id: `seed-${run.model}-${preset.id}`,
@@ -241,10 +239,10 @@ async function seedImageReimaginings(root: string): Promise<boolean> {
           startedAt: at,
           finishedAt: new Date(at.getTime() + (run.ms ?? 0)),
         })
-        .onConflictDoNothing();
+        .onConflictDoNothing());
     }
 
-    await db
+    yield* query((db) => db
       .insert(reimaginings)
       .values({
         id: pairId,
@@ -256,9 +254,9 @@ async function seedImageReimaginings(root: string): Promise<boolean> {
         featured: showcase,
         createdAt: new Date(chosen.at),
       })
-      .onConflictDoNothing();
+      .onConflictDoNothing());
     // The pair made from the prompt alone stays in the database, on show only when this one is not.
-    await db.update(reimaginings).set({ featured: !showcase }).where(eq(reimaginings.id, `seed-reimagine-${preset.id}`));
+    yield* query((db) => db.update(reimaginings).set({ featured: !showcase }).where(eq(reimaginings.id, `seed-reimagine-${preset.id}`)));
   }
   return true;
-}
+});
