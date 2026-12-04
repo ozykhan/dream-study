@@ -10,7 +10,7 @@ import { getStyle } from '@dream-study/contract/styles';
 export type { CreationView };
 
 // Typical render times per model, from the last finished renders on its provider once there are
-// enough (renders through Singular before 2026-12-05 don't count for the same model on fal).
+// enough (renders through Singular until 2026-12-04 don't count for the same model on fal).
 const typicalCache = new Map<string, { at: number; value: [number, number] }>();
 
 export const typicalSeconds = Effect.fn('typicalSeconds')(function* (modelId: AnyModelId) {
@@ -59,7 +59,7 @@ export const creationView = Effect.fn('creationView')(function* (c: Creation, vi
     style: { id: style.id, name: style.name },
     aspect: c.aspect,
     requested: c.requested,
-    // The provider that made this one: images from before 2026-12-05 came through Singular.
+    // The provider that made this one: images from a prompt came through Singular until 2026-12-04.
     model: m ? { id: m.id, label: m.label, maker: m.maker, tier: m.tier, provider: c.provider } : null,
     source: imageUrls(c.sourceImageId),
     fixes: Array.isArray(c.meta?.fixes) ? c.meta.fixes.filter((f): f is string => typeof f === 'string') : null,

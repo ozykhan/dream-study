@@ -22,7 +22,7 @@ export function nextUtcMidnight(now = new Date()): Date {
 
 const PENDING = ['routing', 'running'] as const;
 
-/** One provider's spend since `since` (all time when null). Chat calls are all Singular's, and so are images made before 2026-12-05. */
+/** One provider's spend since `since` (all time when null). Chat calls are all Singular's, and so are the images from a prompt it made until 2026-12-04. */
 export const spentSinceUsd = Effect.fn('spentSinceUsd')(function* (since: Date | null, provider: Provider = 'singular') {
   const filters = [sql`${creations.kind} <> 'seed'`, eq(creations.provider, provider)];
   if (since) filters.push(gte(creations.createdAt, since));

@@ -273,6 +273,7 @@ const main = Effect.gen(function* () {
   const spendUsd = yield* Ref.get(spent);
   const report: EvalReport = {
     ranAt: new Date().toISOString(),
+    imageProvider: 'fal',
     judgeModel,
     routerModel,
     note:

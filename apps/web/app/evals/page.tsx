@@ -18,7 +18,8 @@ function Method() {
       <ul>
         <li>
           A fixed set of prompts (<code>apps/api/evals/prompts.json</code>): most ask for specific words on a sign, cover or label, some name a fiddly object,
-          and some are plain scenes. Each prompt is rendered once on {fast.label} and once on {best.label} through Singular.
+          and some are plain scenes. Each prompt is rendered once on {fast.label} and once on {best.label}, on fal (runs up to 2026-12-04
+          rendered through Singular).
         </li>
         <li>
           The routed rows reuse those renders: for each prompt they take the image from the model the router picked. So the four rows compare
@@ -30,7 +31,7 @@ function Method() {
           such as the lines of a menu, is looked for line by line. &quot;Exact&quot; means every word came out right. Character error rate counts
           the letters that did not.
         </li>
-        <li>Time is wall-clock per image through Singular. Cost is Singular&apos;s catalog price per image; Singular returns no cost with an image.</li>
+        <li>Time is wall-clock per image through the provider. Cost is its list price per image; neither fal nor Singular returns a cost with an image.</li>
         <li>
           The router is also scored on its own, without rendering anything: a list of labelled prompts, each marked by hand as needing{' '}
           {best.label} or not, run through the rules alone and through the rules plus the classifier.
@@ -293,7 +294,8 @@ function Report({ r }: { r: EvalReport }) {
       )}
       <ModesTable modes={r.modes} />
       <p className="hint">
-        Run {formatWhen(r.ranAt)} on {r.items.length} prompts, judged by {r.judgeModel}. It cost {formatUsd(r.spendUsd)} in Singular credit. {r.note}
+        Run {formatWhen(r.ranAt)} on {r.items.length} prompts, judged by {r.judgeModel}, with the images rendered{' '}
+        {r.imageProvider === 'fal' ? 'on fal' : 'through Singular'}. It cost {formatUsd(r.spendUsd)}. {r.note}
         {unread > 0 && ` The judge could not read ${unread} of the text images, so they are left out of the text scores.`}
       </p>
       <Mixes r={r} />
@@ -321,7 +323,7 @@ export default async function EvalsPage() {
           <Report r={report} />
         ) : (
           <div className="notice">
-            Not run yet. The eval needs real Singular calls (about $2 for the full set), so it runs from a machine with the key:{' '}
+            Not run yet. The eval needs real calls to fal and Singular (about $1.65 for the full set), so it runs from a machine with the keys:{' '}
             <code>npm run eval</code>.
           </div>
         )}

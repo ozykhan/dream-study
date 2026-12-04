@@ -341,7 +341,7 @@ describe('spending guardrails', () => {
 
   it("keeps images made through Singular on Singular's budget", async () => {
     const db = await getDb();
-    // A render from before 2026-12-05, when images from a prompt went through Singular.
+    // A render from when images from a prompt went through Singular (until 2026-12-04).
     await db.insert(creations).values({ id: 'on-singular', prompt: 'An older image', finalPrompt: 'An older image', provider: 'singular', model: 'flux-2-dev', status: 'done', costUsd: 0.0215 });
     const b = await call(request('/api/budget', { cookies: locked() }));
     assert.equal(b.json.spentUsd, 0);

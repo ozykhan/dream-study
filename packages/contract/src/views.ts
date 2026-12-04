@@ -124,8 +124,8 @@ export const ProviderBudget = Schema.Struct({
 export type ProviderBudget = typeof ProviderBudget.Type;
 
 /**
- * fal's budget at the top level, which pays for every image. `photos` repeats it (pages from before
- * 2026-12-05 show it as the photo edit budget), or is null when the server has no fal key.
+ * fal's budget at the top level, which pays for every image. `photos` repeats it (older pages show
+ * it as the photo edit budget), or is null when the server has no fal key.
  * `messages` is Singular's, which pays for the chat calls; optional so a page can read an older backend.
  */
 export const Budget = Schema.Struct({

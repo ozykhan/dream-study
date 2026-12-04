@@ -36,7 +36,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <div className="shell">
           {children}
           <footer className="footer">
-            <span>An independent study of the Dream app, not an official Dream product. Images are made through Singular, and photo edits through fal.</span>
+            <span>An independent study of the Dream app, not an official Dream product. Images and photo edits are made on fal; the chat model runs on Singular.</span>
             <a href={repoUrl}>Source code</a>
           </footer>
         </div>
