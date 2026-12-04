@@ -27,7 +27,7 @@ const MODELS: ImageModelId[] = ['flux-2-dev', 'gpt-image-2'];
 const SIZE = '1024x1024';
 const FATAL = ['no_key', 'auth', 'balance'];
 
-export const JUDGE_SYSTEM_PROMPT = `You read the writing in images for an evaluation. Transcribe every piece of writing you can see, exactly as it appears, letter by letter: keep misspellings, missing, extra or swapped letters and odd characters. Do not correct, complete or guess words, and leave out writing you cannot make out. Reply with one JSON object and nothing else: {"text": ["each separate piece of writing, in reading order"]}. Use {"text": []} if there is no writing.`;
+export const JUDGE_SYSTEM_PROMPT = `You read the writing in images for an evaluation. Transcribe every piece of writing you can see, exactly as it appears, letter by letter: keep misspellings, missing, extra or swapped letters, accents and dots on letters, and odd characters. Do not correct, complete or guess words, and leave out writing you cannot make out. Reply with one JSON object and nothing else: {"text": ["each separate piece of writing, in reading order"]}. Use {"text": []} if there is no writing.`;
 
 const PromptFile = z.object({
   prompts: z.array(
@@ -105,7 +105,7 @@ async function judge(p: Prompt, model: ImageModelId, saved: Saved): Promise<Save
     const out = await chat({
       model: judgeModel,
       // Busy images (a protest, a street of signs) need room; 300 tokens cut three readings off.
-      maxTokens: 1000,
+      maxTokens: 1500,
       messages: [
         { role: 'system', content: JUDGE_SYSTEM_PROMPT },
         {

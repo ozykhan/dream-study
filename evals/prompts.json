@@ -1,5 +1,5 @@
 {
-  "about": "Prompts rendered once on each model for the evals. Most ask for exact words on a sign, cover or label, where older and faster models slip; some name an object whose structure is easy to get wrong; a few are plain scenes. `expected` is the text the image must show, compared after removing case and punctuation.",
+  "about": "Prompts rendered once on each model for the evals. Most ask for exact words on a sign, cover or label, where older and faster models slip; some name an object whose structure is easy to get wrong; a few are plain scenes. `expected` is the text the image must show, compared after removing case and punctuation; for text in several places, its parts are joined by \" | \" and each is looked for on its own. The long-text prompts ask for a sentence, several lines or letters outside English.",
   "prompts": [
     { "id": "bakery-sign", "kind": "text", "prompt": "A bakery window with a hand-lettered sign that says \"FRESH SIMIT\", morning light", "expected": "FRESH SIMIT" },
     { "id": "travel-poster", "kind": "text", "prompt": "A vintage travel poster for Cappadocia with hot air balloons at sunrise and the title \"CAPPADOCIA\"", "expected": "CAPPADOCIA" },
@@ -11,6 +11,12 @@
     { "id": "cake", "kind": "text", "prompt": "A birthday cake with \"HAPPY 30TH ELIF\" piped in blue icing", "expected": "HAPPY 30TH ELIF" },
     { "id": "protest-sign", "kind": "text", "prompt": "A cardboard sign held up above a crowd that reads \"MORE TREES\"", "expected": "MORE TREES" },
     { "id": "gas-station", "kind": "text", "prompt": "A 1950s gas station at dusk with a sign that says \"ROUTE 66 FUEL\"", "expected": "ROUTE 66 FUEL" },
+    { "id": "menu-board", "kind": "long-text", "prompt": "A chalkboard menu in a cafe window listing five lines: \"Espresso 3.50\", \"Flat White 4.20\", \"Simit 2.00\", \"Ayran 1.80\", \"Baklava 5.00\"", "expected": "Espresso 3.50 | Flat White 4.20 | Simit 2.00 | Ayran 1.80 | Baklava 5.00" },
+    { "id": "poster-sentence", "kind": "long-text", "prompt": "A vintage poster with the headline \"THE NIGHT MARKET IS OPEN EVERY FRIDAY FROM SIX TO MIDNIGHT\"", "expected": "THE NIGHT MARKET IS OPEN EVERY FRIDAY FROM SIX TO MIDNIGHT" },
+    { "id": "turkish-sign", "kind": "long-text", "prompt": "A blue street sign on an old stone wall in Istanbul that says \"İSTİKLAL CADDESİ\"", "expected": "İSTİKLAL CADDESİ" },
+    { "id": "jar-label", "kind": "long-text", "prompt": "A glass jar of honey on a kitchen table, its printed label reading \"Wildflower Honey\", \"Raw and unfiltered\" and \"Made in the Aegean hills\"", "expected": "Wildflower Honey | Raw and unfiltered | Made in the Aegean hills" },
+    { "id": "invitation", "kind": "long-text", "prompt": "A wedding invitation card on a linen tablecloth with the text \"Elif & Can\", \"14 June 2027\" and \"Kuzguncuk, Istanbul\"", "expected": "Elif & Can | 14 June 2027 | Kuzguncuk, Istanbul" },
+    { "id": "museum-plaque", "kind": "long-text", "prompt": "A brass museum plaque on a marble wall reading \"THE LAST FERRY\" and, below it, \"Oil on canvas, 1923\"", "expected": "THE LAST FERRY | Oil on canvas, 1923" },
     { "id": "oud", "kind": "object", "prompt": "Close-up of an old man's hands playing a wooden oud, soft window light", "expected": null },
     { "id": "bicycle", "kind": "object", "prompt": "A vintage bicycle leaning against a pastel wall in Lisbon", "expected": null },
     { "id": "chess", "kind": "object", "prompt": "A chess board in the middle of a game on a cafe table, two cups of tea beside it", "expected": null },

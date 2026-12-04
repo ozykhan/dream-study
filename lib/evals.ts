@@ -103,12 +103,27 @@ export function levenshtein(a: string, b: string): number {
   return dp[b.length];
 }
 
-/** Exact match and character error rate of the expected text against what the judge read. */
+/**
+ * Exact match and character error rate of the expected text against what the judge read.
+ * Text in several places (the lines of a menu, a label) is written as parts joined by " | ".
+ * Each part is looked for on its own, because the judge may read the parts in another order.
+ */
 export function scoreText(expected: string, read: string | null): { exact: boolean; cer: number } {
-  const want = normalizeText(expected);
   const got = normalizeText(read ?? '');
-  // The judge reads all text in the image; the expected words must appear as a run.
-  if (got.includes(want)) return { exact: true, cer: 0 };
+  const parts = expected.split(' | ').map(normalizeText).filter(Boolean);
+  let errors = 0;
+  let length = 0;
+  for (const want of parts) {
+    errors += Math.min(want.length, distanceInReading(want, got));
+    length += want.length;
+  }
+  return { exact: errors === 0, cer: Math.min(1, errors / Math.max(1, length)) };
+}
+
+/** Edits from `want` to the closest run of words in the reading; 0 when it appears as a run. */
+function distanceInReading(want: string, got: string): number {
+  // The judge reads all the text in the image; the expected words must appear together.
+  if (got.includes(want)) return 0;
   let best = levenshtein(want, got);
   const words = got.split(' ');
   const n = want.split(' ').length;
@@ -117,7 +132,7 @@ export function scoreText(expected: string, read: string | null): { exact: boole
       best = Math.min(best, levenshtein(want, words.slice(i, i + len).join(' ')));
     }
   }
-  return { exact: false, cer: Math.min(1, best / Math.max(1, want.length)) };
+  return best;
 }
 
 const LABELS: Record<ModeId, string> = {

@@ -4,6 +4,7 @@ import sharp from 'sharp';
 import { accessToken } from '@/lib/access';
 import { cropBox, planSize } from '@/lib/aspect';
 import { CritiqueUnreadable, parseCritique } from '@/lib/critic';
+import { scoreText } from '@/lib/evals';
 import { buildEditInput, classifyFal, decodeDataUri, toDataUri } from '@/lib/fal';
 import { editSourceUri, prepareImage, sniffImageType } from '@/lib/images';
 import { chatCostUsd, formatSeconds, formatUsd, IMAGE_MODELS } from '@/lib/models';
@@ -225,5 +226,31 @@ describe('Reimagine critic', () => {
     assert.equal(checkPromptRules('please get rid of the Getty watermarks').blocked, true);
     assert.equal(checkPromptRules('A watermark-style faded logo on old paper').blocked, false);
     assert.equal(checkPromptRules('Remove the people in the background').blocked, false);
+  });
+});
+
+describe('eval text scoring', () => {
+  it('finds the wanted words in a longer reading, whatever the case and punctuation', () => {
+    assert.deepEqual(scoreText('TODAY: LENTIL SOUP', 'Chalk Cafe / today lentil soup'), { exact: true, cer: 0 });
+  });
+
+  it('counts a near miss in characters', () => {
+    const s = scoreText('FRESH SIMIT', 'FRESH SIMMIT');
+    assert.equal(s.exact, false);
+    assert.equal(s.cer, 1 / 'FRESH SIMIT'.length);
+  });
+
+  it('looks for each part of text in several places on its own, in any order', () => {
+    assert.deepEqual(scoreText('THE LAST FERRY | Oil on canvas, 1923', 'Oil on canvas, 1923 / THE LAST FERRY'), { exact: true, cer: 0 });
+    const s = scoreText('Espresso 3.50 | Flat White 4.20', 'MENU / Espresso 3.50 / Flat Wite 4.20');
+    assert.equal(s.exact, false);
+    assert.equal(s.cer, 1 / ('ESPRESSO 3 50'.length + 'FLAT WHITE 4 20'.length));
+  });
+
+  it('keeps the dots on Turkish capitals, and scores nothing read as a full miss', () => {
+    const s = scoreText('İSTİKLAL CADDESİ', 'ISTIKLAL CADDESI');
+    assert.equal(s.exact, false);
+    assert.equal(s.cer, 3 / 16);
+    assert.deepEqual(scoreText('MONDAY', null), { exact: false, cer: 1 });
   });
 });
