@@ -1,5 +1,5 @@
 {
-  "ranAt": "2026-12-04T14:20:36.899Z",
+  "ranAt": "2026-12-04T14:40:52.529Z",
   "judgeModel": "anthropic/claude-haiku-5.5",
   "routerModel": "anthropic/claude-haiku-5.5",
   "note": "One render per prompt and model at 1024x1024, so a single prompt moves a row by several points. The judge is a small vision model and can tidy up a near miss, so the images are below to check by eye.",
@@ -11,14 +11,28 @@
       "expected": "FRESH SIMIT",
       "route": {
         "rules": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “FRESH SIMIT”"
+          "model": "flux-2-dev",
+          "reason": "Readable text “FRESH SIMIT”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "FRESH SIMIT"
+            ],
+            "objects": [],
+            "people": 0
+          }
         },
         "classifier": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “FRESH SIMIT”",
-          "ms": 2587,
-          "costUsd": 0.00010260004319999999
+          "model": "flux-2-dev",
+          "reason": "Readable text “FRESH SIMIT”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "FRESH SIMIT"
+            ],
+            "objects": [],
+            "people": 0
+          },
+          "ms": 3760,
+          "costUsd": 0.00010355004359999998
         },
         "classifierError": null
       },
@@ -50,14 +64,30 @@
       "expected": "CAPPADOCIA",
       "route": {
         "rules": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “CAPPADOCIA”"
+          "model": "flux-2-dev",
+          "reason": "Readable text “CAPPADOCIA”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "CAPPADOCIA"
+            ],
+            "objects": [],
+            "people": 0
+          }
         },
         "classifier": {
           "model": "gpt-image-2",
-          "reason": "Readable text: “CAPPADOCIA”",
-          "ms": 2241,
-          "costUsd": 0.00010830004559999999
+          "reason": "Specific object: hot air balloons",
+          "signals": {
+            "text": [
+              "CAPPADOCIA"
+            ],
+            "objects": [
+              "hot air balloons"
+            ],
+            "people": 0
+          },
+          "ms": 3786,
+          "costUsd": 0.0001078250454
         },
         "classifierError": null
       },
@@ -89,14 +119,28 @@
       "expected": "NOODLES 24H",
       "route": {
         "rules": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “NOODLES 24H”"
+          "model": "flux-2-dev",
+          "reason": "Readable text “NOODLES 24H”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "NOODLES 24H"
+            ],
+            "objects": [],
+            "people": 0
+          }
         },
         "classifier": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “NOODLES 24H”",
-          "ms": 2546,
-          "costUsd": 0.00010032004223999999
+          "model": "flux-2-dev",
+          "reason": "Readable text “NOODLES 24H”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "NOODLES 24H"
+            ],
+            "objects": [],
+            "people": 0
+          },
+          "ms": 3754,
+          "costUsd": 0.00010127004264
         },
         "classifierError": null
       },
@@ -128,14 +172,28 @@
       "expected": "The Quiet Harbor",
       "route": {
         "rules": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “The Quiet Harbor”"
+          "model": "flux-2-dev",
+          "reason": "Readable text “The Quiet Harbor”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "The Quiet Harbor"
+            ],
+            "objects": [],
+            "people": 0
+          }
         },
         "classifier": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “The Quiet Harbor”",
-          "ms": 2375,
-          "costUsd": 0.00010098504252
+          "model": "flux-2-dev",
+          "reason": "Readable text “The Quiet Harbor”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "The Quiet Harbor"
+            ],
+            "objects": [],
+            "people": 0
+          },
+          "ms": 4803,
+          "costUsd": 0.00010288504332
         },
         "classifierError": null
       },
@@ -167,14 +225,28 @@
       "expected": "MONDAY",
       "route": {
         "rules": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “MONDAY”"
+          "model": "flux-2-dev",
+          "reason": "Readable text “MONDAY”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "MONDAY"
+            ],
+            "objects": [],
+            "people": 0
+          }
         },
         "classifier": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “MONDAY”",
-          "ms": 2558,
-          "costUsd": 0.00009528504012
+          "model": "flux-2-dev",
+          "reason": "Readable text “MONDAY”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "MONDAY"
+            ],
+            "objects": [],
+            "people": 0
+          },
+          "ms": 2961,
+          "costUsd": 0.00009576004032
         },
         "classifierError": null
       },
@@ -206,14 +278,28 @@
       "expected": "BAKER STREET",
       "route": {
         "rules": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “BAKER STREET”"
+          "model": "flux-2-dev",
+          "reason": "Readable text “BAKER STREET”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "BAKER STREET"
+            ],
+            "objects": [],
+            "people": 0
+          }
         },
         "classifier": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “BAKER STREET”",
-          "ms": 2305,
-          "costUsd": 0.00010079504244
+          "model": "flux-2-dev",
+          "reason": "Readable text “BAKER STREET”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "BAKER STREET"
+            ],
+            "objects": [],
+            "people": 0
+          },
+          "ms": 8268,
+          "costUsd": 0.00019009508004
         },
         "classifierError": null
       },
@@ -245,14 +331,32 @@
       "expected": "TODAY: LENTIL SOUP",
       "route": {
         "rules": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “TODAY: LENTIL SOUP”, “TODAY”"
+          "model": "flux-2-dev",
+          "reason": "Readable text “TODAY: LENTIL SOUP”, “TODAY”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "TODAY: LENTIL SOUP",
+              "TODAY",
+              "LENTIL SOUP"
+            ],
+            "objects": [],
+            "people": 0
+          }
         },
         "classifier": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “TODAY: LENTIL SOUP”, “TODAY”",
-          "ms": 2382,
-          "costUsd": 0.00010298004335999999
+          "model": "flux-2-dev",
+          "reason": "Readable text “TODAY: LENTIL SOUP”, “TODAY”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "TODAY: LENTIL SOUP",
+              "TODAY",
+              "LENTIL SOUP"
+            ],
+            "objects": [],
+            "people": 0
+          },
+          "ms": 2546,
+          "costUsd": 0.00010345504356
         },
         "classifierError": null
       },
@@ -284,13 +388,27 @@
       "expected": "HAPPY 30TH ELIF",
       "route": {
         "rules": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “HAPPY 30TH ELIF”"
+          "model": "flux-2-dev",
+          "reason": "Readable text “HAPPY 30TH ELIF”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "HAPPY 30TH ELIF"
+            ],
+            "objects": [],
+            "people": 0
+          }
         },
         "classifier": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “HAPPY 30TH ELIF”",
-          "ms": 3223,
+          "model": "flux-2-dev",
+          "reason": "Readable text “HAPPY 30TH ELIF”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "HAPPY 30TH ELIF"
+            ],
+            "objects": [],
+            "people": 0
+          },
+          "ms": 4155,
           "costUsd": 0.00010526004431999999
         },
         "classifierError": null
@@ -324,13 +442,27 @@
       "route": {
         "rules": {
           "model": "gpt-image-2",
-          "reason": "Readable text: “MORE TREES”"
+          "reason": "4 people with their own details",
+          "signals": {
+            "text": [
+              "MORE TREES"
+            ],
+            "objects": [],
+            "people": 4
+          }
         },
         "classifier": {
           "model": "gpt-image-2",
-          "reason": "Readable text: “MORE TREES”",
-          "ms": 1702,
-          "costUsd": 0.00009823004136
+          "reason": "A crowd with their own details",
+          "signals": {
+            "text": [
+              "MORE TREES"
+            ],
+            "objects": [],
+            "people": 10
+          },
+          "ms": 2105,
+          "costUsd": 0.00009728004095999999
         },
         "classifierError": null
       },
@@ -362,13 +494,27 @@
       "expected": "ROUTE 66 FUEL",
       "route": {
         "rules": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “ROUTE 66 FUEL”"
+          "model": "flux-2-dev",
+          "reason": "Readable text “ROUTE 66 FUEL”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "ROUTE 66 FUEL"
+            ],
+            "objects": [],
+            "people": 0
+          }
         },
         "classifier": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “ROUTE 66 FUEL”",
-          "ms": 4359,
+          "model": "flux-2-dev",
+          "reason": "Readable text “ROUTE 66 FUEL”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "ROUTE 66 FUEL"
+            ],
+            "objects": [],
+            "people": 0
+          },
+          "ms": 2899,
           "costUsd": 0.00010507004423999999
         },
         "classifierError": null
@@ -401,13 +547,35 @@
       "expected": "Espresso 3.50 | Flat White 4.20 | Simit 2.00 | Ayran 1.80 | Baklava 5.00",
       "route": {
         "rules": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “Espresso 3.50”, “Flat White 4.20”"
+          "model": "flux-2-dev",
+          "reason": "Readable text “Espresso 3.50”, “Flat White 4.20”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "Espresso 3.50",
+              "Flat White 4.20",
+              "Simit 2.00",
+              "Ayran 1.80",
+              "Baklava 5.00"
+            ],
+            "objects": [],
+            "people": 0
+          }
         },
         "classifier": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “Espresso 3.50”, “Flat White 4.20”",
-          "ms": 3237,
+          "model": "flux-2-dev",
+          "reason": "Readable text “Espresso 3.50”, “Flat White 4.20”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "Espresso 3.50",
+              "Flat White 4.20",
+              "Simit 2.00",
+              "Ayran 1.80",
+              "Baklava 5.00"
+            ],
+            "objects": [],
+            "people": 0
+          },
+          "ms": 1688,
           "costUsd": 0.00012236005151999998
         },
         "classifierError": null
@@ -418,8 +586,8 @@
           "costUsd": 0.0215333424,
           "thumb": "/evals/2026-12-04/menu-board.flux-2-dev.webp",
           "read": "Espresso 3,50 / Flat White 4,20 / Simit 2,00 / Ayran 1,80 / Baklava 5,00",
-          "exact": true,
-          "cer": 0,
+          "exact": false,
+          "cer": 0.08333333333333333,
           "error": null
         },
         "gpt-image-2": {
@@ -440,14 +608,28 @@
       "expected": "THE NIGHT MARKET IS OPEN EVERY FRIDAY FROM SIX TO MIDNIGHT",
       "route": {
         "rules": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “THE NIGHT MARKET IS OPEN EVERY FRIDAY FROM SIX TO MIDNIGHT”"
+          "model": "flux-2-dev",
+          "reason": "Readable text “THE NIGHT MARKET IS OPEN EVERY FRIDAY FROM SIX TO MIDNIGHT”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "THE NIGHT MARKET IS OPEN EVERY FRIDAY FROM SIX TO MIDNIGHT"
+            ],
+            "objects": [],
+            "people": 0
+          }
         },
         "classifier": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “THE NIGHT MARKET IS OPEN EVERY FRIDAY FROM SIX TO MIDNIGHT”",
-          "ms": 3001,
-          "costUsd": 0.00011723004936
+          "model": "flux-2-dev",
+          "reason": "Readable text “THE NIGHT MARKET IS OPEN EVERY FRIDAY FROM SIX TO MIDNIGHT”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "THE NIGHT MARKET IS OPEN EVERY FRIDAY FROM SIX TO MIDNIGHT"
+            ],
+            "objects": [],
+            "people": 0
+          },
+          "ms": 1783,
+          "costUsd": 0.00011438004816000001
         },
         "classifierError": null
       },
@@ -479,14 +661,28 @@
       "expected": "İSTİKLAL CADDESİ",
       "route": {
         "rules": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “İSTİKLAL CADDESİ”"
+          "model": "flux-2-dev",
+          "reason": "Readable text “İSTİKLAL CADDESİ”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "İSTİKLAL CADDESİ"
+            ],
+            "objects": [],
+            "people": 0
+          }
         },
         "classifier": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “İSTİKLAL CADDESİ”",
-          "ms": 2497,
-          "costUsd": 0.00010459504404000001
+          "model": "flux-2-dev",
+          "reason": "Readable text “İSTİKLAL CADDESİ”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "İSTİKLAL CADDESİ"
+            ],
+            "objects": [],
+            "people": 0
+          },
+          "ms": 2936,
+          "costUsd": 0.00010364504364
         },
         "classifierError": null
       },
@@ -518,14 +714,32 @@
       "expected": "Wildflower Honey | Raw and unfiltered | Made in the Aegean hills",
       "route": {
         "rules": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “Wildflower Honey”, “Raw and unfiltered”"
+          "model": "flux-2-dev",
+          "reason": "Readable text “Wildflower Honey”, “Raw and unfiltered”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "Wildflower Honey",
+              "Raw and unfiltered",
+              "Made in the Aegean hills"
+            ],
+            "objects": [],
+            "people": 0
+          }
         },
         "classifier": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “Wildflower Honey”, “Raw and unfiltered”",
-          "ms": 2453,
-          "costUsd": 0.0001102000464
+          "model": "flux-2-dev",
+          "reason": "Readable text “Wildflower Honey”, “Raw and unfiltered”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "Wildflower Honey",
+              "Raw and unfiltered",
+              "Made in the Aegean hills"
+            ],
+            "objects": [],
+            "people": 0
+          },
+          "ms": 1923,
+          "costUsd": 0.00010877504579999998
         },
         "classifierError": null
       },
@@ -557,14 +771,32 @@
       "expected": "Elif & Can | 14 June 2027 | Kuzguncuk, Istanbul",
       "route": {
         "rules": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “Elif & Can”, “14 June 2027”"
+          "model": "flux-2-dev",
+          "reason": "Readable text “Elif & Can”, “14 June 2027”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "Elif & Can",
+              "14 June 2027",
+              "Kuzguncuk, Istanbul"
+            ],
+            "objects": [],
+            "people": 0
+          }
         },
         "classifier": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “Elif & Can”, “14 June 2027”",
-          "ms": 2862,
-          "costUsd": 0.00010706504508
+          "model": "flux-2-dev",
+          "reason": "Readable text “Elif & Can”, “14 June 2027”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "Elif & Can",
+              "14 June 2027",
+              "Kuzguncuk, Istanbul"
+            ],
+            "objects": [],
+            "people": 0
+          },
+          "ms": 3057,
+          "costUsd": 0.00010991504628
         },
         "classifierError": null
       },
@@ -596,14 +828,30 @@
       "expected": "THE LAST FERRY | Oil on canvas, 1923",
       "route": {
         "rules": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “THE LAST FERRY”, “Oil on canvas, 1923”"
+          "model": "flux-2-dev",
+          "reason": "Readable text “THE LAST FERRY”, “Oil on canvas, 1923”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "THE LAST FERRY",
+              "Oil on canvas, 1923"
+            ],
+            "objects": [],
+            "people": 0
+          }
         },
         "classifier": {
-          "model": "gpt-image-2",
-          "reason": "Readable text: “THE LAST FERRY”, “Oil on canvas, 1923”",
-          "ms": 1608,
-          "costUsd": 0.00010345504356
+          "model": "flux-2-dev",
+          "reason": "Readable text “THE LAST FERRY”, “Oil on canvas, 1923”: in the evals the fast model spelled every word right",
+          "signals": {
+            "text": [
+              "THE LAST FERRY",
+              "Oil on canvas, 1923"
+            ],
+            "objects": [],
+            "people": 0
+          },
+          "ms": 2884,
+          "costUsd": 0.00010393004376
         },
         "classifierError": null
       },
@@ -636,13 +884,27 @@
       "route": {
         "rules": {
           "model": "gpt-image-2",
-          "reason": "Specific object: oud"
+          "reason": "Specific object: oud",
+          "signals": {
+            "text": [],
+            "objects": [
+              "oud"
+            ],
+            "people": 0
+          }
         },
         "classifier": {
           "model": "gpt-image-2",
           "reason": "Specific object: oud",
-          "ms": 3272,
-          "costUsd": 0.00009386003952
+          "signals": {
+            "text": [],
+            "objects": [
+              "oud"
+            ],
+            "people": 1
+          },
+          "ms": 1849,
+          "costUsd": 0.00009956004192
         },
         "classifierError": null
       },
@@ -675,13 +937,28 @@
       "route": {
         "rules": {
           "model": "gpt-image-2",
-          "reason": "Specific object: bicycle"
+          "reason": "Specific object: bicycle",
+          "signals": {
+            "text": [],
+            "objects": [
+              "bicycle"
+            ],
+            "people": 0
+          }
         },
         "classifier": {
           "model": "gpt-image-2",
           "reason": "Specific object: vintage bicycle, bicycle",
-          "ms": 2264,
-          "costUsd": 0.00010526004431999999
+          "signals": {
+            "text": [],
+            "objects": [
+              "vintage bicycle",
+              "bicycle"
+            ],
+            "people": 0
+          },
+          "ms": 4064,
+          "costUsd": 0.00010383504371999999
         },
         "classifierError": null
       },
@@ -714,13 +991,28 @@
       "route": {
         "rules": {
           "model": "gpt-image-2",
-          "reason": "Specific object: chess board"
+          "reason": "Specific object: chess board",
+          "signals": {
+            "text": [],
+            "objects": [
+              "chess board"
+            ],
+            "people": 0
+          }
         },
         "classifier": {
           "model": "gpt-image-2",
-          "reason": "Specific object: chess position mid-game, chess board",
-          "ms": 1565,
-          "costUsd": 0.00009984504204
+          "reason": "Specific object: chess board with a mid-game position, chess board",
+          "signals": {
+            "text": [],
+            "objects": [
+              "chess board with a mid-game position",
+              "chess board"
+            ],
+            "people": 0
+          },
+          "ms": 7424,
+          "costUsd": 0.00017204507244
         },
         "classifierError": null
       },
@@ -753,13 +1045,23 @@
       "route": {
         "rules": {
           "model": "flux-2-dev",
-          "reason": "No text or tricky objects, so the fast model is enough"
+          "reason": "No fiddly objects or groups of people, so the fast model is enough",
+          "signals": {
+            "text": [],
+            "objects": [],
+            "people": 0
+          }
         },
         "classifier": {
           "model": "flux-2-dev",
-          "reason": "No text or tricky objects, so the fast model is enough",
-          "ms": 1887,
-          "costUsd": 0.0000959500404
+          "reason": "No fiddly objects or groups of people, so the fast model is enough",
+          "signals": {
+            "text": [],
+            "objects": [],
+            "people": 0
+          },
+          "ms": 6056,
+          "costUsd": 0.00012397505219999998
         },
         "classifierError": null
       },
@@ -792,12 +1094,22 @@
       "route": {
         "rules": {
           "model": "flux-2-dev",
-          "reason": "No text or tricky objects, so the fast model is enough"
+          "reason": "No fiddly objects or groups of people, so the fast model is enough",
+          "signals": {
+            "text": [],
+            "objects": [],
+            "people": 0
+          }
         },
         "classifier": {
           "model": "flux-2-dev",
-          "reason": "No text or tricky objects, so the fast model is enough",
-          "ms": 2021,
+          "reason": "No fiddly objects or groups of people, so the fast model is enough",
+          "signals": {
+            "text": [],
+            "objects": [],
+            "people": 0
+          },
+          "ms": 2327,
           "costUsd": 0.0000912000384
         },
         "classifierError": null
@@ -831,12 +1143,22 @@
       "route": {
         "rules": {
           "model": "flux-2-dev",
-          "reason": "No text or tricky objects, so the fast model is enough"
+          "reason": "No fiddly objects or groups of people, so the fast model is enough",
+          "signals": {
+            "text": [],
+            "objects": [],
+            "people": 0
+          }
         },
         "classifier": {
           "model": "flux-2-dev",
-          "reason": "No text or tricky objects, so the fast model is enough",
-          "ms": 2047,
+          "reason": "No fiddly objects or groups of people, so the fast model is enough",
+          "signals": {
+            "text": [],
+            "objects": [],
+            "people": 0
+          },
+          "ms": 3976,
           "costUsd": 0.00009101003832
         },
         "classifierError": null
@@ -869,8 +1191,8 @@
       "label": "Always FLUX.2 [dev]",
       "textExact": 1,
       "textCer": 0,
-      "longTextExact": 1,
-      "longTextCer": 0,
+      "longTextExact": 0.8333333333333334,
+      "longTextCer": 0.013888888888888888,
       "meanSeconds": 16.436227272727272,
       "totalUsd": 0.4737335327999998,
       "perImageUsd": 0.021533342399999992,
@@ -893,60 +1215,42 @@
       "label": "Routed: rules and classifier",
       "textExact": 1,
       "textCer": 0,
-      "longTextExact": 1,
-      "longTextCer": 0,
-      "meanSeconds": 35.56154545454546,
-      "totalUsd": 1.3784400248399997,
-      "perImageUsd": 0.06265636476545454,
-      "bestShare": 0.8636363636363636
+      "longTextExact": 0.8333333333333334,
+      "longTextCer": 0.013888888888888888,
+      "meanSeconds": 22.04054545454545,
+      "totalUsd": 0.7118141886,
+      "perImageUsd": 0.03235519039090909,
+      "bestShare": 0.22727272727272727
     },
     {
       "mode": "rules",
       "label": "Routed: rules only",
       "textExact": 1,
       "textCer": 0,
-      "longTextExact": 1,
-      "longTextCer": 0,
-      "meanSeconds": 35.56154545454546,
-      "totalUsd": 1.3784400248399997,
-      "perImageUsd": 0.06265636476545454,
-      "bestShare": 0.8636363636363636
+      "longTextExact": 0.8333333333333334,
+      "longTextCer": 0.013888888888888888,
+      "meanSeconds": 20.74190909090909,
+      "totalUsd": 0.66419805744,
+      "perImageUsd": 0.030190820792727276,
+      "bestShare": 0.18181818181818182
     }
   ],
   "router": {
-    "labeled": 42,
+    "labeled": 46,
     "rules": {
-      "accuracy": 0.8571428571428571,
-      "missedBest": 6,
+      "accuracy": 0.9130434782608695,
+      "missedBest": 4,
       "needlessBest": 0,
-      "bestShare": 0.3333333333333333
+      "bestShare": 0.1956521739130435
     },
     "classifier": {
       "accuracy": 1,
       "missedBest": 0,
       "needlessBest": 0,
-      "bestShare": 0.47619047619047616
+      "bestShare": 0.2826086956521739
     },
     "classifierFailures": 0,
     "misses": [
-      {
-        "prompt": "A cafe menu board listing espresso 3, latte 4 and tea 2",
-        "label": "GPT Image 2",
-        "rules": "FLUX.2 [dev]",
-        "classifier": "GPT Image 2"
-      },
-      {
-        "prompt": "A smartphone screen showing a weather app with 24°C and sunny",
-        "label": "GPT Image 2",
-        "rules": "FLUX.2 [dev]",
-        "classifier": "GPT Image 2"
-      },
-      {
-        "prompt": "A hand-drawn map of a fantasy island with the label Dragon's Rest",
-        "label": "GPT Image 2",
-        "rules": "FLUX.2 [dev]",
-        "classifier": "GPT Image 2"
-      },
       {
         "prompt": "A violinist on a rooftop at sunset",
         "label": "GPT Image 2",
@@ -964,8 +1268,14 @@
         "label": "GPT Image 2",
         "rules": "FLUX.2 [dev]",
         "classifier": "GPT Image 2"
+      },
+      {
+        "prompt": "A clock face showing a quarter to nine above a station sign reading PLATFORM 2",
+        "label": "GPT Image 2",
+        "rules": "FLUX.2 [dev]",
+        "classifier": "GPT Image 2"
       }
     ]
   },
-  "spendUsd": 2.0078
+  "spendUsd": 2.0084
 }
