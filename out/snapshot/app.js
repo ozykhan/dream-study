@@ -110,13 +110,17 @@ function startStatic() {
   document.body.classList.add('static');
   config = SNAP.config;
   const runs = SNAP.runs;
+  const notes = SNAP.notes || {};
+  if (SNAP.summary) $('.lede').textContent = SNAP.summary;
   const container = $('#lanes').parentElement;
-  container.innerHTML = runs.map((run, i) => `<div class="run" id="run-${i}"><div class="run-head"></div><div class="lanes"></div></div>`).join('');
+  container.innerHTML = runs.map((run, i) => `<div class="run" id="run-${i}"><div class="run-head"></div><p class="run-note" hidden></p><div class="lanes"></div></div>`).join('');
   runs.forEach((run, i) => {
     const root = document.getElementById(`run-${i}`);
     const preset = run.presetId && config.presets.find((p) => p.id === run.presetId);
     root.querySelector('.run-head').innerHTML = `<div class="prompt">“${esc(run.prompt)}”</div><div class="meta">${preset ? `${esc(preset.label)}: ${esc(preset.why)} · ` : ''}${esc(run.createdAt.slice(0, 10))}</div>`;
     root.querySelector('.lanes').innerHTML = Object.entries(run.lanes).map(([id, lane]) => laneCard(id, lane)).join('');
+    const note = notes[run.presetId || run.id];
+    if (note) { const p = root.querySelector('.run-note'); p.textContent = note; p.hidden = false; }
   });
 }
 
