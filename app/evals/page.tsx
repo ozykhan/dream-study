@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { connection } from 'next/server';
-import { readLatestReport, type EvalItem, type EvalReport, type ModeSummary } from '@/lib/evals';
+import { isTextKind, readLatestReport, type EvalItem, type EvalReport, type ModeSummary } from '@/lib/evals';
 import { formatWhen } from '@/lib/format';
 import { formatSeconds, formatUsd, IMAGE_MODELS, type ImageModelId } from '@/lib/models';
 
@@ -40,14 +40,17 @@ function Method() {
 }
 
 function ModesTable({ modes }: { modes: ModeSummary[] }) {
+  const long = modes.some((m) => m.longTextExact != null);
   return (
     <div className="table-wrap">
       <table>
         <thead>
           <tr>
             <th>Policy</th>
-            <th className="num">Text exactly right</th>
+            <th className="num">{long ? 'Short text right' : 'Text exactly right'}</th>
             <th className="num">Character errors</th>
+            {long && <th className="num">Long text right</th>}
+            {long && <th className="num">Long text errors</th>}
             <th className="num">Mean time</th>
             <th className="num">Cost per image</th>
             <th className="num">Sent to GPT Image 2</th>
@@ -59,6 +62,8 @@ function ModesTable({ modes }: { modes: ModeSummary[] }) {
               <td>{m.label}</td>
               <td className="num">{pct(m.textExact)}</td>
               <td className="num">{pct(m.textCer)}</td>
+              {long && <td className="num">{pct(m.longTextExact ?? null)}</td>}
+              {long && <td className="num">{pct(m.longTextCer ?? null)}</td>}
               <td className="num">{secs(m.meanSeconds)}</td>
               <td className="num">{formatUsd(m.perImageUsd)}</td>
               <td className="num">{pct(m.bestShare)}</td>
@@ -134,7 +139,7 @@ function Shot({ it, model, picked }: { it: EvalItem; model: ImageModelId; picked
           {IMAGE_MODELS[model].label}
           {picked && <span className="pill">routed</span>}
         </span>
-        {it.kind === 'text' && r.thumb && (
+        {isTextKind(it.kind) && r.thumb && (
           <span className={r.exact ? 'eval-read ok' : 'eval-read'}>
             {r.exact ? '✓' : '✗'} {r.read ? `“${r.read}”` : 'no text read'}
           </span>
@@ -247,6 +252,7 @@ function Router({ r }: { r: EvalReport }) {
 }
 
 function Report({ r }: { r: EvalReport }) {
+  const unread = r.items.filter((it) => isTextKind(it.kind)).flatMap((it) => Object.values(it.renders)).filter((x) => x.error?.startsWith('judge:')).length;
   const routed = r.modes.find((m) => m.mode === 'routed');
   const best = r.modes.find((m) => m.mode === 'best');
   const fast = r.modes.find((m) => m.mode === 'fast');
@@ -270,9 +276,18 @@ function Report({ r }: { r: EvalReport }) {
           </div>
         </div>
       )}
+      {fast && best && fast.textExact != null && best.textExact != null && fast.textExact >= best.textExact && (
+        <p className="notice">
+          On these prompts FLUX.2 got the text right as often as GPT Image 2 ({pct(fast.textExact)}), so sending text to GPT Image 2 bought
+          nothing here, at {(best.perImageUsd / fast.perImageUsd).toFixed(1)} times the price
+          {fast.meanSeconds && best.meanSeconds ? ` and ${(best.meanSeconds / fast.meanSeconds).toFixed(1)} times the wait` : ''}. A few
+          words on a sign are no longer hard for the fast model.
+        </p>
+      )}
       <ModesTable modes={r.modes} />
       <p className="hint">
         Run {formatWhen(r.ranAt)} on {r.items.length} prompts, judged by {r.judgeModel}. It cost {formatUsd(r.spendUsd)} in Singular credit. {r.note}
+        {unread > 0 && ` The judge could not read ${unread} of the text images, so they are left out of the text scores.`}
       </p>
       <Mixes r={r} />
       <Router r={r} />

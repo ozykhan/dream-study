@@ -104,7 +104,13 @@ async function runEdit(c: Creation): Promise<void> {
   const remake = c.kind === 'reimagine';
   const [route, critique] = await Promise.all([
     routePrompt(c.prompt, c.requested, { creationId: c.id, mode: 'edit', image: preview }),
-    remake ? critiqueImage(imageUri, c.prompt, c.id).catch(() => null) : Promise.resolve(null),
+    remake
+      ? critiqueImage(imageUri, c.prompt, c.id).catch((err) => {
+          // The remake still goes ahead, asking for fixes in general terms.
+          console.warn(`[critic ${c.id}]`, String((err as Error)?.message ?? err).slice(0, 400));
+          return null;
+        })
+      : Promise.resolve(null),
   ]);
   if (route.blocked) return markBlocked(c, route);
   const model = editModel(route.model);

@@ -16,9 +16,15 @@ export type EvalRender = {
   error: string | null;
 };
 
+export type EvalKind = 'text' | 'long-text' | 'object' | 'plain';
+
+/** Kinds whose text the judge reads and scores. */
+export const isTextKind = (kind: EvalKind) => kind === 'text' || kind === 'long-text';
+
 export type EvalItem = {
   id: string;
-  kind: 'text' | 'object' | 'plain';
+  /** `text` is a few words; `long-text` is a sentence, several lines or several labels. */
+  kind: EvalKind;
   prompt: string;
   expected: string | null;
   route: {
@@ -34,10 +40,13 @@ export type ModeId = 'fast' | 'best' | 'routed' | 'rules';
 export type ModeSummary = {
   mode: ModeId;
   label: string;
-  /** Share of text prompts whose text came out exactly right. */
+  /** Share of short-text prompts whose text came out exactly right. */
   textExact: number | null;
-  /** Mean character error rate on text prompts (0 is perfect). */
+  /** Mean character error rate on short-text prompts (0 is perfect). */
   textCer: number | null;
+  /** The same for long-text prompts, when the run has any. */
+  longTextExact?: number | null;
+  longTextCer?: number | null;
   meanSeconds: number | null;
   totalUsd: number;
   perImageUsd: number;
@@ -131,6 +140,7 @@ export function summarize(items: EvalItem[]): ModeSummary[] {
   return (['fast', 'best', 'routed', 'rules'] as ModeId[]).map((mode) => {
     const chosen = items.map((it) => ({ it, r: it.renders[pick(it, mode)], model: pick(it, mode) }));
     const text = chosen.filter((c) => c.it.kind === 'text' && c.r.exact !== null);
+    const long = chosen.filter((c) => c.it.kind === 'long-text' && c.r.exact !== null);
     const done = chosen.filter((c) => c.r.ms !== null);
     const totalUsd = chosen.reduce((s, c) => s + c.r.costUsd, 0);
     return {
@@ -138,6 +148,8 @@ export function summarize(items: EvalItem[]): ModeSummary[] {
       label: LABELS[mode],
       textExact: text.length ? text.filter((c) => c.r.exact).length / text.length : null,
       textCer: mean(text.map((c) => c.r.cer ?? 1)),
+      longTextExact: long.length ? long.filter((c) => c.r.exact).length / long.length : null,
+      longTextCer: mean(long.map((c) => c.r.cer ?? 1)),
       meanSeconds: mean(done.map((c) => c.r.ms! / 1000)),
       totalUsd,
       perImageUsd: chosen.length ? totalUsd / chosen.length : 0,

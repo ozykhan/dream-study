@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import sharp from 'sharp';
 import { accessToken } from '@/lib/access';
 import { cropBox, planSize } from '@/lib/aspect';
-import { parseCritique } from '@/lib/critic';
+import { CritiqueUnreadable, parseCritique } from '@/lib/critic';
 import { buildEditInput, classifyFal, decodeDataUri, toDataUri } from '@/lib/fal';
 import { editSourceUri, prepareImage, sniffImageType } from '@/lib/images';
 import { chatCostUsd, formatSeconds, formatUsd, IMAGE_MODELS } from '@/lib/models';
@@ -200,6 +200,13 @@ describe('Reimagine critic', () => {
     assert.deepEqual(c.fixes, ['Fix number 1', 'Fix number 2', 'Fix number 3', 'Fix number 4', 'Fix number 5']);
     assert.equal(c.watermark, 'app');
     assert.deepEqual(parseCritique('{"fixes": "none", "watermark": "maybe"}'), { fixes: [], watermark: null });
+  });
+
+  it('says why an answer cut off at the token limit could not be read', () => {
+    assert.throws(
+      () => parseCritique('{"fixes": ["Remove the swirl before OPEN", "Give the oud', 'length'),
+      (err: Error) => err instanceof CritiqueUnreadable && err.finishReason === 'length' && /finish_reason length/.test(err.message),
+    );
   });
 
   it('names each fix in the edit prompt, and asks in general terms without any', () => {

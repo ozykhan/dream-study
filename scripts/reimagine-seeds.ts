@@ -3,15 +3,18 @@
 // what is wrong, then the old image goes in with the fixes and its prompt as the guide. Six edits,
 // about $0.31 on fal and a fraction of a cent on Singular. Saves seed/fal-<model>-<preset>.jpg and
 // seed/reimagine.json, which the app loads on start (a new version replaces the loaded remakes).
-//   npm run reimagine-seeds   (needs FAL_KEY and SINGULAR_API_KEY in .env)
-// The first try, without the critic, is kept in seed/first-try/: both models handed the images back
-// almost unchanged.
+//   npm run reimagine-seeds                        (needs FAL_KEY and SINGULAR_API_KEY in .env)
+//   npm run reimagine-seeds -- --only hands,two-people   (remake just those; the rest are kept)
+// If the critic gives no usable answer for an image, that image is skipped rather than remade with
+// the general prompt, which hands the image back unchanged (seed/first-try/). --allow-generic
+// remakes it anyway.
 
+import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
 import { config } from '../lib/config';
-import { criticMessages, parseCritique, type Critique } from '../lib/critic';
+import { CRITIC_MAX_TOKENS, criticMessages, CritiqueUnreadable, parseCritique, type Critique } from '../lib/critic';
 import { ModelError } from '../lib/errors';
 import { editImage } from '../lib/fal';
 import { editSourceUri } from '../lib/images';
@@ -36,32 +39,61 @@ type Run = {
   error?: { code: string; status: number; detail: string };
 };
 
+type Manifest = {
+  about: string;
+  version: string;
+  spentUsd: { fal: number; singular: number };
+  critiques: Record<string, Critique & { ms: number }>;
+  runs: Run[];
+};
+
+const FATAL = ['no_key', 'auth', 'balance'];
+const args = process.argv.slice(2);
+const onlyArg = args.indexOf('--only') >= 0 ? args[args.indexOf('--only') + 1] : undefined;
+const only = onlyArg?.split(',').map((s) => s.trim()).filter(Boolean);
+const allowGeneric = args.includes('--allow-generic');
+
 function errorOf(err: unknown) {
-  return err instanceof ModelError ? { code: err.code, status: err.status, detail: err.detail || err.message } : { code: 'error', status: 0, detail: String(err) };
+  return err instanceof ModelError ? { code: err.code, status: err.status, detail: err.detail || err.message } : { code: 'error', status: 0, detail: String((err as Error)?.message ?? err) };
 }
 
 async function main() {
   if (!isSet('FAL_KEY')) throw new Error('FAL_KEY is not set in .env');
   if (!isSet('SINGULAR_API_KEY')) throw new Error('SINGULAR_API_KEY is not set in .env (the critic runs through Singular)');
-  const { routerModel } = config();
-  const runs: Run[] = [];
-  const critiques: Record<string, Critique & { ms: number }> = {};
-  let singularUsd = 0;
+  const presets = only ? PRESETS.filter((p) => only.includes(p.id)) : PRESETS;
+  if (only && presets.length !== only.length) throw new Error(`unknown preset in --only; known: ${PRESETS.map((p) => p.id).join(', ')}`);
 
-  outer: for (const preset of PRESETS) {
+  // With --only, the other presets' remakes and critiques are kept from the last run.
+  const file = path.join('seed', 'reimagine.json');
+  const previous: Manifest | null = only && existsSync(file) ? JSON.parse(await readFile(file, 'utf8')) : null;
+  const keep = (id: string) => !presets.some((p) => p.id === id);
+  const runs: Run[] = previous ? previous.runs.filter((r) => keep(r.preset)) : [];
+  const critiques: Manifest['critiques'] = previous ? Object.fromEntries(Object.entries(previous.critiques ?? {}).filter(([id]) => keep(id))) : {};
+  const { routerModel } = config();
+  let singularUsd = 0;
+  let falUsd = 0;
+  let failed = false;
+
+  outer: for (const preset of presets) {
     const dream = await readFile(path.join('compare', 'dream', `${preset.id}.jpg`));
     const imageUri = await editSourceUri(dream);
 
     let critique: Critique | null = null;
     try {
-      const out = await chat({ model: routerModel, maxTokens: 400, messages: criticMessages(preset.prompt, imageUri) });
+      const out = await chat({ model: routerModel, maxTokens: CRITIC_MAX_TOKENS, messages: criticMessages(preset.prompt, imageUri) });
       singularUsd += chatCostUsd(routerModel, out.promptTokens, out.completionTokens);
-      critique = parseCritique(out.text);
+      critique = parseCritique(out.text, out.finishReason);
       critiques[preset.id] = { ...critique, ms: out.ms };
-      console.log(`critic ${preset.id} (${(out.ms / 1000).toFixed(1)} s): ${JSON.stringify(critique)}`);
+      console.log(`critic ${preset.id} (${(out.ms / 1000).toFixed(1)} s, ${out.completionTokens} tokens): ${JSON.stringify(critique)}`);
     } catch (err) {
-      console.log(`critic ${preset.id} FAILED: ${JSON.stringify(errorOf(err))}`);
-      if (err instanceof ModelError && ['no_key', 'auth', 'balance'].includes(err.code)) break outer;
+      failed = true;
+      if (err instanceof CritiqueUnreadable) console.log(`critic ${preset.id} UNREADABLE, finish_reason ${err.finishReason}: ${err.head}`);
+      else console.log(`critic ${preset.id} FAILED: ${JSON.stringify(errorOf(err))}`);
+      if (err instanceof ModelError && FATAL.includes(err.code)) break outer;
+      if (!allowGeneric) {
+        console.log(`skip ${preset.id}: no fix list, so no edits (pass --allow-generic to remake it anyway)`);
+        continue;
+      }
     }
     const prompt = reimagineEditPrompt(preset.prompt, critique);
 
@@ -69,34 +101,41 @@ async function main() {
       const at = new Date().toISOString();
       try {
         const out = await editImage({ model, prompt, imageUri, aspect: '1:1' });
+        falUsd += EDIT_MODELS[model].pricePerImageUsd;
         const meta = await sharp(out.bytes).metadata();
         const jpg = meta.format === 'jpeg' ? out.bytes : await sharp(out.bytes).jpeg({ quality: 92, mozjpeg: true }).toBuffer();
-        const file = `fal-${model}-${preset.id}.jpg`;
-        await writeFile(path.join('seed', file), jpg);
-        runs.push({ preset: preset.id, model, at, ok: true, ms: out.ms, file, size: `${meta.width}x${meta.height}`, format: meta.format, prompt });
+        const name = `fal-${model}-${preset.id}.jpg`;
+        await writeFile(path.join('seed', name), jpg);
+        runs.push({ preset: preset.id, model, at, ok: true, ms: out.ms, file: name, size: `${meta.width}x${meta.height}`, format: meta.format, prompt });
         console.log(`ok   ${preset.id} on ${EDIT_MODELS[model].label}: ${(out.ms / 1000).toFixed(1)} s, ${meta.width}x${meta.height} ${meta.format}`);
       } catch (err) {
+        failed = true;
         const e = errorOf(err);
+        if (e.code === 'moderation') falUsd += EDIT_MODELS[model].pricePerImageUsd;
         runs.push({ preset: preset.id, model, at, ok: false, prompt, error: e });
         console.log(`FAIL ${preset.id} on ${EDIT_MODELS[model].label}: ${JSON.stringify(e)}`);
-        if (['no_key', 'auth', 'balance'].includes(e.code)) break outer;
+        if (FATAL.includes(e.code)) break outer;
       }
     }
   }
-  const falUsd = runs.filter((r) => r.ok || r.error?.code === 'moderation').reduce((s, r) => s + EDIT_MODELS[r.model].pricePerImageUsd, 0);
-  const manifest = {
+
+  const order = (r: Run) => PRESETS.findIndex((p) => p.id === r.preset);
+  const manifest: Manifest = {
     about:
       "The three Dream images from the 2026-12-04 comparison, remade on fal's two photo edit models the way Reimagine does it: " +
       'the critic lists what the old image got wrong, then the old image goes in with those fixes and its prompt as the guide. ' +
       "Times are wall-clock through fal's queue.",
     version: new Date().toISOString().slice(0, 16),
-    spentUsd: { fal: Number(falUsd.toFixed(3)), singular: Number(singularUsd.toFixed(4)) },
+    spentUsd: {
+      fal: Number(((previous?.spentUsd?.fal ?? 0) + falUsd).toFixed(3)),
+      singular: Number(((previous?.spentUsd?.singular ?? 0) + singularUsd).toFixed(4)),
+    },
     critiques,
-    runs,
+    runs: runs.sort((a, b) => order(a) - order(b)),
   };
-  await writeFile(path.join('seed', 'reimagine.json'), JSON.stringify(manifest, null, 2) + '\n');
-  console.log(`about $${manifest.spentUsd.fal} on fal and $${manifest.spentUsd.singular} on Singular; wrote seed/reimagine.json`);
-  if (runs.some((r) => !r.ok) || Object.keys(critiques).length < PRESETS.length) process.exit(2);
+  await writeFile(file, JSON.stringify(manifest, null, 2) + '\n');
+  console.log(`this run: about $${falUsd.toFixed(3)} on fal and $${singularUsd.toFixed(4)} on Singular; wrote ${file}`);
+  if (failed) process.exit(2);
 }
 
 main().catch((err) => {

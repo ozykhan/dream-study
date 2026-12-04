@@ -28,28 +28,23 @@ describe('seed data from the 2026-12-04 run', () => {
     assert.deepEqual(shop.lanes.map((l: { renderMs: number }) => l.renderMs), [13964, 43337]);
     assert.match(shop.dream.url, /seed-dream-shop-sign/);
 
-    // With seed/reimagine.json in the repo, the Reimagine pairs are the remakes from the image.
-    const remakes: { runs: Array<{ ok: boolean }> } | null = existsSync('seed/reimagine.json')
-      ? JSON.parse(readFileSync('seed/reimagine.json', 'utf8'))
-      : null;
+    // With seed/reimagine.json in the repo, an image the critic listed fixes for shows its remake
+    // from the image; the others keep the pair rendered from the prompt alone.
+    type Remakes = { critiques?: Record<string, { fixes: string[] }>; runs: Array<{ preset: string; ok: boolean }> };
+    const remakes: Remakes | null = existsSync('seed/reimagine.json') ? JSON.parse(readFileSync('seed/reimagine.json', 'utf8')) : null;
+    const remade = (id: string) => (remakes?.critiques?.[id]?.fixes.length ?? 0) > 0 && remakes!.runs.some((r) => r.preset === id && r.ok);
+    const fromImage: Record<string, string> = { 'shop-sign': 'nano-banana-2-edit', hands: 'nano-banana-2-edit', 'two-people': 'flux-2-edit' };
+    const fromPrompt: Record<string, string> = { 'shop-sign': 'gpt-image-2', hands: 'gpt-image-2', 'two-people': 'flux-2-dev' };
     const re = await call(reimagineRoute.GET, request('/api/reimagine', { cookies: locked() }));
     const picks = Object.fromEntries(re.json.reimaginings.map((r: { id: string; after: { model: { id: string } } }) => [r.id, r.after.model.id]));
     assert.deepEqual(
       picks,
-      remakes
-        ? {
-            'seed-reimagine-image-shop-sign': 'nano-banana-2-edit',
-            'seed-reimagine-image-hands': 'nano-banana-2-edit',
-            'seed-reimagine-image-two-people': 'flux-2-edit',
-          }
-        : {
-            'seed-reimagine-shop-sign': 'gpt-image-2',
-            'seed-reimagine-hands': 'gpt-image-2',
-            'seed-reimagine-two-people': 'flux-2-dev',
-          },
+      Object.fromEntries(
+        ['shop-sign', 'hands', 'two-people'].map((id) => (remade(id) ? [`seed-reimagine-image-${id}`, fromImage[id]] : [`seed-reimagine-${id}`, fromPrompt[id]])),
+      ),
     );
-
-    assert.equal((await listFeatured(null)).length, 6 + (remakes?.runs.filter((r) => r.ok).length ?? 0));
+    const shownRemakes = remakes?.runs.filter((r) => r.ok && remade(r.preset)).length ?? 0;
+    assert.equal((await listFeatured(null)).length, 6 + shownRemakes);
     // Seed renders are not spend.
     assert.equal((await budget()).spentUsd, 0);
     // And they are not in anyone's own gallery.

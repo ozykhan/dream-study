@@ -109,7 +109,8 @@ export type ChatMessage = {
   content: string | Array<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }>;
 };
 
-export type ChatResult = { text: string; promptTokens: number; completionTokens: number; ms: number };
+/** `finishReason` is "length" when the answer hit max_tokens and was cut off. */
+export type ChatResult = { text: string; promptTokens: number; completionTokens: number; ms: number; finishReason: string | null };
 
 export async function chat(args: {
   model: string;
@@ -129,7 +130,7 @@ export async function chat(args: {
     args.timeoutMs ?? config().chatTimeoutMs,
   );
   let json: {
-    choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> } }>;
+    choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> }; finish_reason?: string | null }>;
     usage?: { prompt_tokens?: number; completion_tokens?: number };
   };
   try {
@@ -144,6 +145,7 @@ export async function chat(args: {
     promptTokens: json.usage?.prompt_tokens ?? 0,
     completionTokens: json.usage?.completion_tokens ?? 0,
     ms,
+    finishReason: json.choices?.[0]?.finish_reason ?? null,
   };
 }
 

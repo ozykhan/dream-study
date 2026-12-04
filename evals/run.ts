@@ -15,7 +15,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { z } from 'zod';
 import { config } from '../lib/config';
-import { scoreText, summarize, type EvalItem, type EvalRender, type EvalReport } from '../lib/evals';
+import { isTextKind, scoreText, summarize, type EvalItem, type EvalRender, type EvalReport } from '../lib/evals';
 import { chatCostUsd, formatUsd, IMAGE_MODELS, type ImageModelId } from '../lib/models';
 import { chat, extractJson, generateImage, SingularError } from '../lib/singular';
 import { isSet, loadEnv } from '../scripts/env';
@@ -33,7 +33,7 @@ const PromptFile = z.object({
   prompts: z.array(
     z.object({
       id: z.string().regex(/^[a-z0-9-]+$/),
-      kind: z.enum(['text', 'object', 'plain']),
+      kind: z.enum(['text', 'long-text', 'object', 'plain']),
       prompt: z.string(),
       expected: z.string().nullable(),
     }),
@@ -99,12 +99,13 @@ async function render(p: Prompt, model: ImageModelId): Promise<Saved> {
 }
 
 async function judge(p: Prompt, model: ImageModelId, saved: Saved): Promise<Saved> {
-  if (!saved.ok || p.kind !== 'text' || (saved.read !== undefined && !saved.judgeError) || stop) return saved;
+  if (!saved.ok || !isTextKind(p.kind) || (saved.read !== undefined && !saved.judgeError) || stop) return saved;
   const jpg = await sharp(await readFile(imagePath(p.id, model))).jpeg({ quality: 88 }).toBuffer();
   try {
     const out = await chat({
       model: judgeModel,
-      maxTokens: 300,
+      // Busy images (a protest, a street of signs) need room; 300 tokens cut three readings off.
+      maxTokens: 1000,
       messages: [
         { role: 'system', content: JUDGE_SYSTEM_PROMPT },
         {
@@ -123,8 +124,8 @@ async function judge(p: Prompt, model: ImageModelId, saved: Saved): Promise<Save
       const answer = z.object({ text: z.array(z.string()).catch([]) }).parse(extractJson(out.text));
       saved.read = answer.text.map((t) => t.trim()).filter(Boolean).join(' / ');
       saved.judgeError = null;
-    } catch (err) {
-      saved.judgeError = `unreadable answer: ${String((err as Error).message).slice(0, 120)}`;
+    } catch {
+      saved.judgeError = `unreadable answer (finish_reason ${out.finishReason ?? 'none'}): ${out.text.slice(0, 200).replace(/\s+/g, ' ')}`;
     }
   } catch (err) {
     if (isFatal(err)) stop = errText(err);
@@ -157,7 +158,7 @@ async function main() {
       }
     }
   }
-  const chatGuess = prompts.length * 0.0003 + prompts.filter((p) => p.kind === 'text').length * 2 * 0.0006 + (only ? 0 : 0.01);
+  const chatGuess = prompts.length * 0.0003 + prompts.filter((p) => isTextKind(p.kind)).length * 2 * 0.0006 + (only ? 0 : 0.01);
   console.log(
     `run ${runId}: ${prompts.length} prompts, ${pending} renders to make (${formatUsd(pendingUsd)}), about ${formatUsd(chatGuess)} of chat calls; ` +
       `spent so far ${formatUsd(spent)}, cap ${formatUsd(maxUsd)}; judge ${judgeModel}`,
@@ -184,7 +185,7 @@ async function main() {
       for (const p of prompts) {
         const saved = await judge(p, model, await render(p, model));
         (results[p.id] ??= {})[model] = saved;
-        const extra = p.kind === 'text' && saved.read !== undefined ? ` read "${saved.read}"` : '';
+        const extra = isTextKind(p.kind) && saved.read !== undefined ? ` read "${saved.read}"` : '';
         console.log(`${saved.ok ? 'ok  ' : 'FAIL'} ${model.padEnd(11)} ${p.id.padEnd(14)} ${saved.ms ? `${(saved.ms / 1000).toFixed(1)} s` : saved.error}${extra}`);
       }
     }),
@@ -195,12 +196,12 @@ async function main() {
     const renders = Object.fromEntries(
       MODELS.map((m) => {
         const s = results[p.id][m]!;
-        const scored = s.ok && p.kind === 'text' && p.expected && s.read !== undefined ? scoreText(p.expected, s.read) : null;
+        const scored = s.ok && isTextKind(p.kind) && p.expected && s.read !== undefined ? scoreText(p.expected, s.read) : null;
         const out: EvalRender = {
           ms: s.ok ? s.ms : null,
           costUsd: s.costUsd,
           thumb: s.ok ? `/evals/${runId}/${thumbName(p.id, m)}` : null,
-          read: p.kind === 'text' ? (s.read ?? null) : null,
+          read: isTextKind(p.kind) ? (s.read ?? null) : null,
           exact: scored ? scored.exact : null,
           cer: scored ? scored.cer : null,
           error: s.error ?? (s.judgeError ? `judge: ${s.judgeError}` : null),

@@ -127,8 +127,9 @@ async function seedComparison(root: string): Promise<boolean> {
 /**
  * The Dream images remade from the image itself on fal (scripts/reimagine-seeds.ts), both edit
  * models per image. The model the router picks becomes the Reimagine pair, which then replaces
- * the pair rendered from the prompt alone. When the manifest's version changes, the remakes
- * loaded earlier are replaced under the same ids, so album links to them keep working.
+ * the pair rendered from the prompt alone, if the critic listed fixes for that image. When the
+ * manifest's version changes, the remakes loaded earlier are replaced under the same ids, so
+ * album links to them keep working.
  */
 async function seedImageReimaginings(root: string): Promise<boolean> {
   const file = path.join(root, 'seed', 'reimagine.json');
@@ -155,6 +156,9 @@ async function seedImageReimaginings(root: string): Promise<boolean> {
     const pick = decide(ruleSignals(preset.prompt), 'rules', 'edit');
     const chosen = runs.find((r) => r.model === pick.model) ?? runs[0];
     const critique = manifest.critiques?.[preset.id] ?? null;
+    // Without the critic's list the remake used the general prompt, which hands the image back
+    // almost unchanged (seed/first-try/), so the pair made from the prompt alone stays on show.
+    const showcase = (critique?.fixes.length ?? 0) > 0;
 
     // Clear an earlier version of this preset's remakes (seed rows only).
     const editIds = Object.keys(EDIT_MODELS) as EditModelId[];
@@ -195,7 +199,7 @@ async function seedImageReimaginings(root: string): Promise<boolean> {
           imageId,
           width: prepared.width,
           height: prepared.height,
-          featured: true,
+          featured: showcase,
           meta,
           createdAt: at,
           startedAt: at,
@@ -213,12 +217,12 @@ async function seedImageReimaginings(root: string): Promise<boolean> {
         originalSource: 'dream',
         originalNote: `Saved from the Dream app on ${preset.dream.capturedAt} (V4 Models, ${preset.dream.style}, 1:1, Enhance off)`,
         creationId: `seed-${chosen.model}-${preset.id}`,
-        featured: true,
+        featured: showcase,
         createdAt: new Date(chosen.at),
       })
       .onConflictDoNothing();
-    // The pair made from the prompt alone stays in the database but leaves the showcase.
-    await db.update(reimaginings).set({ featured: false }).where(eq(reimaginings.id, `seed-reimagine-${preset.id}`));
+    // The pair made from the prompt alone stays in the database, on show only when this one is not.
+    await db.update(reimaginings).set({ featured: !showcase }).where(eq(reimaginings.id, `seed-reimagine-${preset.id}`));
   }
   return true;
 }

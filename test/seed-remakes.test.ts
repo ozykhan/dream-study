@@ -40,7 +40,34 @@ after(async () => {
 });
 
 describe('Dream images remade from the image', () => {
-  it('replace the pairs made from the prompt, once', async () => {
+  it('stay out of the showcase without the critic, and load once', async () => {
+    assert.deepEqual(await seed(root), { loaded: true });
+    assert.deepEqual(await seed(root), { loaded: false });
+
+    const re = await call(reimagineRoute.GET, request('/api/reimagine', { cookies: locked() }));
+    const picks = Object.fromEntries(re.json.reimaginings.map((r: { id: string; after: { model: { id: string } } }) => [r.id, r.after.model.id]));
+    assert.deepEqual(picks, {
+      'seed-reimagine-shop-sign': 'gpt-image-2',
+      'seed-reimagine-hands': 'gpt-image-2',
+      'seed-reimagine-two-people': 'flux-2-dev',
+    });
+    // Seed renders are not spend, on either provider.
+    const b = await budget();
+    assert.equal(b.spentUsd, 0);
+    assert.equal(b.photos?.spentUsd, 0);
+  });
+
+  it('replace the pairs made from the prompt once remade with fixes, under the same ids', async () => {
+    const file = path.join(root, 'seed', 'reimagine.json');
+    const old = JSON.parse(await readFile(file, 'utf8'));
+    const runs = old.runs.map((r: { ms: number }) => ({ ...r, ms: 12000, prompt: 'Make this picture again, fixed' }));
+    const critiques = {
+      'shop-sign': { fixes: ['Remove the swirl before OPEN'], watermark: 'app' },
+      hands: { fixes: ['Give the oud a proper neck'], watermark: 'app' },
+      // Nothing listed, so this one keeps the pair made from the prompt.
+      'two-people': { fixes: [], watermark: null },
+    };
+    await writeFile(file, JSON.stringify({ version: '2026-12-04T14:00', critiques, runs }));
     assert.deepEqual(await seed(root), { loaded: true });
     assert.deepEqual(await seed(root), { loaded: false });
 
@@ -49,35 +76,17 @@ describe('Dream images remade from the image', () => {
     assert.deepEqual(picks, {
       'seed-reimagine-image-shop-sign': 'nano-banana-2-edit',
       'seed-reimagine-image-hands': 'nano-banana-2-edit',
-      'seed-reimagine-image-two-people': 'flux-2-edit',
+      'seed-reimagine-two-people': 'flux-2-dev',
     });
-    for (const r of re.json.reimaginings) {
+    for (const r of re.json.reimaginings.filter((x: { id: string }) => x.id.startsWith('seed-reimagine-image-'))) {
       assert.match(r.after.source.url, /seed-dream-/);
       assert.equal(r.after.source.url, r.original.url);
-      assert.equal(r.after.renderMs, 9000);
+      assert.equal(r.after.renderMs, 12000);
+      assert.equal(r.after.finalPrompt, 'Make this picture again, fixed');
+      assert.equal(r.after.fixes.length, 1);
     }
-    // Seed renders are not spend, on either provider.
     const b = await budget();
     assert.equal(b.spentUsd, 0);
     assert.equal(b.photos?.spentUsd, 0);
-  });
-
-  it('are replaced under the same ids when the remakes are made again', async () => {
-    const file = path.join(root, 'seed', 'reimagine.json');
-    const old = JSON.parse(await readFile(file, 'utf8'));
-    const runs = old.runs.map((r: { ms: number }) => ({ ...r, ms: 12000, prompt: 'Make this picture again, fixed' }));
-    const critiques = Object.fromEntries(PRESETS.map((p) => [p.id, { fixes: [`Fix the ${p.id}`], watermark: 'app' }]));
-    await writeFile(file, JSON.stringify({ version: '2026-12-04T14:00', critiques, runs }));
-    assert.deepEqual(await seed(root), { loaded: true });
-    assert.deepEqual(await seed(root), { loaded: false });
-
-    const re = await call(reimagineRoute.GET, request('/api/reimagine', { cookies: locked() }));
-    const seeded = re.json.reimaginings.filter((r: { id: string }) => r.id.startsWith('seed-reimagine-image-'));
-    assert.equal(seeded.length, 3);
-    for (const r of seeded) {
-      assert.equal(r.after.renderMs, 12000);
-      assert.equal(r.after.finalPrompt, 'Make this picture again, fixed');
-      assert.deepEqual(r.after.fixes, [`Fix the ${r.id.replace('seed-reimagine-image-', '')}`]);
-    }
   });
 });

@@ -44,7 +44,7 @@ export const IMAGE_MODELS: Record<ImageModelId, ImageModel> = {
     maker: 'Black Forest Labs',
     provider: 'singular',
     pricePerImageUsd: 0.0215333424,
-    measuredSeconds: [14, 19],
+    measuredSeconds: [10, 21], // 21 renders through Singular on 2026-12-04; one took 34 s
     sizes: [
       [1024, 1024],
       [864, 1152],
@@ -63,7 +63,7 @@ export const IMAGE_MODELS: Record<ImageModelId, ImageModel> = {
     maker: 'OpenAI',
     provider: 'singular',
     pricePerImageUsd: 0.06914947356,
-    measuredSeconds: [36, 102],
+    measuredSeconds: [33, 45], // 20 renders through Singular on 2026-12-04; one took 102 s
     sizes: [
       [1024, 1024],
       [1024, 1536],
