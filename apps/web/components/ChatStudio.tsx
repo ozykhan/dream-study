@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { aspectRatio, isAspect } from '@dream-study/contract/aspect';
 import { formatSeconds, formatUsd } from '@dream-study/contract/models';
 import { IDEAS } from '@dream-study/contract/presets';
 import type { ChatAlternative, ChatMessageView, ChatSent, ChatView, CreationView } from '@dream-study/contract/views';
@@ -26,23 +27,25 @@ function progressText(c: CreationView, elapsed: number): string {
   return about ? `${so} of about ${about}\u00a0s` : `${so} so far`;
 }
 
-/** The image of a turn: click to make it the target of the next message. */
-function TurnImage({ c, selected, onSelect }: { c: CreationView; selected: boolean; onSelect?: () => void }) {
+/** Width over height: the image's own, else the ratio it was asked for. */
+function ratioOf(c: CreationView): number {
+  if (c.image && c.image.width > 0 && c.image.height > 0) return c.image.width / c.image.height;
+  return isAspect(c.aspect) ? aspectRatio(c.aspect) : 1;
+}
+
+/** The ratio as a CSS variable, so the box keeps the image's shape before and after it loads. */
+const shape = (c: CreationView) => ({ '--r': ratioOf(c).toFixed(4) }) as React.CSSProperties;
+
+/** The image of a turn, in its own shape: click to see it full size. */
+function TurnImage({ c, selected, onOpen }: { c: CreationView; selected: boolean; onOpen: (c: CreationView) => void }) {
   const pending = isPending(c);
   const now = useTicker(pending);
   if (c.status === 'done' && c.image) {
-    const img = (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img src={c.image.thumbUrl} alt={c.prompt} loading="lazy" />
-    );
-    return onSelect ? (
-      <button type="button" className="turn-img" aria-pressed={selected} aria-label={selected ? 'Changing this image next. Click to stop.' : 'Change this image next'} onClick={onSelect}>
-        {img}
+    return (
+      <button type="button" className="turn-img" style={shape(c)} data-selected={selected || undefined} aria-label="Show full size" onClick={() => onOpen(c)}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={c.image.thumbUrl} alt={c.prompt} loading="lazy" />
       </button>
-    ) : (
-      <Link href={`/creations/${c.id}`} className="turn-img">
-        {img}
-      </Link>
     );
   }
   if (pending) {
@@ -50,7 +53,7 @@ function TurnImage({ c, selected, onSelect }: { c: CreationView; selected: boole
     const hi = (c.expectedSeconds?.[1] ?? 30) * 1000;
     const progress = c.status === 'running' ? Math.min(0.95, elapsed / hi) : 0.04;
     return (
-      <div className="turn-img turn-waiting" aria-live="polite">
+      <div className="turn-img turn-waiting" style={shape(c)} aria-live="polite">
         <span className="spinner" aria-hidden />
         <span>{progressText(c, elapsed)}</span>
         <span className="ccard-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}>
@@ -60,7 +63,7 @@ function TurnImage({ c, selected, onSelect }: { c: CreationView; selected: boole
     );
   }
   return (
-    <div className="turn-img turn-waiting turn-failed">
+    <div className="turn-img turn-waiting turn-failed" style={shape(c)}>
       <strong>{c.status === 'blocked' ? 'Not made' : 'This render failed'}</strong>
     </div>
   );
@@ -72,6 +75,7 @@ function ImageTurn(props: {
   initial: CreationView;
   selected: boolean;
   onSelect?: (t: Target) => void;
+  onOpen: (v: Viewing) => void;
   alternative: ChatAlternative | null;
   onAlternative?: (a: ChatAlternative) => void;
 }) {
@@ -80,10 +84,11 @@ function ImageTurn(props: {
   const c = creation ?? props.initial;
   const subject = props.m.subject ?? 'image';
   const done = c.status === 'done' && !!c.image;
+  const pick = done && c.mine && props.onSelect ? () => props.onSelect!({ id: c.id, subject }) : undefined;
   return (
     <div className="turn turn-agent">
       <div className="turn-row">
-        <TurnImage c={c} selected={props.selected} onSelect={done && c.mine && props.onSelect ? () => props.onSelect!({ id: c.id, subject }) : undefined} />
+        <TurnImage c={c} selected={props.selected} onOpen={(full) => props.onOpen({ c: full, target: pick ? { id: c.id, subject } : null })} />
         <div className="turn-info">
           {props.m.text && <p className="turn-say">{props.m.text}</p>}
           <div className="turn-facts">
@@ -93,6 +98,12 @@ function ImageTurn(props: {
                 {c.renderMs != null && `${formatSeconds(c.renderMs)} · `}
                 {formatUsd(c.costUsd)}
               </span>
+            )}
+            {pick && (
+              <button type="button" className="turn-open turn-edit" aria-pressed={props.selected} title="Make your next message a change to this image" onClick={pick}>
+                <Icon name="pencil" size={12} />
+                {props.selected ? 'Editing' : 'Edit'}
+              </button>
             )}
             {done && (
               <Link href={`/creations/${c.id}`} className="turn-open" title="Open the creation page">
@@ -136,11 +147,11 @@ function UserTurn({ text, photo, note }: { text: string; photo: string | null; n
 }
 
 /** A featured image, for visitors without the code. */
-function FeaturedTurn({ c }: { c: CreationView }) {
+function FeaturedTurn({ c, onOpen }: { c: CreationView; onOpen: (v: Viewing) => void }) {
   return (
     <div className="turn turn-agent">
       <div className="turn-row">
-        <TurnImage c={c} selected={false} />
+        <TurnImage c={c} selected={false} onOpen={(full) => onOpen({ c: full, target: null })} />
         <div className="turn-info">
           <p className="turn-say turn-featured-prompt">{c.prompt}</p>
           <div className="turn-facts">
@@ -153,6 +164,53 @@ function FeaturedTurn({ c }: { c: CreationView }) {
           {c.routeReason && <span className="turn-why">{c.routeReason}.</span>}
         </div>
       </div>
+    </div>
+  );
+}
+
+type Viewing = { c: CreationView; target: Target | null };
+
+/** An image full size over the page, with Edit (when it can be changed) and the creation page. */
+function Lightbox({ v, editing, onEdit, onClose }: { v: Viewing; editing: boolean; onEdit: (t: Target) => void; onClose: () => void }) {
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    close.current?.focus();
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    document.addEventListener('keydown', esc);
+    return () => document.removeEventListener('keydown', esc);
+  }, [onClose]);
+  const { c } = v;
+  if (!c.image) return null;
+  return (
+    <div className="lightbox" role="dialog" aria-modal="true" aria-label="The image full size" onClick={onClose}>
+      <figure className="lightbox-figure" style={shape(c)} onClick={(e) => e.stopPropagation()}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={c.image.url} alt={c.prompt} width={c.image.width} height={c.image.height} />
+        <figcaption className="lightbox-bar">
+          <span className="lightbox-facts">
+            <ModelPill c={c} />
+            <span className="turn-numbers">
+              {c.image.width} × {c.image.height}
+              {c.renderMs != null && ` · ${formatSeconds(c.renderMs)}`} · {formatUsd(c.costUsd)}
+            </span>
+          </span>
+          <span className="lightbox-actions">
+            {v.target && (
+              <button type="button" className="btn btn-sm btn-primary" onClick={() => onEdit(v.target!)}>
+                <Icon name="pencil" size={14} />
+                {editing ? 'Editing this image' : 'Edit this image'}
+              </button>
+            )}
+            <Link href={`/creations/${c.id}`} className="btn btn-sm">
+              Open page
+              <Icon name="open" size={14} />
+            </Link>
+            <button ref={close} type="button" className="btn btn-sm btn-ghost lightbox-close" aria-label="Close" onClick={onClose}>
+              <Icon name="x" size={16} />
+            </button>
+          </span>
+        </figcaption>
+      </figure>
     </div>
   );
 }
@@ -179,6 +237,8 @@ export function ChatStudio(props: {
   const [target, setTarget] = useState<Target | null>(null);
   const [sending, setSending] = useState<{ text: string; photo: string | null } | null>(null);
   const [error, setError] = useState('');
+  const [viewing, setViewing] = useState<Viewing | null>(null);
+  const closeViewer = useCallback(() => setViewing(null), []);
   const thumbs = useMemo(() => new Set(props.thumbs), [props.thumbs]);
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -316,7 +376,7 @@ export function ChatStudio(props: {
                 <p>Each image shows the model that made it, why routing picked it, how long it took and what it cost. Enter the access code below to make your own.</p>
               </div>
               {props.featured.map((c) => (
-                <FeaturedTurn key={c.id} c={c} />
+                <FeaturedTurn key={c.id} c={c} onOpen={setViewing} />
               ))}
             </>
           )}
@@ -330,6 +390,7 @@ export function ChatStudio(props: {
                 initial={m.creation}
                 selected={target?.id === m.creation.id}
                 onSelect={props.unlocked ? selectTarget : undefined}
+                onOpen={setViewing}
                 alternative={m.id === lastAgent?.id ? m.alternative : null}
                 onAlternative={(a) => send(a.text, { action: a.action, targetId: a.targetId })}
               />
@@ -394,6 +455,17 @@ export function ChatStudio(props: {
         )}
         <p className="chat-spend">{spend}</p>
       </div>
+      {viewing && (
+        <Lightbox
+          v={viewing}
+          editing={target?.id === viewing.c.id}
+          onEdit={(t) => {
+            setViewing(null);
+            selectTarget(t);
+          }}
+          onClose={closeViewer}
+        />
+      )}
     </div>
   );
 }
