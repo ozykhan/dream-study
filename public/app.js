@@ -33,7 +33,7 @@ function laneCard(laneId, lane) {
     frame = `<div class="state error">${esc(lane.error || 'Failed')}${lane.httpStatus ? `<br><small>HTTP ${lane.httpStatus}${lane.code ? `, ${esc(lane.code)}` : ''}</small>` : ''}</div>`;
   }
   add('Model', lane.model && esc(lane.model));
-  add('Time', fmtMs(lane.ms));
+  add('Time', lane.timeText ? esc(lane.timeText) : fmtMs(lane.ms));
   add('Cost', lane.cost && esc(lane.cost));
   add('Note', lane.note && esc(lane.note));
   add('Captured', lane.capturedAt && esc(lane.capturedAt + (lane.appVersion ? `, app ${lane.appVersion}` : '')));

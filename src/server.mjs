@@ -82,7 +82,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const config = loadConfig();
   const { server } = createApp(config);
   server.listen(config.port, config.host, () => {
-    console.log(`dream-refresh-demo on http://${config.host}:${config.port}`);
+    console.log(`dream-study on http://${config.host}:${config.port}`);
     for (const l of config.lanes) {
       const prov = config.providers[l.provider];
       const state = l.kind !== 'openai-images' ? '' : !process.env[prov?.keyEnv] ? `  (no ${prov?.keyEnv}, lane skipped)` : l.model === 'SET_ME' ? '  (model not set, lane skipped)' : '';

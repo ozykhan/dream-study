@@ -1,6 +1,6 @@
-Put Dream app screenshots here, one per preset in presets.json:
+The Dream column: one image per preset in `presets.json`, saved from Dream.
 
-- `<preset-id>.png` (or .jpg/.webp): the output image
-- `<preset-id>.json`: `{"seconds": 14.2, "style": "Realistic", "capturedAt": "2026-12-05", "appVersion": "7.0.9", "note": "free tier"}`
+- `<preset-id>.jpg` (or .png/.webp): the output image
+- `<preset-id>.json`: `{"seconds": 14.2, "style": "Realistic v4", "capturedAt": "2026-12-04", "appVersion": "7.0.9", "note": "free tier"}`. `seconds` can also be a range such as `"5-8"` when timed by eye.
 
-Images here are gitignored.
+The three images here were made on 2026-12-04 with Dream's V4 Models, Realistic v4 style, 1:1, Enhance off, first result each. They are committed so the demo runs without re-making them. Other images you add here are gitignored.

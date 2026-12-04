@@ -88,7 +88,9 @@ export class Runs {
     return {
       status: 'done', image: `/dream/${run.presetId}.${ext}`,
       model: meta.style ? `Dream app, style "${meta.style}"` : 'Dream app',
-      ms: meta.seconds != null ? Math.round(meta.seconds * 1000) : null,
+      // seconds: a stopwatch number, or a range like "5-8" when timed by eye
+      ms: typeof meta.seconds === 'number' ? Math.round(meta.seconds * 1000) : null,
+      timeText: typeof meta.seconds === 'string' && meta.seconds.trim() ? `${meta.seconds.trim()} s` : null,
       cost: meta.cost || 'Dream subscription (not per image)',
       note: meta.note || null, capturedAt: meta.capturedAt || null, appVersion: meta.appVersion || null,
     };

@@ -2,7 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateImage, listModels } from '../src/providers/openai-images.mjs';
 import { probeEdits } from '../src/probe-edits.mjs';
-import { makePng, startMockProvider } from './helpers.mjs';
+import { makePng, startMockProvider, waitFor } from './helpers.mjs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { Runs } from '../src/runs.mjs';
 
 test('images client: b64 response gives a data URL, cost headers kept', async () => {
   const mock = await startMockProvider('b64');
@@ -66,4 +70,21 @@ test('probe-edits: sends the photo as multipart and reports a missing route plai
     assert.match(sent.body.contentType, /^multipart\/form-data/);
     assert.match(sent.body.raw, /name="model"\r\n\r\nbria-fibo-edit/);
   } finally { none.close(); yes.close(); }
+});
+
+test('Dream column: a time range timed by eye is shown as text, not turned into a number', async () => {
+  const dreamDir = mkdtempSync(path.join(tmpdir(), 'drd-dream-'));
+  writeFileSync(path.join(dreamDir, 'hands.jpg'), makePng(4));
+  writeFileSync(path.join(dreamDir, 'hands.json'), JSON.stringify({ seconds: '5-8', style: 'Realistic v4' }));
+  const runs = new Runs({
+    dataDir: mkdtempSync(path.join(tmpdir(), 'drd-data-')), dreamDir, providers: {},
+    lanes: [{ id: 'dream', kind: 'dream-screenshot', title: 'Dream today' }],
+    presets: [{ id: 'hands', label: 'Hands', prompt: 'hands playing an oud', why: 'hands' }],
+  });
+  const { id } = runs.create({ presetId: 'hands' });
+  const lane = await waitFor(() => { const l = runs.get(id)?.lanes.dream; return l && l.status === 'done' ? l : null; });
+  assert.equal(lane.timeText, '5-8 s');
+  assert.equal(lane.ms, null);
+  assert.equal(lane.image, '/dream/hands.jpg');
+  assert.match(lane.model, /Realistic v4/);
 });

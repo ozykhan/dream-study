@@ -8,3 +8,6 @@ dream/*.png
 dream/*.jpg
 dream/*.jpeg
 !dream/README.md
+!dream/shop-sign.jpg
+!dream/hands.jpg
+!dream/two-people.jpg

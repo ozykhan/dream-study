@@ -28,8 +28,10 @@ Set the two Singular lanes' `model` (and, if you like, `pricePerImageUsd` from t
 
 Dream has no public API, so the first column is filled by hand for the preset prompts in `presets.json`. For each preset, run the prompt in the Dream app and save:
 
-- `dream/<preset-id>.png` (the output, cropped to the image)
-- `dream/<preset-id>.json`, for example `{"seconds": 14.2, "style": "Realistic", "capturedAt": "2026-12-05", "appVersion": "7.0.9", "note": "free tier"}`
+- `dream/<preset-id>.jpg` (or .png), the output image
+- `dream/<preset-id>.json`, for example `{"seconds": 14.2, "style": "Realistic v4", "capturedAt": "2026-12-04", "appVersion": "7.0.9", "note": "free tier"}`. `seconds` can be a range such as `"5-8"`.
+
+The repo already has all three, made on 2026-12-04 with Dream's V4 Models (Realistic v4, 1:1).
 
 ### Can Singular take a photo in?
 
