@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
-  "installCommand": "npm ci --workspace=@dream-study/web --no-audit --no-fund",
+  "installCommand": "npm ci --workspace=@dream-study/web --include-workspace-root --include=dev --no-audit --no-fund",
   "regions": ["fra1"]
 }
