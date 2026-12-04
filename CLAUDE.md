@@ -20,7 +20,7 @@ An image app that sends each prompt to a model that suits it (FLUX.2 [dev] or GP
 
 ## Git
 
-- `improved-dream` is the app and deploys on every push. `main` is the older comparison tool. Work on a branch; ask before pushing to either, opening a PR or rewriting history.
+- `main` is the app branch and Vercel deploys it on every push. Railway deploys `improved-dream` on every push. Work on a branch; ask before pushing to either, opening a PR or rewriting history.
 - Author and committer: `ozykhan <115458358+ozykhan@users.noreply.github.com>`. Never a personal email.
 
 ## Writing
