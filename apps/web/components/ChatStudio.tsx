@@ -3,7 +3,6 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { aspectRatio, isAspect } from '@dream-study/contract/aspect';
 import { formatSeconds, formatUsd } from '@dream-study/contract/models';
 import { IDEAS } from '@dream-study/contract/presets';
 import type { ChatAlternative, ChatMessageView, ChatSent, ChatView, CreationView } from '@dream-study/contract/views';
@@ -11,6 +10,7 @@ import { refreshBudget, useBudget } from './BudgetPill';
 import { ChatBar, priceLine, type Chips, type Photo } from './ChatBar';
 import { ModelPill } from './CreationCard';
 import { Icon } from './Icon';
+import { shapeOf } from './shape';
 import { shrinkPhoto } from './shrinkPhoto';
 import { elapsedMs, isPending, usePolledCreation, useTicker } from './useCreation';
 
@@ -27,22 +27,13 @@ function progressText(c: CreationView, elapsed: number): string {
   return about ? `${so} of about ${about}\u00a0s` : `${so} so far`;
 }
 
-/** Width over height: the image's own, else the ratio it was asked for. */
-function ratioOf(c: CreationView): number {
-  if (c.image && c.image.width > 0 && c.image.height > 0) return c.image.width / c.image.height;
-  return isAspect(c.aspect) ? aspectRatio(c.aspect) : 1;
-}
-
-/** The ratio as a CSS variable, so the box keeps the image's shape before and after it loads. */
-const shape = (c: CreationView) => ({ '--r': ratioOf(c).toFixed(4) }) as React.CSSProperties;
-
 /** The image of a turn, in its own shape: click to see it full size. */
 function TurnImage({ c, selected, onOpen }: { c: CreationView; selected: boolean; onOpen: (c: CreationView) => void }) {
   const pending = isPending(c);
   const now = useTicker(pending);
   if (c.status === 'done' && c.image) {
     return (
-      <button type="button" className="turn-img" style={shape(c)} data-selected={selected || undefined} aria-label="Show full size" onClick={() => onOpen(c)}>
+      <button type="button" className="turn-img" style={shapeOf(c)} data-selected={selected || undefined} aria-label="Show full size" onClick={() => onOpen(c)}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={c.image.thumbUrl} alt={c.prompt} loading="lazy" />
       </button>
@@ -53,7 +44,7 @@ function TurnImage({ c, selected, onOpen }: { c: CreationView; selected: boolean
     const hi = (c.expectedSeconds?.[1] ?? 30) * 1000;
     const progress = c.status === 'running' ? Math.min(0.95, elapsed / hi) : 0.04;
     return (
-      <div className="turn-img turn-waiting" style={shape(c)} aria-live="polite">
+      <div className="turn-img turn-waiting" style={shapeOf(c)} aria-live="polite">
         <span className="spinner" aria-hidden />
         <span>{progressText(c, elapsed)}</span>
         <span className="ccard-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}>
@@ -63,7 +54,7 @@ function TurnImage({ c, selected, onOpen }: { c: CreationView; selected: boolean
     );
   }
   return (
-    <div className="turn-img turn-waiting turn-failed" style={shape(c)}>
+    <div className="turn-img turn-waiting turn-failed" style={shapeOf(c)}>
       <strong>{c.status === 'blocked' ? 'Not made' : 'This render failed'}</strong>
     </div>
   );
@@ -183,7 +174,7 @@ function Lightbox({ v, editing, onEdit, onClose }: { v: Viewing; editing: boolea
   if (!c.image) return null;
   return (
     <div className="lightbox" role="dialog" aria-modal="true" aria-label="The image full size" onClick={onClose}>
-      <figure className="lightbox-figure" style={shape(c)} onClick={(e) => e.stopPropagation()}>
+      <figure className="lightbox-figure" style={shapeOf(c)} onClick={(e) => e.stopPropagation()}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={c.image.url} alt={c.prompt} width={c.image.width} height={c.image.height} />
         <figcaption className="lightbox-bar">
