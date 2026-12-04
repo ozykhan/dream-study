@@ -57,7 +57,7 @@ export const DbConfig = Config.all({
 });
 
 /** The frontend, where a browser that opens the backend's own URL is sent (links from before the split pointed here). */
-export const WebUrl = url('WEB_URL', 'https://dream-study.vercel.app');
+export const WebUrl = url('WEB_URL', 'https://dream-study-vercel-proxy.vercel.app');
 
 /** The port the HTTP server listens on: API_PORT, else PORT (Railway sets it), else 4000. */
 export const ServerPort = Config.Finite('API_PORT').pipe(Config.orElse(() => num('PORT', 4000)));
