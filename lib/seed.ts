@@ -8,7 +8,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { eq, inArray } from 'drizzle-orm';
 import { getDb } from './db';
-import { creations, labRuns, reimaginings } from './db/schema';
+import { creations, images, labRuns, reimaginings, type CreationMeta } from './db/schema';
 import { prepareImage, saveImage } from './images';
 import { BEST_MODEL, EDIT_MODELS, FAST_MODEL, IMAGE_MODELS, type EditModelId, type ImageModelId } from './models';
 import { getPreset, PRESETS } from './presets';
@@ -26,7 +26,11 @@ type Manifest = {
 };
 
 type ReimagineManifest = {
-  runs: Array<{ preset: string; model: EditModelId; at: string; ok: boolean; ms?: number; file?: string }>;
+  /** Changes when the remakes are made again; a new version replaces the loaded pairs. */
+  version?: string;
+  /** What the critic listed for each Dream image, by preset id. */
+  critiques?: Record<string, { fixes: string[]; watermark: 'app' | 'other' | null }>;
+  runs: Array<{ preset: string; model: EditModelId; at: string; ok: boolean; ms?: number; file?: string; prompt?: string }>;
 };
 
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
@@ -123,30 +127,51 @@ async function seedComparison(root: string): Promise<boolean> {
 /**
  * The Dream images remade from the image itself on fal (scripts/reimagine-seeds.ts), both edit
  * models per image. The model the router picks becomes the Reimagine pair, which then replaces
- * the pair rendered from the prompt alone.
+ * the pair rendered from the prompt alone. When the manifest's version changes, the remakes
+ * loaded earlier are replaced under the same ids, so album links to them keep working.
  */
 async function seedImageReimaginings(root: string): Promise<boolean> {
   const file = path.join(root, 'seed', 'reimagine.json');
   if (!existsSync(file)) return false;
   const db = await getDb();
   const manifest: ReimagineManifest = JSON.parse(await readFile(file, 'utf8'));
-  const ids = PRESETS.map((p) => `seed-reimagine-image-${p.id}`);
-  const have = await db.select({ id: reimaginings.id }).from(reimaginings).where(inArray(reimaginings.id, ids));
-  if (have.length === ids.length) return false;
+  const version = manifest.version ?? 'v1';
+  const presets = PRESETS.filter((p) => manifest.runs.some((r) => r.preset === p.id && r.ok && r.file && r.model in EDIT_MODELS));
+  if (presets.length === 0) return false;
 
-  let loaded = false;
-  for (const preset of PRESETS) {
+  const pairIds = presets.map((p) => `seed-reimagine-image-${p.id}`);
+  const pairs = await db.select({ creationId: reimaginings.creationId }).from(reimaginings).where(inArray(reimaginings.id, pairIds));
+  if (pairs.length === pairIds.length) {
+    const made = await db
+      .select({ meta: creations.meta })
+      .from(creations)
+      .where(inArray(creations.id, pairs.map((p) => p.creationId)));
+    if (made.length === pairs.length && made.every((m) => m.meta?.seedVersion === version)) return false;
+  }
+
+  for (const preset of presets) {
     const runs = manifest.runs.filter((r) => r.preset === preset.id && r.ok && r.file && r.model in EDIT_MODELS);
-    if (runs.length === 0) continue;
     const pairId = `seed-reimagine-image-${preset.id}`;
     const pick = decide(ruleSignals(preset.prompt), 'rules', 'edit');
     const chosen = runs.find((r) => r.model === pick.model) ?? runs[0];
+    const critique = manifest.critiques?.[preset.id] ?? null;
+
+    // Clear an earlier version of this preset's remakes (seed rows only).
+    const editIds = Object.keys(EDIT_MODELS) as EditModelId[];
+    await db.delete(reimaginings).where(eq(reimaginings.id, pairId));
+    await db.delete(creations).where(inArray(creations.id, editIds.map((m) => `seed-${m}-${preset.id}`)));
+    await db.delete(images).where(inArray(images.id, editIds.map((m) => `seed-img-${m}-${preset.id}`)));
 
     for (const run of runs) {
       const model = EDIT_MODELS[run.model];
       const at = new Date(run.at);
       const prepared = await prepareImage(await readFile(path.join(root, 'seed', run.file!)));
       const imageId = await saveImage(prepared, `seed-img-${run.model}-${preset.id}`);
+      const meta: CreationMeta = {
+        seedNote: `Remade from the Dream image on ${run.at.slice(0, 10)}`,
+        seedVersion: version,
+        ...(critique ? { fixes: critique.fixes, ...(critique.watermark ? { watermark: critique.watermark } : {}) } : {}),
+      };
       await db
         .insert(creations)
         .values({
@@ -155,7 +180,7 @@ async function seedImageReimaginings(root: string): Promise<boolean> {
           groupId: pairId,
           prompt: preset.prompt,
           styleId: 'none',
-          finalPrompt: reimagineEditPrompt(preset.prompt),
+          finalPrompt: run.prompt ?? reimagineEditPrompt(preset.prompt, critique),
           aspect: '1:1',
           requested: model.tier,
           provider: 'fal',
@@ -171,7 +196,7 @@ async function seedImageReimaginings(root: string): Promise<boolean> {
           width: prepared.width,
           height: prepared.height,
           featured: true,
-          meta: { seedNote: `Remade from the Dream image on ${run.at.slice(0, 10)}` },
+          meta,
           createdAt: at,
           startedAt: at,
           finishedAt: new Date(at.getTime() + (run.ms ?? 0)),
@@ -194,7 +219,6 @@ async function seedImageReimaginings(root: string): Promise<boolean> {
       .onConflictDoNothing();
     // The pair made from the prompt alone stays in the database but leaves the showcase.
     await db.update(reimaginings).set({ featured: false }).where(eq(reimaginings.id, `seed-reimagine-${preset.id}`));
-    loaded = true;
   }
-  return loaded;
+  return true;
 }

@@ -17,6 +17,8 @@ export type CreationView = {
   model: { id: string; label: string; maker: string; tier: string; provider: Provider } | null;
   /** The photo an edit started from. */
   source: { url: string; thumbUrl: string } | null;
+  /** Reimagine from the image: what the critic asked the edit model to fix. */
+  fixes: string[] | null;
   routeReason: string | null;
   routeSource: Creation['routeSource'];
   costUsd: number;
@@ -77,6 +79,7 @@ export async function creationView(c: Creation, visitorId: string | null): Promi
     requested: c.requested,
     model: m ? { id: m.id, label: m.label, maker: m.maker, tier: m.tier, provider: m.provider } : null,
     source: imageUrls(c.sourceImageId),
+    fixes: Array.isArray(c.meta?.fixes) ? c.meta.fixes.filter((f): f is string => typeof f === 'string') : null,
     routeReason: c.routeReason,
     routeSource: c.routeSource,
     costUsd: c.costUsd,

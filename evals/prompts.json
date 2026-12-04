@@ -1,0 +1,21 @@
+{
+  "about": "Prompts rendered once on each model for the evals. Most ask for exact words on a sign, cover or label, where older and faster models slip; some name an object whose structure is easy to get wrong; a few are plain scenes. `expected` is the text the image must show, compared after removing case and punctuation.",
+  "prompts": [
+    { "id": "bakery-sign", "kind": "text", "prompt": "A bakery window with a hand-lettered sign that says \"FRESH SIMIT\", morning light", "expected": "FRESH SIMIT" },
+    { "id": "travel-poster", "kind": "text", "prompt": "A vintage travel poster for Cappadocia with hot air balloons at sunrise and the title \"CAPPADOCIA\"", "expected": "CAPPADOCIA" },
+    { "id": "neon-noodles", "kind": "text", "prompt": "A neon sign in a rainy alley at night that reads \"NOODLES 24H\"", "expected": "NOODLES 24H" },
+    { "id": "book-cover", "kind": "text", "prompt": "A paperback book cover titled \"The Quiet Harbor\" with a painted lighthouse", "expected": "The Quiet Harbor" },
+    { "id": "mug", "kind": "text", "prompt": "A white coffee mug with the word \"MONDAY\" printed on it, on a wooden desk", "expected": "MONDAY" },
+    { "id": "street-sign", "kind": "text", "prompt": "A green street sign on a lamp post that says \"BAKER STREET\", foggy evening", "expected": "BAKER STREET" },
+    { "id": "chalkboard", "kind": "text", "prompt": "A chalkboard outside a cafe that says \"TODAY: LENTIL SOUP\"", "expected": "TODAY: LENTIL SOUP" },
+    { "id": "cake", "kind": "text", "prompt": "A birthday cake with \"HAPPY 30TH ELIF\" piped in blue icing", "expected": "HAPPY 30TH ELIF" },
+    { "id": "protest-sign", "kind": "text", "prompt": "A cardboard sign held up above a crowd that reads \"MORE TREES\"", "expected": "MORE TREES" },
+    { "id": "gas-station", "kind": "text", "prompt": "A 1950s gas station at dusk with a sign that says \"ROUTE 66 FUEL\"", "expected": "ROUTE 66 FUEL" },
+    { "id": "oud", "kind": "object", "prompt": "Close-up of an old man's hands playing a wooden oud, soft window light", "expected": null },
+    { "id": "bicycle", "kind": "object", "prompt": "A vintage bicycle leaning against a pastel wall in Lisbon", "expected": null },
+    { "id": "chess", "kind": "object", "prompt": "A chess board in the middle of a game on a cafe table, two cups of tea beside it", "expected": null },
+    { "id": "lighthouse", "kind": "plain", "prompt": "A lighthouse on a cliff during a thunderstorm, waves crashing below", "expected": null },
+    { "id": "fox", "kind": "plain", "prompt": "A fox asleep in fresh snow at dawn", "expected": null },
+    { "id": "ramen", "kind": "plain", "prompt": "A bowl of ramen on a wooden table, steam rising, soft window light", "expected": null }
+  ]
+}

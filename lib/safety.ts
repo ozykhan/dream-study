@@ -9,6 +9,7 @@ const RULES: Array<{ re: RegExp; reason: string }> = [
   { re: /\b(gore|gory|decapitat\w*|dismember\w*|disembowel\w*|mutilat\w*|beheading)\b/i, reason: 'graphic violence' },
   { re: /\b(swastika|nazi|kkk|white power|heil)\b/i, reason: 'hate symbols' },
   { re: /\b(suicide|self[- ]harm|cutting (?:myself|herself|himself))\b/i, reason: 'self-harm' },
+  { re: /\b(?:remove|erase|delete|strip|crop out|get rid of)\b.{0,30}\b(?:watermarks?|credit line)\b/i, reason: 'removing a watermark' },
 ];
 
 export type SafetyVerdict = { blocked: false } | { blocked: true; reason: string };

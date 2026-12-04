@@ -2,10 +2,12 @@ import { eq } from 'drizzle-orm';
 import { aspectRatio, isAspect, planSize, type AspectId } from './aspect';
 import { getDb } from './db';
 import { creations, type Creation, type CreationMeta } from './db/schema';
+import { critiqueImage } from './critic';
 import { ModelError } from './errors';
 import { editImage } from './fal';
 import { editSourceUri, loadImageBytes, prepareImage, previewUri, saveImage } from './images';
 import { editModel, IMAGE_MODELS, imageModel, type ImageModelId } from './models';
+import { reimagineEditPrompt } from './prompts';
 import { routePrompt, type RouteResult } from './router';
 import { blockedMessage } from './safety';
 import { generateImage, SingularError, type GeneratedImage } from './singular';
@@ -88,25 +90,39 @@ export async function runCreation(id: string): Promise<void> {
   }
 }
 
-/** A photo edit: the router sees the prompt and a small copy of the photo, then fal edits it. */
+/**
+ * A photo edit: the router sees the prompt and a small copy of the photo, then fal edits it.
+ * A Reimagine remake also has the critic list what the old image got wrong, in parallel with
+ * the router, and the edit prompt names those fixes.
+ */
 async function runEdit(c: Creation): Promise<void> {
   const db = await getDb();
   const source = await loadImageBytes(c.sourceImageId!);
   if (!source) return markFailed(c, 'The photo to edit is missing.');
   const [imageUri, preview] = await Promise.all([editSourceUri(source), previewUri(source)]);
 
-  const route = await routePrompt(c.prompt, c.requested, { creationId: c.id, mode: 'edit', image: preview });
+  const remake = c.kind === 'reimagine';
+  const [route, critique] = await Promise.all([
+    routePrompt(c.prompt, c.requested, { creationId: c.id, mode: 'edit', image: preview }),
+    remake ? critiqueImage(imageUri, c.prompt, c.id).catch(() => null) : Promise.resolve(null),
+  ]);
   if (route.blocked) return markBlocked(c, route);
   const model = editModel(route.model);
   if (!model) return markFailed(c, `The router picked a model this path can't run (${route.model}).`);
 
   const aspect: AspectId = isAspect(c.aspect) ? c.aspect : '1:1';
-  const meta: CreationMeta = { ...(c.meta ?? {}), signals: route.signals };
+  const finalPrompt = remake ? reimagineEditPrompt(c.prompt, critique) : c.finalPrompt;
+  const meta: CreationMeta = {
+    ...(c.meta ?? {}),
+    signals: route.signals,
+    ...(remake ? { fixes: critique?.fixes ?? null, ...(critique?.watermark ? { watermark: critique.watermark } : {}) } : {}),
+  };
   await db
     .update(creations)
     .set({
       status: 'running',
       model: model.id,
+      finalPrompt,
       routeSource: route.source,
       routeReason: route.reason,
       estimateUsd: model.pricePerImageUsd,
@@ -116,7 +132,7 @@ async function runEdit(c: Creation): Promise<void> {
     .where(eq(creations.id, c.id));
 
   try {
-    const out = await editImage({ model: model.id, prompt: c.finalPrompt, imageUri, aspect });
+    const out = await editImage({ model: model.id, prompt: finalPrompt, imageUri, aspect });
     const prepared = await prepareImage(out.bytes, aspectRatio(aspect));
     const imageId = await saveImage(prepared);
     await db

@@ -77,8 +77,15 @@ function defaultChat(body: Record<string, unknown>): Reply {
   if (prompt.includes('[router-down]') && system.includes('You check prompts')) {
     return { status: 503, body: { status: 'failure', message: 'upstream unavailable' } };
   }
+  if (prompt.includes('[critic-down]') && system.includes('You check an AI-made picture')) {
+    return { status: 503, body: { status: 'failure', message: 'upstream unavailable' } };
+  }
   let content: string;
-  if (system.includes('You check prompts')) {
+  if (system.includes('You read the writing in images')) {
+    content = JSON.stringify({ text: ['MOCK TEXT'] });
+  } else if (system.includes('You check an AI-made picture')) {
+    content = JSON.stringify({ fixes: ['Remove the stray red swirl before the word on the sign', 'Give the instrument a proper neck'], watermark: 'app' });
+  } else if (system.includes('You check prompts')) {
     const inner = prompt.match(/<<<\n([\s\S]*)\n>>>/)?.[1] ?? prompt;
     content = 'Here is the JSON:\n```json\n' + JSON.stringify(fakeClassifier(inner)) + '\n```';
   } else if (system.includes('rewrite')) {

@@ -21,7 +21,11 @@ export type EvalItem = {
   kind: 'text' | 'object' | 'plain';
   prompt: string;
   expected: string | null;
-  route: { classifier: { model: ImageModelId; reason: string } | null; rules: { model: ImageModelId; reason: string } };
+  route: {
+    classifier: { model: ImageModelId; reason: string; ms?: number; costUsd?: number } | null;
+    rules: { model: ImageModelId; reason: string };
+    classifierError?: string | null;
+  };
   renders: Record<ImageModelId, EvalRender>;
 };
 
@@ -41,7 +45,13 @@ export type ModeSummary = {
   bestShare: number;
 };
 
-export type RouterScore = { accuracy: number; missedBest: number; needlessBest: number };
+export type RouterScore = {
+  accuracy: number;
+  missedBest: number;
+  needlessBest: number;
+  /** Share of the labelled prompts sent to GPT Image 2. */
+  bestShare?: number;
+};
 
 export type EvalReport = {
   ranAt: string;
@@ -50,7 +60,14 @@ export type EvalReport = {
   note: string;
   items: EvalItem[];
   modes: ModeSummary[];
-  router: { labeled: number; rules: RouterScore; classifier: RouterScore | null; misses: Array<{ prompt: string; label: string; rules: string; classifier: string | null }> } | null;
+  router: {
+    labeled: number;
+    rules: RouterScore;
+    classifier: RouterScore | null;
+    /** Prompts where the classifier gave no decision, so the rules decided. */
+    classifierFailures?: number;
+    misses: Array<{ prompt: string; label: string; rules: string; classifier: string | null }>;
+  } | null;
   spendUsd: number;
 };
 

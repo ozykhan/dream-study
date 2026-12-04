@@ -157,6 +157,10 @@ export type CreationMeta = {
   revisedPrompt?: string;
   signals?: Record<string, unknown>;
   seedNote?: string;
+  seedVersion?: string;
+  /** Reimagine from the image: what the critic asked the edit model to fix (null if it did not answer). */
+  fixes?: string[] | null;
+  watermark?: 'app' | 'other';
   [key: string]: unknown;
 };
 

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -60,5 +60,24 @@ describe('Dream images remade from the image', () => {
     const b = await budget();
     assert.equal(b.spentUsd, 0);
     assert.equal(b.photos?.spentUsd, 0);
+  });
+
+  it('are replaced under the same ids when the remakes are made again', async () => {
+    const file = path.join(root, 'seed', 'reimagine.json');
+    const old = JSON.parse(await readFile(file, 'utf8'));
+    const runs = old.runs.map((r: { ms: number }) => ({ ...r, ms: 12000, prompt: 'Make this picture again, fixed' }));
+    const critiques = Object.fromEntries(PRESETS.map((p) => [p.id, { fixes: [`Fix the ${p.id}`], watermark: 'app' }]));
+    await writeFile(file, JSON.stringify({ version: '2026-12-04T14:00', critiques, runs }));
+    assert.deepEqual(await seed(root), { loaded: true });
+    assert.deepEqual(await seed(root), { loaded: false });
+
+    const re = await call(reimagineRoute.GET, request('/api/reimagine', { cookies: locked() }));
+    const seeded = re.json.reimaginings.filter((r: { id: string }) => r.id.startsWith('seed-reimagine-image-'));
+    assert.equal(seeded.length, 3);
+    for (const r of seeded) {
+      assert.equal(r.after.renderMs, 12000);
+      assert.equal(r.after.finalPrompt, 'Make this picture again, fixed');
+      assert.deepEqual(r.after.fixes, [`Fix the ${r.id.replace('seed-reimagine-image-', '')}`]);
+    }
   });
 });

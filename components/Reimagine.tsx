@@ -33,7 +33,7 @@ export function ReimagineCard({ r }: { r: ReimagineView }) {
             {isPending(after) && <div className="shimmer" />}
             <span className="tile-state">
               {isPending(after)
-                ? `${after.status === 'routing' ? 'Choosing a model' : `Rendering with ${after.model?.label}`} · ${formatSeconds(elapsedMs(after, now, serverOffset.current))}`
+                ? `${after.status === 'routing' ? (after.source ? 'Looking at the old image' : 'Choosing a model') : `${after.source ? 'Remaking' : 'Rendering'} with ${after.model?.label}`} · ${formatSeconds(elapsedMs(after, now, serverOffset.current))}`
                 : after.error}
             </span>
           </div>
@@ -42,7 +42,25 @@ export function ReimagineCard({ r }: { r: ReimagineView }) {
       <div className="pair-info">
         <p className="prompt-quote">{r.original.prompt}</p>
         {r.original.note && <p className="hint">{r.original.note}</p>}
-        <p className="hint-faint">{after.source ? 'Made from the old image itself, with its prompt as the guide.' : 'Made from its prompt alone.'}</p>
+        <p className="hint-faint">
+          {!after.source
+            ? 'Made from its prompt alone.'
+            : after.fixes?.length
+              ? 'Made from the old image itself. A small model listed what it got wrong, and the edit model was asked to fix that.'
+              : 'Made from the old image itself, with its prompt as the guide.'}
+        </p>
+        {after.fixes && after.fixes.length > 0 && (
+          <details>
+            <summary className="hint">
+              Asked to fix {after.fixes.length} {after.fixes.length === 1 ? 'thing' : 'things'}
+            </summary>
+            <ol className="fix-list">
+              {after.fixes.map((f) => (
+                <li key={f}>{f}</li>
+              ))}
+            </ol>
+          </details>
+        )}
         <div className="meta-row">
           <ModelChip c={after} />
           {after.routeReason && <span className="reason">{after.routeReason}</span>}
@@ -126,7 +144,7 @@ export function ReimagineForm({ unlocked, photos }: { unlocked: boolean; photos:
       <h2>Reimagine one of yours</h2>
       <p className="hint">
         {photos
-          ? "Upload an old creation and the prompt you used. The old image goes to today's model as the starting point, with its prompt saying what it should show, and you get the two side by side."
+          ? "Upload an old creation and the prompt you used. A small model looks at it and lists what it got wrong, then today's model remakes the old image with those things fixed, and you get the two side by side."
           : "Upload an old creation and the prompt you used. It is re-rendered with today's model for that prompt, and you get the two side by side. Image input is off on this server, so the prompt drives the new render."}
       </p>
       <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'flex-start' }}>

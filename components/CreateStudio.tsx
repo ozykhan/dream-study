@@ -32,7 +32,8 @@ function choicesFor(m: Pair, what: 'image' | 'edit'): Array<{ id: Choice; label:
           ? `Picks per edit: ${m.fast.label} for most edits, ${m.best.label} when the edit needs readable text, a fiddly object such as an instrument, or three or more people.`
           : `Picks per prompt: ${m.fast.label} for most images, ${m.best.label} when the image needs readable text, a fiddly object such as an instrument, or three or more people.`,
     },
-    { id: 'fast', label: 'Fast', hint: `${m.fast.label}: ${range(m.fast)}.` },
+    // On fal the two edit models take about as long, so the cheaper one is not called fast.
+    { id: 'fast', label: what === 'edit' ? 'Cheaper' : 'Fast', hint: `${m.fast.label}: ${range(m.fast)}.` },
     { id: 'best', label: 'Best', hint: `${m.best.label}: ${range(m.best)}.` },
   ];
 }

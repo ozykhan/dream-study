@@ -85,8 +85,8 @@ export const EDIT_MODELS: Record<EditModelId, EditModel> = {
     // $0.012 per megapixel of input (fal resizes it to 1 MP) and of output; outputs here are at most 1 MP.
     pricePerImageUsd: 0.024,
     pricing: '$0.012 per megapixel in and out',
-    measuredSeconds: [8, 20], // a placeholder until measured through fal
-    strengths: 'Restyling, backgrounds and lighting, fast and cheap',
+    measuredSeconds: [13, 20], // three edits through fal's queue on 2026-12-04
+    strengths: 'Restyling, backgrounds and lighting, at a third of the price',
   },
   'nano-banana-2-edit': {
     id: 'nano-banana-2-edit',
@@ -97,8 +97,8 @@ export const EDIT_MODELS: Record<EditModelId, EditModel> = {
     endpoint: 'fal-ai/nano-banana-2/edit',
     pricePerImageUsd: 0.08,
     pricing: '$0.08 an image at 1K',
-    measuredSeconds: [10, 30], // a placeholder until measured through fal
-    strengths: 'Text, specific objects and groups of people, slower and pricier',
+    measuredSeconds: [13, 15], // three edits through fal's queue on 2026-12-04
+    strengths: 'Text, specific objects and groups of people, at about three times the price',
   },
 };
 

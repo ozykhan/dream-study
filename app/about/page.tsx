@@ -38,9 +38,10 @@ export default function AboutPage() {
           <li>Every aspect ratio is available on every image.</li>
           <li>A gallery with albums. There are no accounts: a browser&apos;s creations and albums belong to that browser.</li>
           <li>
-            <Link href="/reimagine">Reimagine</Link> sends an old creation and its prompt to today&apos;s model, which keeps the composition and
-            fixes what the old model got wrong, and shows the two with a before-and-after wipe. A reason for someone who made images years ago to
-            come back.
+            <Link href="/reimagine">Reimagine</Link> remakes an old creation with today&apos;s model and shows the two with a before-and-after wipe.
+            A small model first looks at the old image and lists what it got wrong, such as garbled lettering or a malformed instrument, and the
+            edit model is asked to fix exactly those things while keeping the composition. Asked only to make it better, both edit models handed
+            the image back almost unchanged. A reason for someone who made images years ago to come back.
           </li>
           <li>
             The <Link href="/lab">Lab</Link> renders one prompt on both models side by side, and the <Link href="/evals">Evals</Link> measure

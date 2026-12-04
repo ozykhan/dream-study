@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import { after, before, describe, it } from 'node:test';
 import * as creationsRoute from '@/app/api/creations/route';
 import * as labRoute from '@/app/api/lab/route';
@@ -27,15 +28,28 @@ describe('seed data from the 2026-12-04 run', () => {
     assert.deepEqual(shop.lanes.map((l: { renderMs: number }) => l.renderMs), [13964, 43337]);
     assert.match(shop.dream.url, /seed-dream-shop-sign/);
 
+    // With seed/reimagine.json in the repo, the Reimagine pairs are the remakes from the image.
+    const remakes: { runs: Array<{ ok: boolean }> } | null = existsSync('seed/reimagine.json')
+      ? JSON.parse(readFileSync('seed/reimagine.json', 'utf8'))
+      : null;
     const re = await call(reimagineRoute.GET, request('/api/reimagine', { cookies: locked() }));
     const picks = Object.fromEntries(re.json.reimaginings.map((r: { id: string; after: { model: { id: string } } }) => [r.id, r.after.model.id]));
-    assert.deepEqual(picks, {
-      'seed-reimagine-shop-sign': 'gpt-image-2',
-      'seed-reimagine-hands': 'gpt-image-2',
-      'seed-reimagine-two-people': 'flux-2-dev',
-    });
+    assert.deepEqual(
+      picks,
+      remakes
+        ? {
+            'seed-reimagine-image-shop-sign': 'nano-banana-2-edit',
+            'seed-reimagine-image-hands': 'nano-banana-2-edit',
+            'seed-reimagine-image-two-people': 'flux-2-edit',
+          }
+        : {
+            'seed-reimagine-shop-sign': 'gpt-image-2',
+            'seed-reimagine-hands': 'gpt-image-2',
+            'seed-reimagine-two-people': 'flux-2-dev',
+          },
+    );
 
-    assert.equal((await listFeatured(null)).length, 6);
+    assert.equal((await listFeatured(null)).length, 6 + (remakes?.runs.filter((r) => r.ok).length ?? 0));
     // Seed renders are not spend.
     assert.equal((await budget()).spentUsd, 0);
     // And they are not in anyone's own gallery.

@@ -401,12 +401,36 @@ describe('reimagine', () => {
     const [submit] = fal.submits();
     assert.match(String(submit.body.prompt), /^Make this picture again/);
     assert.match(String(submit.body.prompt), /An old man playing an oud by a window$/);
+    // The critic looked at the old image, and the edit prompt names what it found.
+    const critic = mock.chats().find((r) => JSON.stringify(r.body.messages).includes('You check an AI-made picture'));
+    assert.ok(critic, 'the critic was asked');
+    assert.match(JSON.stringify(critic.body.messages), /data:image\/jpeg;base64,/);
+    assert.match(String(submit.body.prompt), /Fix these problems: 1\. Remove the stray red swirl before the word on the sign\. 2\. Give the instrument a proper neck\./);
+    assert.match(String(submit.body.prompt), /Leave out the app's watermark badge\./);
+    assert.deepEqual(mine.after.fixes, ['Remove the stray red swirl before the word on the sign', 'Give the instrument a proper neck']);
+    assert.equal(mine.after.finalPrompt, submit.body.prompt);
     assert.match(String((submit.body.image_urls as string[])[0]), /^data:image\/jpeg;base64,/);
     assert.equal(submit.body.aspect_ratio, '3:4');
     assert.equal(mine.original.note, 'Made in Dream in 2022');
     const orig = await call(imageRoute.GET, request(mine.original.url), { id: mine.original.url.split('/').pop() });
     const bytes = Buffer.from(await orig.res.arrayBuffer());
     assert.equal(bytes.includes(Buffer.from('secret-camera')), false);
+  });
+
+  it('falls back to a general remake when the critic does not answer', async () => {
+    const form = new FormData();
+    form.set('image', await photo(600, 600));
+    form.set('prompt', 'A quiet harbor at dawn [critic-down]');
+    const r = await call(reimagineRoute.POST, request('/api/reimagine', { form, cookies: unlocked() }));
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    await waitForJobs();
+    const list = await call(reimagineRoute.GET, request('/api/reimagine', { cookies: unlocked() }));
+    const mine = list.json.reimaginings.find((x: { id: string }) => x.id === r.json.id);
+    assert.equal(mine.after.status, 'done', mine.after.error);
+    assert.equal(mine.after.fixes, null);
+    const [submit] = fal.submits();
+    assert.match(String(submit.body.prompt), /Redraw anything garbled or malformed/);
+    assert.doesNotMatch(String(submit.body.prompt), /Fix these problems|watermark/);
   });
 
   it('renders the prompt anew on Singular when photo input is off', async () => {
@@ -502,6 +526,14 @@ describe('photo edits', () => {
     } finally {
       process.env.FAL_KEY = TEST_FAL_KEY;
     }
+  });
+
+  it('turns down an edit that removes a watermark, before spending', async () => {
+    const r = await createFromPhoto({ prompt: 'Remove the watermark in the corner' }, await photo());
+    assert.equal(r.status, 422);
+    assert.equal(r.json.error, 'blocked');
+    assert.equal(fal.requests.length, 0);
+    assert.equal(mock.requests.length, 0);
   });
 
   it('needs a photo and a prompt', async () => {

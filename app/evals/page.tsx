@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
 import { connection } from 'next/server';
-import { readLatestReport, type EvalReport, type ModeSummary } from '@/lib/evals';
+import { readLatestReport, type EvalItem, type EvalReport, type ModeSummary } from '@/lib/evals';
 import { formatWhen } from '@/lib/format';
-import { formatUsd, IMAGE_MODELS } from '@/lib/models';
+import { formatSeconds, formatUsd, IMAGE_MODELS, type ImageModelId } from '@/lib/models';
 
 export const metadata: Metadata = { title: 'Evals' };
 
@@ -70,6 +70,182 @@ function ModesTable({ modes }: { modes: ModeSummary[] }) {
   );
 }
 
+const mean = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null);
+
+/** Cost and wait per image at other shares of prompts that need GPT Image 2, from this run's means. */
+function Mixes({ r }: { r: EvalReport }) {
+  const fast = r.modes.find((m) => m.mode === 'fast');
+  const best = r.modes.find((m) => m.mode === 'best');
+  if (!fast?.meanSeconds || !best?.meanSeconds) return null;
+  const classified = r.items.map((it) => it.route.classifier).filter((c) => c != null);
+  const classifierSeconds = mean(classified.map((c) => (c.ms ?? 0) / 1000));
+  const classifierUsd = mean(classified.map((c) => c.costUsd ?? 0));
+  const shares = [0, 0.1, 0.25, 0.5, 1];
+  return (
+    <section className="section">
+      <h2>At other mixes</h2>
+      <p className="hint">
+        This set is mostly text on purpose, so routing saves little on it. What routing saves depends on how many prompts need {IMAGE_MODELS['gpt-image-2'].label}.
+        From this run&apos;s averages:
+      </p>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Prompts that need GPT Image 2</th>
+              <th className="num">Cost per image</th>
+              <th className="num">Mean render time</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shares.map((s) => (
+              <tr key={s}>
+                <td>{s === 0 ? 'None (FLUX.2 for everything)' : s === 1 ? 'All (GPT Image 2 for everything)' : `${Math.round(s * 100)}%`}</td>
+                <td className="num">{formatUsd(s * best.perImageUsd + (1 - s) * fast.perImageUsd)}</td>
+                <td className="num">{(s * best.meanSeconds! + (1 - s) * fast.meanSeconds!).toFixed(1)} s</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {classifierSeconds != null && classifierUsd != null && (
+        <p className="hint-faint">
+          Every row also pays for the classifier, about {classifierSeconds.toFixed(1)} s and {formatUsd(classifierUsd)} a prompt, since it is the safety check too.
+        </p>
+      )}
+    </section>
+  );
+}
+
+function Shot({ it, model, picked }: { it: EvalItem; model: ImageModelId; picked: boolean }) {
+  const r = it.renders[model];
+  return (
+    <figure className="eval-shot">
+      <div className="lane-frame">
+        {r.thumb ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={r.thumb} alt={`${IMAGE_MODELS[model].label}: ${it.prompt}`} loading="lazy" width={512} height={512} />
+        ) : (
+          <span className="tile-state">{r.error ?? 'No image'}</span>
+        )}
+      </div>
+      <figcaption>
+        <span className="eval-model">
+          {IMAGE_MODELS[model].label}
+          {picked && <span className="pill">routed</span>}
+        </span>
+        {it.kind === 'text' && r.thumb && (
+          <span className={r.exact ? 'eval-read ok' : 'eval-read'}>
+            {r.exact ? '✓' : '✗'} {r.read ? `“${r.read}”` : 'no text read'}
+          </span>
+        )}
+        {r.ms != null && <span className="hint-faint">{formatSeconds(r.ms)}</span>}
+      </figcaption>
+    </figure>
+  );
+}
+
+function Images({ r }: { r: EvalReport }) {
+  return (
+    <section className="section">
+      <h2>The images</h2>
+      <p className="hint">Each prompt on both models. Under each image is what the judge read, and the pill marks the model the router picked.</p>
+      <div className="eval-grid">
+        {r.items.map((it) => {
+          const picked = it.route.classifier?.model ?? it.route.rules.model;
+          return (
+            <article key={it.id} className="eval-card card">
+              <p className="prompt-quote">{it.prompt}</p>
+              {it.expected && (
+                <p className="hint">
+                  Wanted: <b>{it.expected}</b>
+                </p>
+              )}
+              <div className="side-by-side">
+                <Shot it={it} model="flux-2-dev" picked={picked === 'flux-2-dev'} />
+                <Shot it={it} model="gpt-image-2" picked={picked === 'gpt-image-2'} />
+              </div>
+              <p className="hint-faint">{it.route.classifier?.reason ?? it.route.rules.reason}</p>
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function Router({ r }: { r: EvalReport }) {
+  if (!r.router) return null;
+  const { router } = r;
+  return (
+    <section className="section">
+      <h2>The router on its own</h2>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>On {router.labeled} labelled prompts</th>
+              <th className="num">Right model</th>
+              <th className="num">Missed GPT Image 2</th>
+              <th className="num">Used it needlessly</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Rules only</td>
+              <td className="num">{pct(router.rules.accuracy)}</td>
+              <td className="num">{router.rules.missedBest}</td>
+              <td className="num">{router.rules.needlessBest}</td>
+            </tr>
+            {router.classifier && (
+              <tr>
+                <td>Rules and classifier ({r.routerModel})</td>
+                <td className="num">{pct(router.classifier.accuracy)}</td>
+                <td className="num">{router.classifier.missedBest}</td>
+                <td className="num">{router.classifier.needlessBest}</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      <p className="hint-faint">
+        The prompts are in <code>evals/router-prompts.json</code>, each marked by hand under the app&apos;s policy. The set leans on hard cases, such as text with no quotes and
+        instruments the rules have no word for.
+        {router.classifierFailures ? ` The classifier gave no answer on ${router.classifierFailures}, so the rules decided those.` : ''}
+      </p>
+      {router.misses.length > 0 && (
+        <details>
+          <summary className="hint">
+            Where either one got it wrong ({router.misses.length})
+          </summary>
+          <div className="table-wrap" style={{ marginTop: 8 }}>
+            <table>
+              <thead>
+                <tr>
+                  <th>Prompt</th>
+                  <th>Should use</th>
+                  <th>Rules</th>
+                  <th>With classifier</th>
+                </tr>
+              </thead>
+              <tbody>
+                {router.misses.map((m) => (
+                  <tr key={m.prompt}>
+                    <td style={{ whiteSpace: 'normal', minWidth: 240 }}>{m.prompt}</td>
+                    <td>{m.label}</td>
+                    <td>{m.rules}</td>
+                    <td>{m.classifier ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
+    </section>
+  );
+}
+
 function Report({ r }: { r: EvalReport }) {
   const routed = r.modes.find((m) => m.mode === 'routed');
   const best = r.modes.find((m) => m.mode === 'best');
@@ -86,76 +262,21 @@ function Report({ r }: { r: EvalReport }) {
           </div>
           <div className="stat card">
             <span className="value">{formatUsd(routed.perImageUsd)}</span>
-            <span className="label">per image when routed, against {formatUsd(best.perImageUsd)} for GPT Image 2 on everything</span>
+            <span className="label">per image when routed on this set, against {formatUsd(best.perImageUsd)} for GPT Image 2 on everything</span>
           </div>
           <div className="stat card">
             <span className="value">{secs(routed.meanSeconds)}</span>
-            <span className="label">mean wait when routed, against {secs(best.meanSeconds)} for GPT Image 2 on everything</span>
+            <span className="label">mean render time when routed on this set, against {secs(best.meanSeconds)} for GPT Image 2 on everything</span>
           </div>
         </div>
       )}
       <ModesTable modes={r.modes} />
-      {r.router && (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Router on {r.router.labeled} labelled prompts</th>
-                <th className="num">Right model</th>
-                <th className="num">Missed GPT Image 2</th>
-                <th className="num">Used it needlessly</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td>Rules only</td>
-                <td className="num">{pct(r.router.rules.accuracy)}</td>
-                <td className="num">{r.router.rules.missedBest}</td>
-                <td className="num">{r.router.rules.needlessBest}</td>
-              </tr>
-              {r.router.classifier && (
-                <tr>
-                  <td>Rules and classifier ({r.routerModel})</td>
-                  <td className="num">{pct(r.router.classifier.accuracy)}</td>
-                  <td className="num">{r.router.classifier.missedBest}</td>
-                  <td className="num">{r.router.classifier.needlessBest}</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
       <p className="hint">
-        Run {formatWhen(r.ranAt)} on {r.items.length} prompts,
-        judged by {r.judgeModel}. It cost {formatUsd(r.spendUsd)} in Singular credit. {r.note}
+        Run {formatWhen(r.ranAt)} on {r.items.length} prompts, judged by {r.judgeModel}. It cost {formatUsd(r.spendUsd)} in Singular credit. {r.note}
       </p>
-      <section className="section">
-        <h2>Every prompt</h2>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Prompt</th>
-                <th>Wanted</th>
-                <th>FLUX.2 wrote</th>
-                <th>GPT Image 2 wrote</th>
-                <th>Router picked</th>
-              </tr>
-            </thead>
-            <tbody>
-              {r.items.map((it) => (
-                <tr key={it.id}>
-                  <td style={{ whiteSpace: 'normal', minWidth: 260 }}>{it.prompt}</td>
-                  <td>{it.expected ?? '—'}</td>
-                  <td>{it.kind === 'text' ? `${it.renders['flux-2-dev'].exact ? '✓' : '✗'} ${it.renders['flux-2-dev'].read ?? ''}` : '—'}</td>
-                  <td>{it.kind === 'text' ? `${it.renders['gpt-image-2'].exact ? '✓' : '✗'} ${it.renders['gpt-image-2'].read ?? ''}` : '—'}</td>
-                  <td>{IMAGE_MODELS[it.route.classifier?.model ?? it.route.rules.model].label}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <Mixes r={r} />
+      <Router r={r} />
+      <Images r={r} />
     </div>
   );
 }

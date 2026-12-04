@@ -3,10 +3,12 @@ import { describe, it } from 'node:test';
 import sharp from 'sharp';
 import { accessToken } from '@/lib/access';
 import { cropBox, planSize } from '@/lib/aspect';
+import { parseCritique } from '@/lib/critic';
 import { buildEditInput, classifyFal, decodeDataUri, toDataUri } from '@/lib/fal';
 import { editSourceUri, prepareImage, sniffImageType } from '@/lib/images';
 import { chatCostUsd, formatSeconds, formatUsd, IMAGE_MODELS } from '@/lib/models';
 import { decide, ruleSignals } from '@/lib/router';
+import { reimagineEditPrompt } from '@/lib/prompts';
 import { checkPromptRules } from '@/lib/safety';
 import { extractJson } from '@/lib/singular';
 import { applyStyle } from '@/lib/styles';
@@ -188,5 +190,33 @@ describe('fal', () => {
     const meta = await sharp(decodeDataUri(uri)!).metadata();
     assert.ok(meta.width! * meta.height! <= 1_000_000, `${meta.width}x${meta.height}`);
     assert.ok(Math.abs(meta.width! / meta.height! - 1.5) < 0.01);
+  });
+});
+
+describe('Reimagine critic', () => {
+  it('reads a fenced answer, trims the fixes and keeps five at most', () => {
+    const many = Array.from({ length: 7 }, (_, i) => `  Fix number ${i + 1}  `);
+    const c = parseCritique('Here you go:\n```json\n' + JSON.stringify({ fixes: [...many, '', 'ok'], watermark: 'app' }) + '\n```');
+    assert.deepEqual(c.fixes, ['Fix number 1', 'Fix number 2', 'Fix number 3', 'Fix number 4', 'Fix number 5']);
+    assert.equal(c.watermark, 'app');
+    assert.deepEqual(parseCritique('{"fixes": "none", "watermark": "maybe"}'), { fixes: [], watermark: null });
+  });
+
+  it('names each fix in the edit prompt, and asks in general terms without any', () => {
+    const p = reimagineEditPrompt('A sign that says "OPEN LATE"', { fixes: ['Remove the swirl before OPEN.', 'Straighten the sign'], watermark: 'app' });
+    assert.match(p, /Fix these problems: 1\. Remove the swirl before OPEN\. 2\. Straighten the sign\./);
+    assert.match(p, /Leave out the app's watermark badge\./);
+    assert.match(p, /spelled exactly as written: A sign that says "OPEN LATE"$/);
+    const plain = reimagineEditPrompt('A fox in the snow', { fixes: [], watermark: 'other' });
+    assert.match(plain, /Redraw anything garbled or malformed/);
+    assert.doesNotMatch(plain, /watermark/);
+    assert.equal(reimagineEditPrompt('A fox in the snow', null), reimagineEditPrompt('A fox in the snow'));
+  });
+
+  it('turns down prompts that remove a watermark, and only those', () => {
+    assert.equal(checkPromptRules('Remove the watermark in the corner').blocked, true);
+    assert.equal(checkPromptRules('please get rid of the Getty watermarks').blocked, true);
+    assert.equal(checkPromptRules('A watermark-style faded logo on old paper').blocked, false);
+    assert.equal(checkPromptRules('Remove the people in the background').blocked, false);
   });
 });

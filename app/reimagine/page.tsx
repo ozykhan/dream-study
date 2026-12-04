@@ -18,7 +18,7 @@ export default async function ReimaginePage() {
           <h1>Reimagine</h1>
           <p>
             Old creations, made again with today&apos;s models. Drag across each image to compare. The first three were made in the Dream app on
-            2026-12-04 and re-rendered with the model the router picks for their prompt.
+            2026-12-04, and each card says how its new version was made.
           </p>
         </div>
       </div>

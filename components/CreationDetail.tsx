@@ -58,6 +58,18 @@ export function CreationDetail({ initial }: { initial: CreationView }) {
         <dl>
           <dt>Why this model</dt>
           <dd>{c.routeReason ?? '—'}</dd>
+          {c.fixes && c.fixes.length > 0 && (
+            <>
+              <dt>Asked to fix</dt>
+              <dd>
+                <ol className="fix-list">
+                  {c.fixes.map((f) => (
+                    <li key={f}>{f}</li>
+                  ))}
+                </ol>
+              </dd>
+            </>
+          )}
           <dt>Decided by</dt>
           <dd>{c.routeSource ? SOURCE[c.routeSource] : '—'}</dd>
           <dt>Time</dt>

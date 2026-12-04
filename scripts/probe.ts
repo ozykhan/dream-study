@@ -13,7 +13,7 @@ import { config } from '../lib/config';
 import { previewUri } from '../lib/images';
 import { chatCostUsd, IMAGE_MODELS } from '../lib/models';
 import { PRESETS } from '../lib/presets';
-import { ClassifierAnswer, ROUTER_SYSTEM_PROMPT } from '../lib/router';
+import { ClassifierAnswer, classifierMessages } from '../lib/router';
 import { chat, extractJson, generateImage, SingularError } from '../lib/singular';
 import { isSet, loadEnv } from './env';
 
@@ -40,24 +40,8 @@ async function render(model: 'flux-2-dev' | 'gpt-image-2', size: string) {
 
 async function classify(name: string, prompt: string, image?: string) {
   const { routerModel } = config();
-  const text = `Prompt:\n<<<\n${prompt}\n>>>`;
   try {
-    const out = await chat({
-      model: routerModel,
-      maxTokens: 300,
-      messages: [
-        { role: 'system', content: ROUTER_SYSTEM_PROMPT },
-        {
-          role: 'user',
-          content: image
-            ? [
-                { type: 'text', text: `${text}\nThe attached image is the photo this prompt edits.` },
-                { type: 'image_url', image_url: { url: image } },
-              ]
-            : text,
-        },
-      ],
-    });
+    const out = await chat({ model: routerModel, maxTokens: 300, messages: classifierMessages(prompt, image) });
     let parsed: unknown = null;
     let ok = true;
     try {

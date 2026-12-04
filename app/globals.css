@@ -682,6 +682,17 @@ p {
   color: var(--muted);
   font-size: 0.88rem;
 }
+.fix-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 0.84rem;
+  display: grid;
+  gap: 3px;
+}
+details > summary.hint {
+  cursor: pointer;
+}
 .facts {
   display: flex;
   flex-wrap: wrap;
@@ -1127,6 +1138,42 @@ th.num {
 }
 tr:last-child td {
   border-bottom: 0;
+}
+
+.eval-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 12px;
+}
+.eval-card {
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+.eval-shot {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+  align-content: start;
+}
+.eval-shot figcaption {
+  display: grid;
+  gap: 2px;
+  font-size: 0.8rem;
+}
+.eval-model {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.eval-read {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+.eval-read.ok {
+  color: var(--ok);
 }
 
 .stat-row {
