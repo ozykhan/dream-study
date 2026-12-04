@@ -8,6 +8,7 @@ import { formatSeconds, formatUsd } from '@dream-study/contract/models';
 import type { CreationView } from '@dream-study/contract/views';
 import { AddToAlbum } from './AddToAlbum';
 import { ModelChip, SourceChip } from './Chips';
+import { shapeOf } from './shape';
 import { isPending, usePolledCreation } from './useCreation';
 
 const SOURCE: Record<string, string> = {
@@ -34,11 +35,10 @@ export function CreationDetail({ initial }: { initial: CreationView }) {
   }
 
   const remix = `/?${new URLSearchParams({ prompt: c.prompt, style: c.style.id, aspect: c.aspect }).toString()}`;
-  const ratio = c.aspect.replace(':', ' / ');
 
   return (
     <div className="detail">
-      <div className="detail-image" style={{ aspectRatio: c.image ? `${c.image.width} / ${c.image.height}` : ratio }}>
+      <div className="detail-image" style={shapeOf(c)}>
         {c.image ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={c.image.url} alt={c.prompt} width={c.image.width} height={c.image.height} />
