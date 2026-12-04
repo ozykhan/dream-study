@@ -92,6 +92,12 @@ They run against mock Singular and fal servers that answer the way the real ones
 
 It runs as one Node service with Postgres. On Railway: a Postgres database, this repo as the service (`npm run build`, then `npm start`), `DATABASE_URL` from the database, and the variables in `.env.example`. Set the keys and `ACCESS_CODES` last, in the service's variables.
 
+On Vercel: import the repo as a Next.js project. `vercel.json` runs the functions in Frankfurt (`fra1`); put the database near there. Add `DATABASE_URL` (a Postgres the internet can reach; the app asks for TLS unless the URL sets `sslmode`) and the variables in `.env.example`, for Production only, so preview deploys can't spend. A preview without `DATABASE_URL` runs on an in-memory database. What differs from a long-running server:
+
+- Renders run after the response through Next's `after()`, so each one has the function's max duration (300 s on Hobby). A render still pending after 6 minutes was cut off and is marked failed.
+- Vercel takes request bodies up to 4.5 MB, so the browser re-encodes photos over 4 MB as a 2048 px JPEG before sending them.
+- Migrations, the seed comparison and the eval report are read from disk, so `next.config.ts` traces them into every function.
+
 ## The comparison tool
 
 `compare/` renders one prompt side by side: a Dream screenshot (Dream has no public API, so these were saved by hand) next to two models through Singular, with time and cost. It has no npm dependencies.

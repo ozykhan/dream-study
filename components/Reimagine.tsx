@@ -8,6 +8,7 @@ import type { ReimagineView } from '@/lib/queries';
 import { BeforeAfter } from './BeforeAfter';
 import { refreshBudget } from './BudgetPill';
 import { ModelChip } from './CreationStage';
+import { shrinkPhoto } from './shrinkPhoto';
 import { elapsedMs, isPending, usePolledCreation, useTicker } from './useCreation';
 
 export function ReimagineCard({ r }: { r: ReimagineView }) {
@@ -124,7 +125,7 @@ export function ReimagineForm({ unlocked, photos }: { unlocked: boolean; photos:
         setBusy(true);
         setError('');
         const form = new FormData();
-        form.set('image', file);
+        form.set('image', await shrinkPhoto(file), file.name);
         form.set('prompt', prompt);
         form.set('note', note);
         try {

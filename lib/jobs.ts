@@ -1,6 +1,10 @@
-// Renders run in the server process after the request returns; the page polls for the result.
-// One Railway instance runs the app, so an in-process queue is enough. Work that was running
-// when the process stopped is marked failed on the next start (see instrumentation.ts).
+// Renders run after the request returns; the page polls for the result. Each job is handed to
+// Next's after(), so a host that stops a function once its response is sent (Vercel) keeps it
+// running until the job is done, up to the function's max duration. On a long-running server
+// (Railway) the process is alive anyway. Renders that never finish are marked failed by
+// sweepStaleRenders (see startup.ts).
+
+import { after } from 'next/server';
 
 const g = globalThis as unknown as { __dreamJobs?: Set<Promise<void>> };
 
@@ -19,6 +23,11 @@ export function startJob(name: string, fn: () => Promise<void>): void {
       jobs().delete(p);
     });
   jobs().add(p);
+  try {
+    after(p);
+  } catch {
+    // Outside a request (tests, scripts) there is no after(); the process outlives the job.
+  }
 }
 
 /** For tests and scripts: wait until no job is running. */

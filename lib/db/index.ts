@@ -37,16 +37,26 @@ async function open(): Promise<Opened> {
     const { default: postgres } = await import('postgres');
     const { drizzle } = await import('drizzle-orm/postgres-js');
     const { migrate } = await import('drizzle-orm/postgres-js/migrator');
-    const client = postgres(url, { max: 10, onnotice: () => {} });
+    // On Vercel many short-lived instances connect over the public internet: keep few
+    // connections each, let idle ones go, and encrypt unless the URL says otherwise.
+    // (postgres.js lets any key given here win over the URL, so keys are left out, not undefined.)
+    const serverless = !!process.env.VERCEL;
+    const client = postgres(url, {
+      max: serverless ? 3 : 10,
+      ...(serverless ? { idle_timeout: 20 } : {}),
+      ...(serverless && !/[?&]sslmode=/.test(url) ? { ssl: 'require' as const } : {}),
+      onnotice: () => {},
+    });
     const db = drizzle(client, { schema });
     await migrate(db, { migrationsFolder });
     return { db: db as unknown as DB, driver: 'postgres', close: () => client.end() };
   }
-  // No DATABASE_URL: an embedded Postgres (PGlite) on disk, or in memory for tests.
+  // No DATABASE_URL: an embedded Postgres (PGlite) on disk, or in memory for tests. Vercel's disk
+  // is read-only, so a deploy there without DATABASE_URL (a preview) gets one in memory.
   const { PGlite } = await import('@electric-sql/pglite');
   const { drizzle } = await import('drizzle-orm/pglite');
   const { migrate } = await import('drizzle-orm/pglite/migrator');
-  const dir = process.env.PGLITE_DIR || path.join(process.cwd(), '.data', 'pglite');
+  const dir = process.env.PGLITE_DIR || (process.env.VERCEL ? 'memory://' : path.join(process.cwd(), '.data', 'pglite'));
   const inMemory = dir === 'memory://';
   if (!inMemory) mkdirSync(dir, { recursive: true });
   const client = inMemory ? new PGlite() : new PGlite(dir);

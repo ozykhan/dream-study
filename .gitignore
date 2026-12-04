@@ -18,3 +18,4 @@ compare/dream/*.jpeg
 !compare/dream/shop-sign.jpg
 !compare/dream/hands.jpg
 !compare/dream/two-people.jpg
+.vercel/

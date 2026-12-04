@@ -6,7 +6,10 @@ import * as labRoute from '@/app/api/lab/route';
 import * as reimagineRoute from '@/app/api/reimagine/route';
 import { budget } from '@/lib/budget';
 import { seed } from '@/lib/seed';
-import { startup } from '@/lib/startup';
+import { eq } from 'drizzle-orm';
+import { getDb } from '@/lib/db';
+import { creations } from '@/lib/db/schema';
+import { startup, sweepStaleRendersSometimes } from '@/lib/startup';
 import { listFeatured } from '@/lib/queries';
 import { call, locked, request, setupApp } from './helpers/app';
 
@@ -57,5 +60,27 @@ describe('seed data from the 2026-12-04 run', () => {
     // And they are not in anyone's own gallery.
     const mine = await call(creationsRoute.GET, request('/api/creations', { cookies: locked() }));
     assert.equal(mine.json.creations.length, 0);
+  });
+});
+
+describe('renders cut off by a stop', () => {
+  it('fail only once they are older than any function can run, so other instances keep theirs', async () => {
+    const db = await getDb();
+    const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000);
+    const row = (id: string, createdAt: Date) => ({ id, prompt: 'A kite', finalPrompt: 'A kite', status: 'running' as const, createdAt });
+    await db.insert(creations).values([row('cut-off', minutesAgo(7)), row('still-running', minutesAgo(1))]);
+    const status = async (id: string) => (await db.select({ s: creations.status }).from(creations).where(eq(creations.id, id)))[0].s;
+
+    await startup();
+    assert.equal(await status('cut-off'), 'failed');
+    assert.equal(await status('still-running'), 'running');
+
+    // The polled routes sweep at most once a minute; six minutes on, this one is cut off too.
+    await sweepStaleRendersSometimes(new Date(Date.now() + 10_000));
+    assert.equal(await status('still-running'), 'running');
+    await sweepStaleRendersSometimes(new Date(Date.now() + 6 * 60_000));
+    assert.equal(await status('still-running'), 'failed');
+    await db.delete(creations).where(eq(creations.id, 'cut-off'));
+    await db.delete(creations).where(eq(creations.id, 'still-running'));
   });
 });

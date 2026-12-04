@@ -21,6 +21,8 @@ export async function GET(req: NextRequest, ctx: Ctx<{ id: string }>) {
       'content-type': row.mime,
       'content-length': String(row.bytes.length),
       'cache-control': 'public, max-age=31536000, immutable',
+      // Lets Vercel's CDN keep a copy too, so repeat views don't reach the database.
+      'cdn-cache-control': 'public, max-age=31536000, immutable',
       'x-content-type-options': 'nosniff',
       ...(download ? { 'content-disposition': `attachment; filename="dream-study-${id.slice(0, 8)}.${ext}"` } : {}),
     },

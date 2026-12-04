@@ -9,6 +9,7 @@ import { STYLES } from '@/lib/styles';
 import type { CreationView } from '@/lib/views';
 import { refreshBudget } from './BudgetPill';
 import { CreationStage } from './CreationStage';
+import { shrinkPhoto } from './shrinkPhoto';
 import { isPending, usePolledCreation } from './useCreation';
 
 type Choice = 'auto' | 'fast' | 'best';
@@ -111,7 +112,7 @@ export function CreateStudio(props: {
       let init: RequestInit;
       if (photo) {
         const form = new FormData();
-        form.set('image', photo.file);
+        form.set('image', await shrinkPhoto(photo.file), 'photo.jpg');
         for (const [k, v] of Object.entries(body)) form.set(k, v);
         init = { method: 'POST', body: form };
       } else {

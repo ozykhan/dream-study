@@ -44,7 +44,7 @@ export const cookieOptions = (maxAge = YEAR) => ({
   maxAge,
 });
 
-/** The visitor's IP as Railway's proxy reports it. */
+/** The visitor's IP as the host's proxy reports it (Railway and Vercel both set x-forwarded-for). */
 export function clientIp(headers: Headers): string | null {
   const fwd = headers.get('x-forwarded-for');
   if (fwd) return fwd.split(',')[0].trim() || null;
