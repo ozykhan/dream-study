@@ -279,6 +279,11 @@ function settingsReply(named: Partial<ChatChips>): string {
   return parts.length > 0 ? `Done: ${parts.join(', ')} from now on.` : "I couldn't tell which setting to change, so the chips stay as they are.";
 }
 
+/** App text has no em dashes; the model writes them anyway ("a fresh image — I leaned on..."). Ranges like 10–22 stay. */
+export function noDashes(text: string): string {
+  return text.replace(/\s*—\s*/g, ', ').replace(/\s+–\s+/g, ', ');
+}
+
 /** "rather than an edit" after a new image means edit was the other reading, and the reverse. */
 export function alternativeFromReply(reply: string, action: ChatAction): 'create' | 'edit' | null {
   const r = reply.toLowerCase();
@@ -303,7 +308,7 @@ export function planFromAnswer(answer: AgentAnswer, ctx: AgentContext): AgentPla
 
   let action: ChatAction = ctx.forced ?? answer.action;
   if (ctx.photo) action = 'edit';
-  let reply = squash(answer.reply).slice(0, 600);
+  let reply = noDashes(squash(answer.reply)).slice(0, 600);
   let target: AgentImage | null = null;
 
   if (action === 'edit' && !ctx.photo) {
@@ -403,7 +408,7 @@ const SEARCH_RULES: Record<SearchMode, string> = {
 8. Web search: when the message asks for the look of something named that you can't describe in concrete visual detail, such as a film, series, game, book, artist, place, era or movement ("in the aesthetics of Dune"), put a short query in "search" (at most eight words, such as "Dune 2021 film visual style"). Still give your best full answer, since the search can fail. Leave "search" null for everything else, including plain subjects and the styles in the list, and never search for a private person.`,
   off: '',
   results: `
-8. Web search results are below the message. Use them to write the prompt: describe the look in your own words as concrete visual traits, such as the colour palette, the light, the architecture or landscape, costume shapes, textures, mood and framing. Never quote the results. Leave out the name of the film, series, game, book or artist, and never name characters, actors, logos or brands or recreate a particular scene; the visitor's own subject stays the subject. In the reply, name two or three of the traits you used. Leave "search" null.`,
+8. Web search results are below the message. Use them to write the prompt: describe the look in your own words as concrete visual traits, such as the colour palette, the light, the architecture or landscape, costume shapes, textures, mood and framing. Never quote the results. Leave out the name of the film, series, game, book or artist, and never name characters, actors, logos or brands or recreate a particular scene; the visitor's own subject stays the subject, and any other people or creatures in it are your own invention. In the reply, name two or three of the traits you used. Leave "search" null.`,
 };
 
 /** The rules, the styles, the routing policy in one paragraph and today's prices. */
@@ -428,7 +433,7 @@ Rules:
 4. Models: "auto" leaves the choice to routing, "fast" always uses ${fast.label} and "best" always uses ${best.label}. Never pick a model yourself and never say which model an image will use. Routing decides and each image says why.
 5. Scope: images, styles, models, costs and this app only. Anything else gets one polite sentence and action "answer".
 6. For create and edit, give "subject": one to three words naming what the image shows (such as "lighthouse"), and "suggestions": three short follow-ups of at most five words for that image (such as "Make it night", "Try it at 16:9", "Add a ship").
-7. Honesty: the image is still rendering when your reply is shown, so never say it is done or describe how it looks. Keep replies under 40 words. For a new image or an edit, a reply is only needed when it adds something, such as which reading you took.${SEARCH_RULES[search]}
+7. Honesty: the image is still rendering when your reply is shown, so never say it is done or describe how it looks. Keep replies under 40 words, with no em dashes. For a new image or an edit, a reply is only needed when it adds something, such as which reading you took.${SEARCH_RULES[search]}
 
 Styles (id and name): ${styles}.
 Aspect ratios: ${ASPECTS.map((a) => a.id).join(', ')}.
