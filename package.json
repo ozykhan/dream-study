@@ -11,6 +11,7 @@
     "start": "node src/server.mjs",
     "models": "node src/list-models.mjs",
     "snapshot": "node src/snapshot.mjs",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "probe-edits": "node src/probe-edits.mjs"
   }
 }

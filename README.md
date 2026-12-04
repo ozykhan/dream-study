@@ -44,6 +44,16 @@ python worker/worker.py --model sd-turbo       # 8 GB machines
 
 Match the lane's model in `lanes.json` (`"node"` lane) to what the worker serves. To see spot checks, run a second worker on another machine pointed at the same coordinator (`--coordinator http://<host>:8787`, and set `HOST=0.0.0.0` behind a firewall or tunnel you trust).
 
+### Can Singular take a photo in?
+
+Every editing tool (brush and replace, background, erase, expand) needs an input image. Singular's API docs list only `/v1/images/generations`, so this checks the OpenAI-style edits route directly:
+
+```bash
+npm run probe-edits -- <edit model id> path/to/photo.png "Replace the background with a sunny beach"
+```
+
+It prints the HTTP status and, if the route works, saves the edited image under `out/`.
+
 ### Dream screenshots
 
 Dream has no public API, so the first column is filled by hand for the preset prompts in `presets.json`. For each preset, run the prompt in the Dream app and save:
@@ -66,4 +76,4 @@ This writes `out/snapshot/` (HTML, images, no keys) that can be hosted anywhere.
 npm test
 ```
 
-Covers the OpenAI-compatible client (base64 and URL responses, W.AI's 402 for missing points, a provider that never answers), the PNG perceptual hash, capability routing, lease expiry, spot checks catching a node that returns the wrong image, and an end-to-end run with real worker processes using a stub image backend.
+Covers the OpenAI-compatible client (base64 and URL responses, W.AI's 402 for missing points, a provider that never answers), the PNG perceptual hash, capability routing, lease expiry, spot checks catching a node that returns the wrong image, an end-to-end run with real worker processes using a stub image backend, and the edits probe.

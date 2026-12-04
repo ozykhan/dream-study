@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateImage, listModels } from '../src/providers/openai-images.mjs';
+import { probeEdits } from '../src/probe-edits.mjs';
 import { dhash, hamming } from '../src/imagehash.mjs';
 import { Network, creditsFor } from '../src/network.mjs';
 import { makePng, startMockProvider, sleep } from './helpers.mjs';
@@ -147,4 +148,21 @@ test('network: with one node, verification is skipped and says why', async () =>
   assert.equal(r.verification.status, 'skipped');
   await sleep(1);
   n.close();
+});
+
+test('probe-edits: sends the photo as multipart and reports a missing route plainly', async () => {
+  const none = await startMockProvider('b64');
+  const yes = await startMockProvider('edits');
+  try {
+    const miss = await probeEdits({ baseUrl: none.url, apiKey: 'k', model: 'bria-fibo-edit', image: makePng(2), prompt: 'new background' });
+    assert.equal(miss.ok, false);
+    assert.equal(miss.status, 404);
+    assert.match(miss.error, /Unknown route/);
+    const hit = await probeEdits({ baseUrl: yes.url, apiKey: 'k', model: 'bria-fibo-edit', image: makePng(2), prompt: 'new background' });
+    assert.equal(hit.ok, true);
+    assert.ok(hit.b64);
+    const sent = yes.calls.find((c) => c.url === '/v1/images/edits');
+    assert.match(sent.body.contentType, /^multipart\/form-data/);
+    assert.match(sent.body.raw, /name="model"\r\n\r\nbria-fibo-edit/);
+  } finally { none.close(); yes.close(); }
 });

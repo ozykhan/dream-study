@@ -26,13 +26,19 @@ export function makePng(seed = 1, w = 64, h = 64) {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(Buffer.concat(rows))), chunk('IEND', Buffer.alloc(0))]);
 }
 
-/** Fake OpenAI-compatible image API. mode: 'b64' | 'url' | 'points' | 'hang' */
+/** Fake OpenAI-compatible image API. mode: 'b64' | 'url' | 'points' | 'hang' | 'edits' (edits route answers) */
 export async function startMockProvider(mode = 'b64') {
   const calls = [];
   const server = http.createServer(async (req, res) => {
     let body = '';
     for await (const c of req) body += c;
-    calls.push({ method: req.method, url: req.url, auth: req.headers.authorization, body: body ? JSON.parse(body) : null });
+    let parsed = null;
+    try { parsed = body ? JSON.parse(body) : null; } catch { parsed = { raw: body, contentType: req.headers['content-type'] }; }
+    calls.push({ method: req.method, url: req.url, auth: req.headers.authorization, body: parsed });
+    if (req.url === '/v1/images/edits' && mode !== 'edits') {
+      res.writeHead(404, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ error: { message: 'Unknown route POST /v1/images/edits', code: 'not_found' } }));
+    }
     if (req.url === '/png') { res.writeHead(200, { 'content-type': 'image/png' }); return res.end(makePng(9)); }
     if (req.url === '/v1/models') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ data: [{ id: 'flux-schnell' }, { id: 'gpt-4o-mini' }] })); }
     if (mode === 'hang') return; // never answers
