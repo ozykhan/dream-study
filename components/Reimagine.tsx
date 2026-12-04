@@ -61,6 +61,7 @@ export function ReimagineCard({ r }: { r: ReimagineView }) {
             </ol>
           </details>
         )}
+        {after.status === 'done' && after.notes.length > 0 && <p className="hint-faint">{after.notes.join('. ')}.</p>}
         <div className="meta-row">
           <ModelChip c={after} />
           {after.routeReason && <span className="reason">{after.routeReason}</span>}

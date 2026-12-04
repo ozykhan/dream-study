@@ -7,7 +7,8 @@
 //   npm run reimagine-seeds -- --only hands,two-people   (remake just those; the rest are kept)
 // If the critic gives no usable answer for an image, that image is skipped rather than remade with
 // the general prompt, which hands the image back unchanged (seed/first-try/). --allow-generic
-// remakes it anyway.
+// remakes it anyway. New remakes are not on show in the app until someone looks at them and marks
+// the better one under "checked" in seed/reimagine.json (and changes "version").
 
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -44,6 +45,7 @@ type Manifest = {
   version: string;
   spentUsd: { fal: number; singular: number };
   critiques: Record<string, Critique & { ms: number }>;
+  checked: Record<string, { better: EditModelId | null; notes?: Partial<Record<EditModelId, string>> }>;
   runs: Run[];
 };
 
@@ -69,6 +71,8 @@ async function main() {
   const keep = (id: string) => !presets.some((p) => p.id === id);
   const runs: Run[] = previous ? previous.runs.filter((r) => keep(r.preset)) : [];
   const critiques: Manifest['critiques'] = previous ? Object.fromEntries(Object.entries(previous.critiques ?? {}).filter(([id]) => keep(id))) : {};
+  // A check is about the images it looked at, so remade presets lose theirs.
+  const checked: Manifest['checked'] = previous ? Object.fromEntries(Object.entries(previous.checked ?? {}).filter(([id]) => keep(id))) : {};
   const { routerModel } = config();
   let singularUsd = 0;
   let falUsd = 0;
@@ -124,13 +128,15 @@ async function main() {
     about:
       "The three Dream images from the 2026-12-04 comparison, remade on fal's two photo edit models the way Reimagine does it: " +
       'the critic lists what the old image got wrong, then the old image goes in with those fixes and its prompt as the guide. ' +
-      "Times are wall-clock through fal's queue.",
+      "Times are wall-clock through fal's queue. `checked` is what was seen comparing each remake with the Dream image by eye; " +
+      'only a remake marked better replaces the pair rendered from the prompt.',
     version: new Date().toISOString().slice(0, 16),
     spentUsd: {
       fal: Number(((previous?.spentUsd?.fal ?? 0) + falUsd).toFixed(3)),
       singular: Number(((previous?.spentUsd?.singular ?? 0) + singularUsd).toFixed(4)),
     },
     critiques,
+    checked,
     runs: runs.sort((a, b) => order(a) - order(b)),
   };
   await writeFile(file, JSON.stringify(manifest, null, 2) + '\n');

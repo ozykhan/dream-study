@@ -16,10 +16,21 @@ import { applyStyle } from '@/lib/styles';
 import { PRESETS } from '@/lib/presets';
 
 describe('rule signals', () => {
-  it('finds the sign text in the shop-sign preset', () => {
+  it('finds the sign text in the shop-sign preset, and leaves it to the fast model', () => {
     const s = ruleSignals(PRESETS[0].prompt);
     assert.deepEqual(s.text, ['OPEN LATE']);
-    assert.equal(decide(s, 'rules').model, 'gpt-image-2');
+    // FLUX.2 [dev] spelled every text prompt in the 2026-12-04 evals right.
+    const d = decide(s, 'rules');
+    assert.equal(d.model, 'flux-2-dev');
+    assert.match(d.reason, /^Readable text “OPEN LATE”: in the evals the fast model spelled every word right$/);
+    // An edit still sends text to Nano Banana 2.
+    assert.equal(decide(s, 'rules', 'edit').model, 'nano-banana-2-edit');
+  });
+
+  it('sends text with a fiddly object or a group to GPT Image 2', () => {
+    assert.equal(decide(ruleSignals('A violin in a shop window under a sign that says OPEN'), 'rules').model, 'gpt-image-2');
+    assert.equal(decide(ruleSignals('Five kids holding a banner that says GO TEAM'), 'rules').model, 'gpt-image-2');
+    assert.equal(decide(ruleSignals('A lighthouse on a cliff'), 'rules').reason, 'No fiddly objects or groups of people, so the fast model is enough');
   });
 
   it('finds the oud in the hands preset and nothing to read', () => {
@@ -245,6 +256,14 @@ describe('eval text scoring', () => {
     const s = scoreText('Espresso 3.50 | Flat White 4.20', 'MENU / Espresso 3.50 / Flat Wite 4.20');
     assert.equal(s.exact, false);
     assert.equal(s.cer, 1 / ('ESPRESSO 3 50'.length + 'FLAT WHITE 4 20'.length));
+  });
+
+  it('tells 3,50 from 3.50, but not a comma after a word', () => {
+    const s = scoreText('Espresso 3.50 | Simit 2.00', 'Espresso 3,50 / Simit 2,00');
+    assert.equal(s.exact, false);
+    assert.equal(s.cer, 2 / ('ESPRESSO 3.50'.length + 'SIMIT 2.00'.length));
+    assert.deepEqual(scoreText('Oil on canvas, 1923', 'OIL ON CANVAS 1923'), { exact: true, cer: 0 });
+    assert.deepEqual(scoreText('NOODLES 24H', 'Noodles 24h.'), { exact: true, cer: 0 });
   });
 
   it('keeps the dots on Turkish capitals, and scores nothing read as a full miss', () => {

@@ -30,7 +30,7 @@ function choicesFor(m: Pair, what: 'image' | 'edit'): Array<{ id: Choice; label:
       hint:
         what === 'edit'
           ? `Picks per edit: ${m.fast.label} for most edits, ${m.best.label} when the edit needs readable text, a fiddly object such as an instrument, or three or more people.`
-          : `Picks per prompt: ${m.fast.label} for most images, ${m.best.label} when the image needs readable text, a fiddly object such as an instrument, or three or more people.`,
+          : `Picks per prompt: ${m.fast.label} for most images, text included, and ${m.best.label} when the image needs a fiddly object such as an instrument, or three or more people.`,
     },
     // On fal the two edit models take about as long, so the cheaper one is not called fast.
     { id: 'fast', label: what === 'edit' ? 'Cheaper' : 'Fast', hint: `${m.fast.label}: ${range(m.fast)}.` },
@@ -41,10 +41,12 @@ function choicesFor(m: Pair, what: 'image' | 'edit'): Array<{ id: Choice; label:
 const CHOICES = choicesFor({ fast, best }, 'image');
 const EDIT_CHOICES = choicesFor({ fast: fastEdit, best: bestEdit }, 'edit');
 
-function estimateText(choice: Choice, m: Pair): string {
+function estimateText(choice: Choice, m: Pair, what: 'image' | 'edit'): string {
   if (choice === 'fast') return `About ${m.fast.measuredSeconds[1]} s · ${formatUsd(m.fast.pricePerImageUsd)}`;
   if (choice === 'best') return `Up to ${m.best.measuredSeconds[1]} s · ${formatUsd(m.best.pricePerImageUsd)}`;
-  return `${formatUsd(m.fast.pricePerImageUsd)} in about ${m.fast.measuredSeconds[1]} s, or ${formatUsd(m.best.pricePerImageUsd)} for text`;
+  // Text in an edit still goes to the better model; text in a new image no longer does.
+  const harder = what === 'edit' ? 'text, a fiddly object or a group' : 'a fiddly object or a group';
+  return `${formatUsd(m.fast.pricePerImageUsd)} in about ${m.fast.measuredSeconds[1]} s, or ${formatUsd(m.best.pricePerImageUsd)} for ${harder}`;
 }
 
 type Photo = { file: File; url: string };
@@ -312,7 +314,7 @@ export function CreateStudio(props: {
         {props.unlocked ? (
           <button type="submit" className="btn btn-primary btn-big" disabled={busy}>
             {busy ? (photo ? 'Uploading…' : 'Starting…') : photo ? 'Edit photo' : 'Create'}
-            <small>{estimateText(choice, photo ? { fast: fastEdit, best: bestEdit } : { fast, best })}</small>
+            <small>{photo ? estimateText(choice, { fast: fastEdit, best: bestEdit }, 'edit') : estimateText(choice, { fast, best }, 'image')}</small>
           </button>
         ) : (
           <Link className="btn btn-primary btn-big" href="/unlock">

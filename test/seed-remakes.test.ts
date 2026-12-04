@@ -5,7 +5,10 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import sharp from 'sharp';
 import * as reimagineRoute from '@/app/api/reimagine/route';
+import { eq } from 'drizzle-orm';
 import { budget } from '@/lib/budget';
+import { getDb } from '@/lib/db';
+import { labRuns, reimaginings } from '@/lib/db/schema';
 import { PRESETS } from '@/lib/presets';
 import { seed } from '@/lib/seed';
 import { call, locked, request, setupApp } from './helpers/app';
@@ -40,14 +43,14 @@ after(async () => {
 });
 
 describe('Dream images remade from the image', () => {
-  it('stay out of the showcase without the critic, and load once', async () => {
+  it('stay out of the showcase until checked, and load once', async () => {
     assert.deepEqual(await seed(root), { loaded: true });
     assert.deepEqual(await seed(root), { loaded: false });
 
     const re = await call(reimagineRoute.GET, request('/api/reimagine', { cookies: locked() }));
     const picks = Object.fromEntries(re.json.reimaginings.map((r: { id: string; after: { model: { id: string } } }) => [r.id, r.after.model.id]));
     assert.deepEqual(picks, {
-      'seed-reimagine-shop-sign': 'gpt-image-2',
+      'seed-reimagine-shop-sign': 'flux-2-dev',
       'seed-reimagine-hands': 'gpt-image-2',
       'seed-reimagine-two-people': 'flux-2-dev',
     });
@@ -57,17 +60,23 @@ describe('Dream images remade from the image', () => {
     assert.equal(b.photos?.spentUsd, 0);
   });
 
-  it('replace the pairs made from the prompt once remade with fixes, under the same ids', async () => {
+  it('replace the pairs made from the prompt with remakes checked better, under the same ids', async () => {
     const file = path.join(root, 'seed', 'reimagine.json');
     const old = JSON.parse(await readFile(file, 'utf8'));
     const runs = old.runs.map((r: { ms: number }) => ({ ...r, ms: 12000, prompt: 'Make this picture again, fixed' }));
     const critiques = {
       'shop-sign': { fixes: ['Remove the swirl before OPEN'], watermark: 'app' },
       hands: { fixes: ['Give the oud a proper neck'], watermark: 'app' },
-      // Nothing listed, so this one keeps the pair made from the prompt.
-      'two-people': { fixes: [], watermark: null },
+      'two-people': { fixes: ['Untangle the hands on the handle'], watermark: null },
     };
-    await writeFile(file, JSON.stringify({ version: '2026-12-04T14:00', critiques, runs }));
+    const checked = {
+      'shop-sign': { better: 'nano-banana-2-edit', notes: { 'nano-banana-2-edit': 'Removed the swirl.' } },
+      // Better on the model Auto would not pick for an oud.
+      hands: { better: 'flux-2-edit' },
+      // Fixes were listed, but neither remake came out better, so the pair from the prompt stays.
+      'two-people': { better: null },
+    };
+    await writeFile(file, JSON.stringify({ version: '2026-12-04T14:00', critiques, checked, runs }));
     assert.deepEqual(await seed(root), { loaded: true });
     assert.deepEqual(await seed(root), { loaded: false });
 
@@ -75,9 +84,13 @@ describe('Dream images remade from the image', () => {
     const picks = Object.fromEntries(re.json.reimaginings.map((r: { id: string; after: { model: { id: string } } }) => [r.id, r.after.model.id]));
     assert.deepEqual(picks, {
       'seed-reimagine-image-shop-sign': 'nano-banana-2-edit',
-      'seed-reimagine-image-hands': 'nano-banana-2-edit',
+      'seed-reimagine-image-hands': 'flux-2-edit',
       'seed-reimagine-two-people': 'flux-2-dev',
     });
+    const shop = re.json.reimaginings.find((r: { id: string }) => r.id === 'seed-reimagine-image-shop-sign');
+    assert.ok(shop.after.notes.some((n: string) => /Removed the swirl$/.test(n)));
+    const hands = re.json.reimaginings.find((r: { id: string }) => r.id === 'seed-reimagine-image-hands');
+    assert.match(hands.after.routeReason, /came out better than Nano Banana 2/);
     for (const r of re.json.reimaginings.filter((x: { id: string }) => x.id.startsWith('seed-reimagine-image-'))) {
       assert.match(r.after.source.url, /seed-dream-/);
       assert.equal(r.after.source.url, r.original.url);
@@ -88,5 +101,18 @@ describe('Dream images remade from the image', () => {
     const b = await budget();
     assert.equal(b.spentUsd, 0);
     assert.equal(b.photos?.spentUsd, 0);
+  });
+
+  it("bring Auto's pick in the loaded comparison up to date with the routing policy", async () => {
+    // As loaded before 2026-12-04, when readable text still went to GPT Image 2.
+    const db = await getDb();
+    await db.update(labRuns).set({ autoPick: { model: 'gpt-image-2', reason: 'Readable text: “OPEN LATE”', source: 'rules' } }).where(eq(labRuns.id, 'seed-lab-shop-sign'));
+    await db.update(reimaginings).set({ creationId: 'seed-gpt-shop-sign' }).where(eq(reimaginings.id, 'seed-reimagine-shop-sign'));
+    assert.deepEqual(await seed(root), { loaded: false });
+    const [lab] = await db.select().from(labRuns).where(eq(labRuns.id, 'seed-lab-shop-sign'));
+    assert.equal(lab.autoPick?.model, 'flux-2-dev');
+    assert.match(lab.autoPick?.reason ?? '', /in the evals the fast model spelled every word right/);
+    const [pair] = await db.select().from(reimaginings).where(eq(reimaginings.id, 'seed-reimagine-shop-sign'));
+    assert.equal(pair.creationId, 'seed-flux-shop-sign');
   });
 });

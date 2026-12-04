@@ -1,6 +1,6 @@
 {
-  "about": "The three Dream images from the 2026-12-04 comparison, remade on fal's two photo edit models the way Reimagine does it: the critic lists what the old image got wrong, then the old image goes in with those fixes and its prompt as the guide. Times are wall-clock through fal's queue.",
-  "version": "2026-12-04T14:15",
+  "about": "The three Dream images from the 2026-12-04 comparison, remade on fal's two photo edit models the way Reimagine does it: the critic lists what the old image got wrong, then the old image goes in with those fixes and its prompt as the guide. Times are wall-clock through fal's queue. `checked` is what was seen comparing each remake with the Dream image by eye; only a remake marked better replaces the pair rendered from the prompt.",
+  "version": "2026-12-04T15:00",
   "spentUsd": {
     "fal": 0.52,
     "singular": 0.0018
@@ -29,6 +29,29 @@
       "fixes": [],
       "watermark": "app",
       "ms": 5995
+    }
+  },
+  "checked": {
+    "shop-sign": {
+      "better": "nano-banana-2-edit",
+      "notes": {
+        "nano-banana-2-edit": "Removed the stray swirl before OPEN LATE and the watermark. The chalkboards inside still read as gibberish.",
+        "flux-2-edit": "Blanked the chalkboards and removed the watermark, but kept the swirl before OPEN LATE and redrew the man at the table."
+      }
+    },
+    "hands": {
+      "better": null,
+      "notes": {
+        "flux-2-edit": "Gave the oud a shorter neck and a soundhole, but moved the framing up to the man's face and added a third hand there.",
+        "nano-banana-2-edit": "Removed the watermark and changed nothing else: the same fingers and the same long neck."
+      }
+    },
+    "two-people": {
+      "better": null,
+      "notes": {
+        "flux-2-edit": "Removed the watermark and kept the picture, but the hands on the umbrella handle are as tangled as before. The critic had found nothing to fix.",
+        "nano-banana-2-edit": "fal turned this edit down for moderation."
+      }
     }
   },
   "runs": [

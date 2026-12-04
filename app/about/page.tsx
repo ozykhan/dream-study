@@ -26,9 +26,10 @@ export default function AboutPage() {
           <li>
             Each prompt goes to the model that suits it. {fast.label} by {fast.maker} makes most images in about {fast.measuredSeconds[0]}-
             {fast.measuredSeconds[1]} s for {formatUsd(fast.pricePerImageUsd)}. {best.label} by {best.maker} takes {best.measuredSeconds[0]}-
-            {best.measuredSeconds[1]} s and costs {formatUsd(best.pricePerImageUsd)}, so it is only used when the image needs readable text, a fiddly
-            object such as a musical instrument, or three or more people. Every image says which model made it, why, how long it took and what it
-            cost.
+            {best.measuredSeconds[1]} s and costs {formatUsd(best.pricePerImageUsd)}, so it is only used when the image needs a fiddly object such as a
+            musical instrument, or three or more people. Text used to send an image there too, until the <Link href="/evals">evals</Link> showed{' '}
+            {fast.label} spelling it right nearly every time, sentences and Turkish letters included. Every image says which model made it, why, how
+            long it took and what it cost.
           </li>
           <li>
             Start from a photo: upload one and say what to change. Edits run on fal, routed the same way: {fastEdit.label} for most edits (
@@ -41,7 +42,9 @@ export default function AboutPage() {
             <Link href="/reimagine">Reimagine</Link> remakes an old creation with today&apos;s model and shows the two with a before-and-after wipe.
             A small model first looks at the old image and lists what it got wrong, such as garbled lettering or a malformed instrument, and the
             edit model is asked to fix exactly those things while keeping the composition. Asked only to make it better, both edit models handed
-            the image back almost unchanged. A reason for someone who made images years ago to come back.
+            the image back almost unchanged. With the list, small fixes work: Nano Banana 2 took a stray mark off a sign. Asked to fix the
+            structure of an instrument or a hand, the edit models left it as it was or broke something else, so for those Dream images the
+            version on show is rendered again from the prompt. A reason for someone who made images years ago to come back.
           </li>
           <li>
             The <Link href="/lab">Lab</Link> renders one prompt on both models side by side, and the <Link href="/evals">Evals</Link> measure

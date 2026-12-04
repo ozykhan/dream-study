@@ -133,11 +133,22 @@ describe('create', () => {
     assert.equal(thumb.res.headers.get('content-type'), 'image/webp');
   });
 
-  it('routes readable text to GPT Image 2 with the reason, and crops 9:16 from 2:3', async () => {
+  it('keeps readable text on FLUX.2 [dev], says why, and renders 9:16 exactly', async () => {
     const r = await create({ prompt: 'A neon sign in a rainy alley that says NOODLES TONIGHT', aspect: '9:16' });
     const c = await finished(r.json.id);
+    assert.equal(c.model.id, 'flux-2-dev');
+    assert.match(c.routeReason, /Readable text “NOODLES TONIGHT”: in the evals the fast model spelled every word right/);
+    assert.equal(mock.images()[0].body.size, '720x1280');
+    assert.equal(c.image.width / c.image.height, 9 / 16);
+    assert.ok(!c.notes.some((n: string) => /Cropped/.test(n)));
+    assert.equal(c.costUsd, 0.0215333424);
+  });
+
+  it('routes a fiddly object to GPT Image 2 even with text, and crops 9:16 from 2:3', async () => {
+    const r = await create({ prompt: 'An oud in a music shop window under a sign that says OPEN', aspect: '9:16' });
+    const c = await finished(r.json.id);
     assert.equal(c.model.id, 'gpt-image-2');
-    assert.match(c.routeReason, /Readable text: “NOODLES TONIGHT”/);
+    assert.match(c.routeReason, /Specific object: oud/);
     assert.equal(mock.images()[0].body.size, '1024x1536');
     assert.equal(c.image.width / c.image.height, 9 / 16);
     assert.ok(c.notes.some((n: string) => /Cropped to 9:16 from/.test(n)));
@@ -161,11 +172,16 @@ describe('create', () => {
   });
 
   it('respects a manual pick and says what auto would do', async () => {
-    const r = await create({ prompt: 'A neon sign that says OPEN ALL NIGHT', model: 'fast' });
+    const r = await create({ prompt: 'A neon sign that says OPEN ALL NIGHT', model: 'best' });
     const c = await finished(r.json.id);
-    assert.equal(c.model.id, 'flux-2-dev');
+    assert.equal(c.model.id, 'gpt-image-2');
     assert.equal(c.routeSource, 'user');
-    assert.match(c.routeReason, /Auto would use GPT Image 2/);
+    assert.match(c.routeReason, /Auto would use FLUX\.2 \[dev\] \(readable text “OPEN ALL NIGHT”/);
+
+    const r2 = await create({ prompt: 'Three musicians on a stage', model: 'fast' });
+    const c2 = await finished(r2.json.id);
+    assert.equal(c2.model.id, 'flux-2-dev');
+    assert.match(c2.routeReason, /Auto would use GPT Image 2 \(3 people/);
   });
 
   it('blocks unsafe prompts before spending, by rules and by classifier', async () => {
@@ -358,7 +374,7 @@ describe('lab', () => {
   it('renders one prompt on both models and records what auto would pick', async () => {
     const r = await call(labRoute.POST, request('/api/lab', { body: { prompt: 'A chalkboard menu that says SOUP OF THE DAY' }, cookies: unlocked() }));
     assert.equal(r.status, 202);
-    assert.equal(r.json.run.autoPick.model, 'gpt-image-2');
+    assert.equal(r.json.run.autoPick.model, 'flux-2-dev');
     await waitForJobs();
     const run = await call(labRunRoute.GET, request(`/api/lab/${r.json.id}`, { cookies: unlocked() }), { id: r.json.id });
     const lanes = run.json.run.lanes;

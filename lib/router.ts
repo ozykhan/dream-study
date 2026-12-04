@@ -1,7 +1,11 @@
-// Picks an image model per prompt. FLUX.2 [dev] is the default: about 15 s and 2 cents.
-// GPT Image 2 (about 40-100 s and 7 cents) is used when the prompt needs readable text,
-// a specific object whose structure is easy to get wrong, or three or more people.
-// Photo edits make the same choice between FLUX.2 [dev] edit and Nano Banana 2 on fal.
+// Picks an image model per prompt. FLUX.2 [dev] is the default: about 16 s and 2 cents.
+// GPT Image 2 (about 38 s and 7 cents) is used when the prompt names an object whose structure
+// is easy to get wrong, or shows three or more people. Text alone no longer counts: in the evals
+// of 2026-12-04, FLUX.2 [dev] spelled every word of all 16 text prompts right, sentences, five-line
+// menus and Turkish capitals included; its one slip was a price written 3,50 for 3.50
+// (evals/results/2026-12-04.json).
+// Photo edits choose between FLUX.2 [dev] edit and Nano Banana 2 on fal, and there text still
+// counts: asked to fix the lettering on a sign, Nano Banana 2 did and FLUX.2 edit did not.
 // Rules run first and cost nothing; a small chat model through Singular adds what rules
 // can't see and doubles as the safety check (for an edit it also looks at the photo).
 // If the classifier fails, the rules decide.
@@ -173,7 +177,8 @@ export function modelFor(tier: Tier, mode: RouteMode): AnyModelId {
 
 export function decide(signals: Signals, source: RouteSource, mode: RouteMode = 'generate'): RouteDecision {
   const best = modelFor('best', mode);
-  if (signals.text.length > 0) {
+  const fast = modelFor('fast', mode);
+  if (mode === 'edit' && signals.text.length > 0) {
     return { model: best, source, reason: `Readable text: ${quoteList(signals.text)}`, signals };
   }
   if (signals.objects.length > 0) {
@@ -182,7 +187,10 @@ export function decide(signals: Signals, source: RouteSource, mode: RouteMode = 
   if (signals.people >= 3) {
     return { model: best, source, reason: `${signals.people >= 10 ? 'A crowd' : `${signals.people} people`} with their own details`, signals };
   }
-  return { model: modelFor('fast', mode), source, reason: 'No text or tricky objects, so the fast model is enough', signals };
+  if (signals.text.length > 0) {
+    return { model: fast, source, reason: `Readable text ${quoteList(signals.text)}: in the evals the fast model spelled every word right`, signals };
+  }
+  return { model: fast, source, reason: 'No fiddly objects or groups of people, so the fast model is enough', signals };
 }
 
 /** The rules' signals plus what the classifier found. */

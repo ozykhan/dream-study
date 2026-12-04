@@ -5,6 +5,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { ImageModelId } from './models';
+import type { Signals } from './router';
 
 export type EvalRender = {
   ms: number | null;
@@ -28,8 +29,9 @@ export type EvalItem = {
   prompt: string;
   expected: string | null;
   route: {
-    classifier: { model: ImageModelId; reason: string; ms?: number; costUsd?: number } | null;
-    rules: { model: ImageModelId; reason: string };
+    /** `signals` (from 2026-12-04 afternoon on) let a new policy be scored without new calls. */
+    classifier: { model: ImageModelId; reason: string; ms?: number; costUsd?: number; signals?: Signals } | null;
+    rules: { model: ImageModelId; reason: string; signals?: Signals };
     classifierError?: string | null;
   };
   renders: Record<ImageModelId, EvalRender>;
@@ -80,13 +82,12 @@ export type EvalReport = {
   spendUsd: number;
 };
 
-/** Upper case, letters and digits only, single spaces: the judge's reading vs the prompt's text. */
+/**
+ * Upper case, letters and digits only, single spaces: the judge's reading vs the prompt's text.
+ * A point or comma between digits stays, since 3.50 and 3,50 are not the same price.
+ */
 export function normalizeText(s: string): string {
-  return s
-    .normalize('NFKC')
-    .toUpperCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim();
+  return (s.normalize('NFKC').toUpperCase().match(/[\p{L}\p{N}]+(?:(?<=\d)[.,]\d+)*/gu) ?? []).join(' ');
 }
 
 export function levenshtein(a: string, b: string): number {

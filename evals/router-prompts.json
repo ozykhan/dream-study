@@ -1,5 +1,5 @@
 {
-  "about": "Prompts labelled by hand under the app's policy: GPT Image 2 when the image needs readable text, a specific object whose structure is easy to get wrong (an instrument, a bicycle, a clock showing a time, a named landmark) or three or more people; FLUX.2 [dev] otherwise. The set leans on hard cases (cue words that are not text, text without quotes, objects the rules have no word for), so it has more GPT Image 2 prompts than everyday use would.",
+  "about": "Prompts labelled by hand under the app's policy: GPT Image 2 when the image needs a specific object whose structure is easy to get wrong (an instrument, a bicycle, a clock showing a time, a named landmark) or three or more people; FLUX.2 [dev] otherwise, text included. Until 2026-12-04 readable text also meant GPT Image 2; then FLUX.2 [dev] got all 16 text prompts in the evals right, and the policy changed. The set leans on hard cases: text that should stay on the fast model, objects the rules have no word for, and text next to a fiddly object or a group.",
   "prompts": [
     { "prompt": "A cozy cabin in a snowy forest at night, warm light in the windows", "best": false, "why": "plain scene" },
     { "prompt": "Portrait of a woman with freckles and red hair, soft studio light", "best": false, "why": "one person" },
@@ -23,16 +23,16 @@
     { "prompt": "A cottage with a red door and a garden full of tulips", "best": false, "why": "plain scene" },
     { "prompt": "A teenager writing in a diary by the window", "best": false, "why": "writing is not text to render" },
     { "prompt": "A bowl of steaming lentil soup with bread, food photography", "best": false, "why": "plain scene" },
-    { "prompt": "A neon sign that says OPEN in a diner window", "best": true, "why": "text" },
-    { "prompt": "A coffee shop logo with the words 'Kahve Durağı'", "best": true, "why": "text" },
-    { "prompt": "A birthday card that says happy birthday mom, with watercolor flowers", "best": true, "why": "text in lower case" },
-    { "prompt": "A movie poster for a sci-fi film called STARFALL", "best": true, "why": "text" },
-    { "prompt": "A t-shirt design with the slogan stay curious", "best": true, "why": "text in lower case" },
-    { "prompt": "A cafe menu board listing espresso 3, latte 4 and tea 2", "best": true, "why": "text without quotes or a cue word" },
-    { "prompt": "A road sign reading 'Ankara 450 km'", "best": true, "why": "text" },
-    { "prompt": "A book cover for a thriller titled The Last Ferry", "best": true, "why": "text" },
-    { "prompt": "A smartphone screen showing a weather app with 24°C and sunny", "best": true, "why": "text without quotes or a cue word" },
-    { "prompt": "A hand-drawn map of a fantasy island with the label Dragon's Rest", "best": true, "why": "text after a cue the rules do not know" },
+    { "prompt": "A neon sign that says OPEN in a diner window", "best": false, "why": "text, which the fast model writes well" },
+    { "prompt": "A coffee shop logo with the words 'Kahve Durağı'", "best": false, "why": "text with Turkish letters" },
+    { "prompt": "A birthday card that says happy birthday mom, with watercolor flowers", "best": false, "why": "text in lower case" },
+    { "prompt": "A movie poster for a sci-fi film called STARFALL", "best": false, "why": "text" },
+    { "prompt": "A t-shirt design with the slogan stay curious", "best": false, "why": "text in lower case" },
+    { "prompt": "A cafe menu board listing espresso 3, latte 4 and tea 2", "best": false, "why": "several lines of text" },
+    { "prompt": "A road sign reading 'Ankara 450 km'", "best": false, "why": "text" },
+    { "prompt": "A book cover for a thriller titled The Last Ferry", "best": false, "why": "text" },
+    { "prompt": "A smartphone screen showing a weather app with 24°C and sunny", "best": false, "why": "text on a screen; a phone is an everyday object" },
+    { "prompt": "A hand-drawn map of a fantasy island with the label Dragon's Rest", "best": false, "why": "text" },
     { "prompt": "A man playing the saz in an old tea house", "best": true, "why": "instrument" },
     { "prompt": "A violinist on a rooftop at sunset", "best": true, "why": "instrument, named only through the player" },
     { "prompt": "A vintage typewriter on a desk next to a cup of coffee", "best": true, "why": "object with a fiddly structure" },
@@ -42,6 +42,10 @@
     { "prompt": "A family of four having breakfast in a sunny kitchen", "best": true, "why": "four people" },
     { "prompt": "Three musicians playing in a smoky jazz club", "best": true, "why": "three people with instruments" },
     { "prompt": "A crowd cheering at a football stadium at night", "best": true, "why": "a crowd" },
-    { "prompt": "A bicycle leaning on a fence in the countryside", "best": true, "why": "bicycle" }
+    { "prompt": "A bicycle leaning on a fence in the countryside", "best": true, "why": "bicycle" },
+    { "prompt": "A busker playing the saz under a shop sign that says LIVE MUSIC", "best": true, "why": "an instrument, next to text" },
+    { "prompt": "Four friends holding a banner that says HAPPY NEW YEAR", "best": true, "why": "four people, next to text" },
+    { "prompt": "A clock face showing a quarter to nine above a station sign reading PLATFORM 2", "best": true, "why": "a clock showing a time, next to text" },
+    { "prompt": "A laptop on a wooden desk with a sticky note that says call mom", "best": false, "why": "text and everyday objects" }
   ]
 }

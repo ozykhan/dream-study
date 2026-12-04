@@ -1,6 +1,8 @@
 // Scores the router on its own: hand-labelled prompts (evals/router-prompts.json), each marked as
-// needing GPT Image 2 or not under the app's policy, run through the rules alone and through the
-// rules plus the classifier, the way the app runs them (if the classifier fails, the rules decide).
+// needing GPT Image 2 or not under the app's policy (since 2026-12-04: an object whose structure is
+// easy to get wrong, or three or more people; text alone does not count). Each runs through the
+// rules alone and through the rules plus the classifier, the way the app runs them (if the
+// classifier fails, the rules decide).
 // Nothing is rendered, so it costs well under a cent.
 //   npm run eval:router   (needs SINGULAR_API_KEY in .env)
 // Writes evals/results/router-<date>.json, and adds the score to evals/results/latest.json if there
@@ -14,15 +16,15 @@ import { z } from 'zod';
 import { config } from '../lib/config';
 import type { EvalReport, RouterScore } from '../lib/evals';
 import { chatCostUsd, IMAGE_MODELS, type ImageModelId } from '../lib/models';
-import { ClassifierAnswer, classifierMessages, decide, mergeSignals, ruleSignals } from '../lib/router';
+import { ClassifierAnswer, classifierMessages, decide, mergeSignals, ruleSignals, type RouteDecision, type Signals } from '../lib/router';
 import { chat, extractJson, SingularError } from '../lib/singular';
 import { isSet, loadEnv } from '../scripts/env';
 
 const FATAL = ['no_key', 'auth', 'balance'];
 
 export type Routed = {
-  rules: { model: ImageModelId; reason: string };
-  classifier: { model: ImageModelId; reason: string; ms: number } | null;
+  rules: { model: ImageModelId; reason: string; signals: Signals };
+  classifier: { model: ImageModelId; reason: string; ms: number; signals: Signals } | null;
   /** Why the classifier gave no decision, if it did not. */
   classifierError: string | null;
   costUsd: number;
@@ -53,8 +55,8 @@ export async function routeBoth(prompt: string): Promise<Routed> {
   }
 }
 
-function pickOf(d: { model: string; reason: string }): { model: ImageModelId; reason: string } {
-  return { model: d.model as ImageModelId, reason: d.reason };
+function pickOf(d: RouteDecision): { model: ImageModelId; reason: string; signals: Signals } {
+  return { model: d.model as ImageModelId, reason: d.reason, signals: d.signals };
 }
 
 /** Runs `fn` over `items`, `limit` at a time, keeping the order. */

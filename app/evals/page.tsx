@@ -26,8 +26,9 @@ function Method() {
         </li>
         <li>
           Text accuracy: a vision model through Singular transcribes the text in each image, letter by letter, and the transcription is compared
-          with the words the prompt asked for (case and punctuation ignored). &quot;Exact&quot; means every word came out right. Character error
-          rate counts the letters that did not.
+          with the words the prompt asked for (case and punctuation ignored, except a point or comma inside a number). Text in several places,
+          such as the lines of a menu, is looked for line by line. &quot;Exact&quot; means every word came out right. Character error rate counts
+          the letters that did not.
         </li>
         <li>Time is wall-clock per image through Singular. Cost is Singular&apos;s catalog price per image; Singular returns no cost with an image.</li>
         <li>
@@ -214,8 +215,9 @@ function Router({ r }: { r: EvalReport }) {
         </table>
       </div>
       <p className="hint-faint">
-        The prompts are in <code>evals/router-prompts.json</code>, each marked by hand under the app&apos;s policy. The set leans on hard cases, such as text with no quotes and
-        instruments the rules have no word for.
+        The prompts are in <code>evals/router-prompts.json</code>, each marked by hand under the app&apos;s policy: {IMAGE_MODELS['gpt-image-2'].label} for a
+        fiddly object or three or more people, {IMAGE_MODELS['flux-2-dev'].label} for everything else, text included. The set leans on hard cases, such
+        as text that should stay on the fast model, instruments the rules have no word for, and text next to a fiddly object or a group.
         {router.classifierFailures ? ` The classifier gave no answer on ${router.classifierFailures}, so the rules decided those.` : ''}
       </p>
       {router.misses.length > 0 && (
@@ -256,6 +258,11 @@ function Report({ r }: { r: EvalReport }) {
   const routed = r.modes.find((m) => m.mode === 'routed');
   const best = r.modes.find((m) => m.mode === 'best');
   const fast = r.modes.find((m) => m.mode === 'fast');
+  // "9 of 10": how many judged text prompts came out with every word right on one model.
+  const textRight = (model: ImageModelId) => {
+    const judged = r.items.filter((it) => isTextKind(it.kind) && it.renders[model]?.exact != null);
+    return judged.length ? `${judged.filter((it) => it.renders[model].exact).length} of ${judged.length}` : null;
+  };
   return (
     <div style={{ display: 'grid', gap: 18 }}>
       {routed && best && fast && (
@@ -276,12 +283,12 @@ function Report({ r }: { r: EvalReport }) {
           </div>
         </div>
       )}
-      {fast && best && fast.textExact != null && best.textExact != null && fast.textExact >= best.textExact && (
+      {fast && best && textRight('flux-2-dev') && textRight('gpt-image-2') && (
         <p className="notice">
-          On these prompts FLUX.2 got the text right as often as GPT Image 2 ({pct(fast.textExact)}), so sending text to GPT Image 2 bought
-          nothing here, at {(best.perImageUsd / fast.perImageUsd).toFixed(1)} times the price
-          {fast.meanSeconds && best.meanSeconds ? ` and ${(best.meanSeconds / fast.meanSeconds).toFixed(1)} times the wait` : ''}. A few
-          words on a sign are no longer hard for the fast model.
+          {IMAGE_MODELS['flux-2-dev'].label} came out exactly right on {textRight('flux-2-dev')} text prompts, and {IMAGE_MODELS['gpt-image-2'].label} on{' '}
+          {textRight('gpt-image-2')}, at {(best.perImageUsd / fast.perImageUsd).toFixed(1)} times the price
+          {fast.meanSeconds && best.meanSeconds ? ` and ${(best.meanSeconds / fast.meanSeconds).toFixed(1)} times the wait` : ''}. So Auto no
+          longer sends text alone to {IMAGE_MODELS['gpt-image-2'].label}: it goes there for a fiddly object or three or more people.
         </p>
       )}
       <ModesTable modes={r.modes} />
