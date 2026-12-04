@@ -9,14 +9,16 @@ import sharp from 'sharp';
 
 export const TEST_FAL_KEY = 'test-fal-key';
 
-const ENDPOINTS = new Set(['fal-ai/flux-2/edit', 'fal-ai/nano-banana-2/edit']);
+const ENDPOINTS = new Set(['fal-ai/flux-2', 'fal-ai/flux-2/edit', 'fal-ai/nano-banana-2/edit']);
+/** FLUX.2 [dev] text to image (scripts/style-thumbs.ts) and its edit take image_size; Nano Banana takes aspect_ratio. */
+const isFlux = (endpoint: string) => endpoint.startsWith('fal-ai/flux-2');
 
 export type FalRecorded = { method: string; path: string; body: Record<string, unknown>; headers: http.IncomingHttpHeaders; at: number };
 type Job = { endpoint: string; body: Record<string, unknown>; readyAt: number; cancelled: boolean };
 type Reply = { status: number; body: unknown };
 
 function dims(endpoint: string, body: Record<string, unknown>): [number, number] {
-  if (endpoint === 'fal-ai/flux-2/edit') {
+  if (isFlux(endpoint)) {
     const size = body.image_size as { width?: number; height?: number } | undefined;
     return [size?.width ?? 1024, size?.height ?? 1024];
   }
@@ -32,7 +34,7 @@ async function result(job: Job): Promise<Reply> {
   }
   if (prompt.includes('[fal-500]')) return { status: 500, body: { detail: 'Internal server error', error_type: 'internal_error' } };
   const [w, h] = dims(job.endpoint, job.body);
-  const nsfw = prompt.includes('[fal-flagged]') && job.endpoint === 'fal-ai/flux-2/edit';
+  const nsfw = prompt.includes('[fal-flagged]') && isFlux(job.endpoint);
   // Small images keep tests fast; the ratio is what matters.
   const bytes = await sharp({ create: { width: Math.round(w / 4), height: Math.round(h / 4), channels: 3, background: nsfw ? { r: 0, g: 0, b: 0 } : { r: 60, g: 120, b: 210 } } })
     .jpeg({ quality: 80 })
@@ -41,7 +43,7 @@ async function result(job: Job): Promise<Reply> {
   return {
     status: 200,
     body:
-      job.endpoint === 'fal-ai/flux-2/edit'
+      isFlux(job.endpoint)
         ? { images: [image], seed: 42, has_nsfw_concepts: [nsfw], prompt, timings: { inference: 1.2 } }
         : { images: [image], description: '' },
   };
@@ -78,7 +80,7 @@ export async function startMockFal() {
         return send({ status: 403, body: { detail: 'User is locked. Reason: Exhausted balance. Top up your balance at fal.ai/dashboard/billing.' } });
       }
       const urls = body.image_urls;
-      if (!Array.isArray(urls) || urls.length === 0 || typeof urls[0] !== 'string') {
+      if (endpoint.endsWith('/edit') && (!Array.isArray(urls) || urls.length === 0 || typeof urls[0] !== 'string')) {
         return send({ status: 422, body: { detail: [{ loc: ['body', 'image_urls'], msg: 'Field required', type: 'missing' }] } });
       }
       const id = `req-${++seq}`;
