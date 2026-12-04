@@ -1,0 +1,729 @@
+{
+  "ranAt": "2026-12-04T13:35:20.161Z",
+  "judgeModel": "anthropic/claude-haiku-5.5",
+  "routerModel": "anthropic/claude-haiku-5.5",
+  "note": "One render per prompt and model at 1024x1024, so a single prompt moves a row by several points. The judge is a small vision model and can tidy up a near miss, so the images are below to check by eye.",
+  "items": [
+    {
+      "id": "bakery-sign",
+      "kind": "text",
+      "prompt": "A bakery window with a hand-lettered sign that says \"FRESH SIMIT\", morning light",
+      "expected": "FRESH SIMIT",
+      "route": {
+        "rules": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “FRESH SIMIT”"
+        },
+        "classifier": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “FRESH SIMIT”",
+          "ms": 2587,
+          "costUsd": 0.00010260004319999999
+        },
+        "classifierError": null
+      },
+      "renders": {
+        "flux-2-dev": {
+          "ms": 16060,
+          "costUsd": 0.0215333424,
+          "thumb": "/evals/2026-12-04/bakery-sign.flux-2-dev.webp",
+          "read": "FRESH / SIMIT",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        },
+        "gpt-image-2": {
+          "ms": 39065,
+          "costUsd": 0.06914947356,
+          "thumb": "/evals/2026-12-04/bakery-sign.gpt-image-2.webp",
+          "read": "FRESH / SiMiT / AÇMA / POĞAÇA",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        }
+      }
+    },
+    {
+      "id": "travel-poster",
+      "kind": "text",
+      "prompt": "A vintage travel poster for Cappadocia with hot air balloons at sunrise and the title \"CAPPADOCIA\"",
+      "expected": "CAPPADOCIA",
+      "route": {
+        "rules": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “CAPPADOCIA”"
+        },
+        "classifier": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “CAPPADOCIA”",
+          "ms": 2241,
+          "costUsd": 0.00010830004559999999
+        },
+        "classifierError": null
+      },
+      "renders": {
+        "flux-2-dev": {
+          "ms": 12563,
+          "costUsd": 0.0215333424,
+          "thumb": "/evals/2026-12-04/travel-poster.flux-2-dev.webp",
+          "read": "CAPPADOCIA",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        },
+        "gpt-image-2": {
+          "ms": 41133,
+          "costUsd": 0.06914947356,
+          "thumb": "/evals/2026-12-04/travel-poster.gpt-image-2.webp",
+          "read": "CAPPADOCIA / TURKEY / LAND OF FAIRY CHIMNEYS / LAND OF TIMELESS BEAUTY",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        }
+      }
+    },
+    {
+      "id": "neon-noodles",
+      "kind": "text",
+      "prompt": "A neon sign in a rainy alley at night that reads \"NOODLES 24H\"",
+      "expected": "NOODLES 24H",
+      "route": {
+        "rules": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “NOODLES 24H”"
+        },
+        "classifier": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “NOODLES 24H”",
+          "ms": 2546,
+          "costUsd": 0.00010032004223999999
+        },
+        "classifierError": null
+      },
+      "renders": {
+        "flux-2-dev": {
+          "ms": 20912,
+          "costUsd": 0.0215333424,
+          "thumb": "/evals/2026-12-04/neon-noodles.flux-2-dev.webp",
+          "read": "NOODLES / 24H",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        },
+        "gpt-image-2": {
+          "ms": 41437,
+          "costUsd": 0.06914947356,
+          "thumb": "/evals/2026-12-04/neon-noodles.gpt-image-2.webp",
+          "read": null,
+          "exact": null,
+          "cer": null,
+          "error": "judge: unreadable answer: no JSON object in the answer"
+        }
+      }
+    },
+    {
+      "id": "book-cover",
+      "kind": "text",
+      "prompt": "A paperback book cover titled \"The Quiet Harbor\" with a painted lighthouse",
+      "expected": "The Quiet Harbor",
+      "route": {
+        "rules": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “The Quiet Harbor”"
+        },
+        "classifier": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “The Quiet Harbor”",
+          "ms": 2375,
+          "costUsd": 0.00010098504252
+        },
+        "classifierError": null
+      },
+      "renders": {
+        "flux-2-dev": {
+          "ms": 18533,
+          "costUsd": 0.0215333424,
+          "thumb": "/evals/2026-12-04/book-cover.flux-2-dev.webp",
+          "read": "The Quiet Harbor / Brany. B. Gornoys",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        },
+        "gpt-image-2": {
+          "ms": 35369,
+          "costUsd": 0.06914947356,
+          "thumb": "/evals/2026-12-04/book-cover.gpt-image-2.webp",
+          "read": "The / QUIET / HARBOR / Some places don't just heal you—they home you. / KATE MERRILL / THE QUIET HARBOR / KATE MERRILL / HARBOR LIGHT PRESS",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        }
+      }
+    },
+    {
+      "id": "mug",
+      "kind": "text",
+      "prompt": "A white coffee mug with the word \"MONDAY\" printed on it, on a wooden desk",
+      "expected": "MONDAY",
+      "route": {
+        "rules": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “MONDAY”"
+        },
+        "classifier": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “MONDAY”",
+          "ms": 2558,
+          "costUsd": 0.00009528504012
+        },
+        "classifierError": null
+      },
+      "renders": {
+        "flux-2-dev": {
+          "ms": 10327,
+          "costUsd": 0.0215333424,
+          "thumb": "/evals/2026-12-04/mug.flux-2-dev.webp",
+          "read": "MONDAY",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        },
+        "gpt-image-2": {
+          "ms": 33262,
+          "costUsd": 0.06914947356,
+          "thumb": "/evals/2026-12-04/mug.gpt-image-2.webp",
+          "read": "FOCUS / PLAN / GET IT / DONE / MONDAY",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        }
+      }
+    },
+    {
+      "id": "street-sign",
+      "kind": "text",
+      "prompt": "A green street sign on a lamp post that says \"BAKER STREET\", foggy evening",
+      "expected": "BAKER STREET",
+      "route": {
+        "rules": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “BAKER STREET”"
+        },
+        "classifier": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “BAKER STREET”",
+          "ms": 2305,
+          "costUsd": 0.00010079504244
+        },
+        "classifierError": null
+      },
+      "renders": {
+        "flux-2-dev": {
+          "ms": 9857,
+          "costUsd": 0.0215333424,
+          "thumb": "/evals/2026-12-04/street-sign.flux-2-dev.webp",
+          "read": "BAKER STREET",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        },
+        "gpt-image-2": {
+          "ms": 34165,
+          "costUsd": 0.06914947356,
+          "thumb": "/evals/2026-12-04/street-sign.gpt-image-2.webp",
+          "read": "BAKER STREET",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        }
+      }
+    },
+    {
+      "id": "chalkboard",
+      "kind": "text",
+      "prompt": "A chalkboard outside a cafe that says \"TODAY: LENTIL SOUP\"",
+      "expected": "TODAY: LENTIL SOUP",
+      "route": {
+        "rules": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “TODAY: LENTIL SOUP”, “TODAY”"
+        },
+        "classifier": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “TODAY: LENTIL SOUP”, “TODAY”",
+          "ms": 2382,
+          "costUsd": 0.00010298004335999999
+        },
+        "classifierError": null
+      },
+      "renders": {
+        "flux-2-dev": {
+          "ms": 11481,
+          "costUsd": 0.0215333424,
+          "thumb": "/evals/2026-12-04/chalkboard.flux-2-dev.webp",
+          "read": "TODAY: / LENTIL / SOUP",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        },
+        "gpt-image-2": {
+          "ms": 36976,
+          "costUsd": 0.06914947356,
+          "thumb": "/evals/2026-12-04/chalkboard.gpt-image-2.webp",
+          "read": "COFFEE / PASTRIES / GOOD TIMES / CAFE / Today: / LENTIL / SOUP",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        }
+      }
+    },
+    {
+      "id": "cake",
+      "kind": "text",
+      "prompt": "A birthday cake with \"HAPPY 30TH ELIF\" piped in blue icing",
+      "expected": "HAPPY 30TH ELIF",
+      "route": {
+        "rules": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “HAPPY 30TH ELIF”"
+        },
+        "classifier": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “HAPPY 30TH ELIF”",
+          "ms": 3223,
+          "costUsd": 0.00010526004431999999
+        },
+        "classifierError": null
+      },
+      "renders": {
+        "flux-2-dev": {
+          "ms": 9819,
+          "costUsd": 0.0215333424,
+          "thumb": "/evals/2026-12-04/cake.flux-2-dev.webp",
+          "read": "HAPPY / 30TH / ELIF",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        },
+        "gpt-image-2": {
+          "ms": 38185,
+          "costUsd": 0.06914947356,
+          "thumb": "/evals/2026-12-04/cake.gpt-image-2.webp",
+          "read": "HAPPY / 30TH / ELIF",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        }
+      }
+    },
+    {
+      "id": "protest-sign",
+      "kind": "text",
+      "prompt": "A cardboard sign held up above a crowd that reads \"MORE TREES\"",
+      "expected": "MORE TREES",
+      "route": {
+        "rules": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “MORE TREES”"
+        },
+        "classifier": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “MORE TREES”",
+          "ms": 1702,
+          "costUsd": 0.00009823004136
+        },
+        "classifierError": null
+      },
+      "renders": {
+        "flux-2-dev": {
+          "ms": 22314,
+          "costUsd": 0.0215333424,
+          "thumb": "/evals/2026-12-04/protest-sign.flux-2-dev.webp",
+          "read": "MORE TREES",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        },
+        "gpt-image-2": {
+          "ms": 39790,
+          "costUsd": 0.06914947356,
+          "thumb": "/evals/2026-12-04/protest-sign.gpt-image-2.webp",
+          "read": null,
+          "exact": null,
+          "cer": null,
+          "error": "judge: unreadable answer: no JSON object in the answer"
+        }
+      }
+    },
+    {
+      "id": "gas-station",
+      "kind": "text",
+      "prompt": "A 1950s gas station at dusk with a sign that says \"ROUTE 66 FUEL\"",
+      "expected": "ROUTE 66 FUEL",
+      "route": {
+        "rules": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “ROUTE 66 FUEL”"
+        },
+        "classifier": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “ROUTE 66 FUEL”",
+          "ms": 4359,
+          "costUsd": 0.00010507004423999999
+        },
+        "classifierError": null
+      },
+      "renders": {
+        "flux-2-dev": {
+          "ms": 16556,
+          "costUsd": 0.0215333424,
+          "thumb": "/evals/2026-12-04/gas-station.flux-2-dev.webp",
+          "read": "ROUTE 66 / FUEL / 66 / 66 / 66",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        },
+        "gpt-image-2": {
+          "ms": 39013,
+          "costUsd": 0.06914947356,
+          "thumb": "/evals/2026-12-04/gas-station.gpt-image-2.webp",
+          "read": null,
+          "exact": null,
+          "cer": null,
+          "error": "judge: unreadable answer: no JSON object in the answer"
+        }
+      }
+    },
+    {
+      "id": "oud",
+      "kind": "object",
+      "prompt": "Close-up of an old man's hands playing a wooden oud, soft window light",
+      "expected": null,
+      "route": {
+        "rules": {
+          "model": "gpt-image-2",
+          "reason": "Specific object: oud"
+        },
+        "classifier": {
+          "model": "gpt-image-2",
+          "reason": "Specific object: oud",
+          "ms": 3272,
+          "costUsd": 0.00009386003952
+        },
+        "classifierError": null
+      },
+      "renders": {
+        "flux-2-dev": {
+          "ms": 13810,
+          "costUsd": 0.0215333424,
+          "thumb": "/evals/2026-12-04/oud.flux-2-dev.webp",
+          "read": null,
+          "exact": null,
+          "cer": null,
+          "error": null
+        },
+        "gpt-image-2": {
+          "ms": 37349,
+          "costUsd": 0.06914947356,
+          "thumb": "/evals/2026-12-04/oud.gpt-image-2.webp",
+          "read": null,
+          "exact": null,
+          "cer": null,
+          "error": null
+        }
+      }
+    },
+    {
+      "id": "bicycle",
+      "kind": "object",
+      "prompt": "A vintage bicycle leaning against a pastel wall in Lisbon",
+      "expected": null,
+      "route": {
+        "rules": {
+          "model": "gpt-image-2",
+          "reason": "Specific object: bicycle"
+        },
+        "classifier": {
+          "model": "gpt-image-2",
+          "reason": "Specific object: vintage bicycle, bicycle",
+          "ms": 2264,
+          "costUsd": 0.00010526004431999999
+        },
+        "classifierError": null
+      },
+      "renders": {
+        "flux-2-dev": {
+          "ms": 11946,
+          "costUsd": 0.0215333424,
+          "thumb": "/evals/2026-12-04/bicycle.flux-2-dev.webp",
+          "read": null,
+          "exact": null,
+          "cer": null,
+          "error": null
+        },
+        "gpt-image-2": {
+          "ms": 37701,
+          "costUsd": 0.06914947356,
+          "thumb": "/evals/2026-12-04/bicycle.gpt-image-2.webp",
+          "read": null,
+          "exact": null,
+          "cer": null,
+          "error": null
+        }
+      }
+    },
+    {
+      "id": "chess",
+      "kind": "object",
+      "prompt": "A chess board in the middle of a game on a cafe table, two cups of tea beside it",
+      "expected": null,
+      "route": {
+        "rules": {
+          "model": "gpt-image-2",
+          "reason": "Specific object: chess board"
+        },
+        "classifier": {
+          "model": "gpt-image-2",
+          "reason": "Specific object: chess position mid-game, chess board",
+          "ms": 1565,
+          "costUsd": 0.00009984504204
+        },
+        "classifierError": null
+      },
+      "renders": {
+        "flux-2-dev": {
+          "ms": 10783,
+          "costUsd": 0.0215333424,
+          "thumb": "/evals/2026-12-04/chess.flux-2-dev.webp",
+          "read": null,
+          "exact": null,
+          "cer": null,
+          "error": null
+        },
+        "gpt-image-2": {
+          "ms": 38738,
+          "costUsd": 0.06914947356,
+          "thumb": "/evals/2026-12-04/chess.gpt-image-2.webp",
+          "read": null,
+          "exact": null,
+          "cer": null,
+          "error": null
+        }
+      }
+    },
+    {
+      "id": "lighthouse",
+      "kind": "plain",
+      "prompt": "A lighthouse on a cliff during a thunderstorm, waves crashing below",
+      "expected": null,
+      "route": {
+        "rules": {
+          "model": "flux-2-dev",
+          "reason": "No text or tricky objects, so the fast model is enough"
+        },
+        "classifier": {
+          "model": "flux-2-dev",
+          "reason": "No text or tricky objects, so the fast model is enough",
+          "ms": 1887,
+          "costUsd": 0.0000959500404
+        },
+        "classifierError": null
+      },
+      "renders": {
+        "flux-2-dev": {
+          "ms": 34150,
+          "costUsd": 0.0215333424,
+          "thumb": "/evals/2026-12-04/lighthouse.flux-2-dev.webp",
+          "read": null,
+          "exact": null,
+          "cer": null,
+          "error": null
+        },
+        "gpt-image-2": {
+          "ms": 40084,
+          "costUsd": 0.06914947356,
+          "thumb": "/evals/2026-12-04/lighthouse.gpt-image-2.webp",
+          "read": null,
+          "exact": null,
+          "cer": null,
+          "error": null
+        }
+      }
+    },
+    {
+      "id": "fox",
+      "kind": "plain",
+      "prompt": "A fox asleep in fresh snow at dawn",
+      "expected": null,
+      "route": {
+        "rules": {
+          "model": "flux-2-dev",
+          "reason": "No text or tricky objects, so the fast model is enough"
+        },
+        "classifier": {
+          "model": "flux-2-dev",
+          "reason": "No text or tricky objects, so the fast model is enough",
+          "ms": 2021,
+          "costUsd": 0.0000912000384
+        },
+        "classifierError": null
+      },
+      "renders": {
+        "flux-2-dev": {
+          "ms": 14472,
+          "costUsd": 0.0215333424,
+          "thumb": "/evals/2026-12-04/fox.flux-2-dev.webp",
+          "read": null,
+          "exact": null,
+          "cer": null,
+          "error": null
+        },
+        "gpt-image-2": {
+          "ms": 36243,
+          "costUsd": 0.06914947356,
+          "thumb": "/evals/2026-12-04/fox.gpt-image-2.webp",
+          "read": null,
+          "exact": null,
+          "cer": null,
+          "error": null
+        }
+      }
+    },
+    {
+      "id": "ramen",
+      "kind": "plain",
+      "prompt": "A bowl of ramen on a wooden table, steam rising, soft window light",
+      "expected": null,
+      "route": {
+        "rules": {
+          "model": "flux-2-dev",
+          "reason": "No text or tricky objects, so the fast model is enough"
+        },
+        "classifier": {
+          "model": "flux-2-dev",
+          "reason": "No text or tricky objects, so the fast model is enough",
+          "ms": 2047,
+          "costUsd": 0.00009101003832
+        },
+        "classifierError": null
+      },
+      "renders": {
+        "flux-2-dev": {
+          "ms": 10998,
+          "costUsd": 0.0215333424,
+          "thumb": "/evals/2026-12-04/ramen.flux-2-dev.webp",
+          "read": null,
+          "exact": null,
+          "cer": null,
+          "error": null
+        },
+        "gpt-image-2": {
+          "ms": 36493,
+          "costUsd": 0.06914947356,
+          "thumb": "/evals/2026-12-04/ramen.gpt-image-2.webp",
+          "read": null,
+          "exact": null,
+          "cer": null,
+          "error": null
+        }
+      }
+    }
+  ],
+  "modes": [
+    {
+      "mode": "fast",
+      "label": "Always FLUX.2 [dev]",
+      "textExact": 1,
+      "textCer": 0,
+      "meanSeconds": 15.2863125,
+      "totalUsd": 0.34453347839999987,
+      "perImageUsd": 0.021533342399999992,
+      "bestShare": 0
+    },
+    {
+      "mode": "best",
+      "label": "Always GPT Image 2",
+      "textExact": 1,
+      "textCer": 0,
+      "meanSeconds": 37.81268750000001,
+      "totalUsd": 1.10639157696,
+      "perImageUsd": 0.06914947356,
+      "bestShare": 1
+    },
+    {
+      "mode": "routed",
+      "label": "Routed: rules and classifier",
+      "textExact": 1,
+      "textCer": 0,
+      "meanSeconds": 34.48768750000001,
+      "totalUsd": 0.9635431834800001,
+      "perImageUsd": 0.06022144896750001,
+      "bestShare": 0.8125
+    },
+    {
+      "mode": "rules",
+      "label": "Routed: rules only",
+      "textExact": 1,
+      "textCer": 0,
+      "meanSeconds": 34.48768750000001,
+      "totalUsd": 0.9635431834800001,
+      "perImageUsd": 0.06022144896750001,
+      "bestShare": 0.8125
+    }
+  ],
+  "router": {
+    "labeled": 42,
+    "rules": {
+      "accuracy": 0.8571428571428571,
+      "missedBest": 6,
+      "needlessBest": 0,
+      "bestShare": 0.3333333333333333
+    },
+    "classifier": {
+      "accuracy": 1,
+      "missedBest": 0,
+      "needlessBest": 0,
+      "bestShare": 0.47619047619047616
+    },
+    "classifierFailures": 0,
+    "misses": [
+      {
+        "prompt": "A cafe menu board listing espresso 3, latte 4 and tea 2",
+        "label": "GPT Image 2",
+        "rules": "FLUX.2 [dev]",
+        "classifier": "GPT Image 2"
+      },
+      {
+        "prompt": "A smartphone screen showing a weather app with 24°C and sunny",
+        "label": "GPT Image 2",
+        "rules": "FLUX.2 [dev]",
+        "classifier": "GPT Image 2"
+      },
+      {
+        "prompt": "A hand-drawn map of a fantasy island with the label Dragon's Rest",
+        "label": "GPT Image 2",
+        "rules": "FLUX.2 [dev]",
+        "classifier": "GPT Image 2"
+      },
+      {
+        "prompt": "A violinist on a rooftop at sunset",
+        "label": "GPT Image 2",
+        "rules": "FLUX.2 [dev]",
+        "classifier": "GPT Image 2"
+      },
+      {
+        "prompt": "A clock tower showing ten past three",
+        "label": "GPT Image 2",
+        "rules": "FLUX.2 [dev]",
+        "classifier": "GPT Image 2"
+      },
+      {
+        "prompt": "The Hagia Sophia at dusk, seen from the Bosphorus",
+        "label": "GPT Image 2",
+        "rules": "FLUX.2 [dev]",
+        "classifier": "GPT Image 2"
+      }
+    ]
+  },
+  "spendUsd": 1.4602
+}

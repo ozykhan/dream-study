@@ -1,0 +1,130 @@
+{
+  "ranAt": "2026-12-04T13:24:55.852Z",
+  "judgeModel": "anthropic/claude-haiku-5.5",
+  "routerModel": "anthropic/claude-haiku-5.5",
+  "note": "One render per prompt and model at 1024x1024, so a single prompt moves a row by several points. The judge is a small vision model and can tidy up a near miss, so the images are below to check by eye.",
+  "items": [
+    {
+      "id": "bakery-sign",
+      "kind": "text",
+      "prompt": "A bakery window with a hand-lettered sign that says \"FRESH SIMIT\", morning light",
+      "expected": "FRESH SIMIT",
+      "route": {
+        "rules": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “FRESH SIMIT”"
+        },
+        "classifier": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “FRESH SIMIT”",
+          "ms": 2587,
+          "costUsd": 0.00010260004319999999
+        },
+        "classifierError": null
+      },
+      "renders": {
+        "flux-2-dev": {
+          "ms": 16060,
+          "costUsd": 0.0215333424,
+          "thumb": "/evals/2026-12-04/bakery-sign.flux-2-dev.webp",
+          "read": "FRESH / SIMIT",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        },
+        "gpt-image-2": {
+          "ms": 39065,
+          "costUsd": 0.06914947356,
+          "thumb": "/evals/2026-12-04/bakery-sign.gpt-image-2.webp",
+          "read": "FRESH / SiMiT / AÇMA / POĞAÇA",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        }
+      }
+    },
+    {
+      "id": "oud",
+      "kind": "object",
+      "prompt": "Close-up of an old man's hands playing a wooden oud, soft window light",
+      "expected": null,
+      "route": {
+        "rules": {
+          "model": "gpt-image-2",
+          "reason": "Specific object: oud"
+        },
+        "classifier": {
+          "model": "gpt-image-2",
+          "reason": "Specific object: oud",
+          "ms": 3272,
+          "costUsd": 0.00009386003952
+        },
+        "classifierError": null
+      },
+      "renders": {
+        "flux-2-dev": {
+          "ms": 13810,
+          "costUsd": 0.0215333424,
+          "thumb": "/evals/2026-12-04/oud.flux-2-dev.webp",
+          "read": null,
+          "exact": null,
+          "cer": null,
+          "error": null
+        },
+        "gpt-image-2": {
+          "ms": 37349,
+          "costUsd": 0.06914947356,
+          "thumb": "/evals/2026-12-04/oud.gpt-image-2.webp",
+          "read": null,
+          "exact": null,
+          "cer": null,
+          "error": null
+        }
+      }
+    }
+  ],
+  "modes": [
+    {
+      "mode": "fast",
+      "label": "Always FLUX.2 [dev]",
+      "textExact": 1,
+      "textCer": 0,
+      "meanSeconds": 14.934999999999999,
+      "totalUsd": 0.0430666848,
+      "perImageUsd": 0.0215333424,
+      "bestShare": 0
+    },
+    {
+      "mode": "best",
+      "label": "Always GPT Image 2",
+      "textExact": 1,
+      "textCer": 0,
+      "meanSeconds": 38.206999999999994,
+      "totalUsd": 0.13829894712,
+      "perImageUsd": 0.06914947356,
+      "bestShare": 1
+    },
+    {
+      "mode": "routed",
+      "label": "Routed: rules and classifier",
+      "textExact": 1,
+      "textCer": 0,
+      "meanSeconds": 38.206999999999994,
+      "totalUsd": 0.13829894712,
+      "perImageUsd": 0.06914947356,
+      "bestShare": 1
+    },
+    {
+      "mode": "rules",
+      "label": "Routed: rules only",
+      "textExact": 1,
+      "textCer": 0,
+      "meanSeconds": 38.206999999999994,
+      "totalUsd": 0.13829894712,
+      "perImageUsd": 0.06914947356,
+      "bestShare": 1
+    }
+  ],
+  "router": null,
+  "spendUsd": 0.1819
+}
