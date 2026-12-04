@@ -1,6 +1,8 @@
 .env
 .env.*
 !.env.example
+# The frontend's production settings: only the backend's public URL, no secrets.
+!apps/web/.env.production
 node_modules/
 .next/
 next-env.d.ts
@@ -11,13 +13,13 @@ out/
 worker/.venv/
 __pycache__/
 test-results/
-compare/dream/*.png
-compare/dream/*.jpg
-compare/dream/*.jpeg
-!compare/dream/README.md
-!compare/dream/shop-sign.jpg
-!compare/dream/hands.jpg
-!compare/dream/two-people.jpg
+# Dream screenshots: only the three from the 2026-12-04 comparison are committed.
+apps/api/seed/dream/*.png
+apps/api/seed/dream/*.jpg
+apps/api/seed/dream/*.jpeg
+!apps/api/seed/dream/shop-sign.jpg
+!apps/api/seed/dream/hands.jpg
+!apps/api/seed/dream/two-people.jpg
 .vercel/
 
 # Claude Code: personal settings and notes stay local

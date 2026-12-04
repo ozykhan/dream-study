@@ -1,50 +1,41 @@
 {
   "name": "dream-study",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "An improved Dream: prompt routing across image models through Singular, a gallery with albums, before-and-after re-renders of old creations, and evals with real numbers.",
   "type": "module",
   "engines": {
     "node": "22.x"
   },
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "compare"
+  ],
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "typecheck": "tsc --noEmit",
-    "lint": "effect-language-service diagnostics --project tsconfig.json",
-    "test": "node --import tsx --test --test-reporter=spec \"test/**/*.test.ts\" \"compare/test/*.test.ts\"",
-    "test:app": "node --import tsx --test --test-reporter=spec \"test/**/*.test.ts\"",
-    "test:compare": "node --import tsx --test --test-reporter=spec \"compare/test/*.test.ts\"",
-    "db:generate": "drizzle-kit generate",
-    "probe": "tsx scripts/probe.ts",
-    "reimagine-seeds": "tsx scripts/reimagine-seeds.ts",
-    "eval": "tsx evals/run.ts",
-    "eval:router": "tsx evals/router.ts",
-    "compare": "tsx compare/src/server.ts",
-    "compare:models": "tsx compare/src/list-models.ts",
-    "compare:snapshot": "tsx compare/src/snapshot.ts",
-    "compare:probe-edits": "tsx compare/src/probe-edits.ts",
-    "mock-singular": "tsx scripts/mock-singular.ts"
-  },
-  "dependencies": {
-    "@effect/platform-node": "4.2.0",
-    "@electric-sql/pglite": "0.5.17",
-    "drizzle-orm": "0.45.4",
-    "effect": "4.2.0",
-    "next": "16.4.6",
-    "postgres": "3.4.7",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "sharp": "0.35.5"
+    "dev": "node tools/dev.mjs",
+    "dev:api": "npm run dev -w @dream-study/api",
+    "dev:web": "npm run dev -w @dream-study/web",
+    "build": "npm run build -w @dream-study/api",
+    "build:web": "npm run build -w @dream-study/web",
+    "start": "npm start -w @dream-study/api",
+    "test": "npm test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "db:generate": "npm run db:generate -w @dream-study/api",
+    "mock-singular": "npm run mock-singular -w @dream-study/api",
+    "probe": "npm run probe -w @dream-study/api --",
+    "reimagine-seeds": "npm run reimagine-seeds -w @dream-study/api --",
+    "eval": "npm run eval -w @dream-study/api --",
+    "eval:router": "npm run eval:router -w @dream-study/api --",
+    "compare": "npm run serve -w @dream-study/compare",
+    "compare:models": "npm run models -w @dream-study/compare --",
+    "compare:snapshot": "npm run snapshot -w @dream-study/compare",
+    "compare:probe-edits": "npm run probe-edits -w @dream-study/compare --"
   },
   "devDependencies": {
     "@effect/language-service": "0.87.5",
     "@types/node": "22.20.7",
-    "@types/react": "19.3.0",
-    "@types/react-dom": "19.3.0",
-    "drizzle-kit": "0.31.11",
-    "tsx": "4.23.15",
     "typescript": "5.9.3"
   }
 }

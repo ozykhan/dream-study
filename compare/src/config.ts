@@ -71,7 +71,8 @@ export function loadConfig({ lanesFile = process.env.LANES_FILE || 'lanes.json' 
     host: process.env.HOST || '127.0.0.1',
     port: Number(process.env.PORT || 8787),
     dataDir: process.env.DATA_DIR || path.join(ROOT, 'data'),
-    dreamDir: process.env.DREAM_DIR || path.join(ROOT, 'dream'),
+    // The Dream screenshots are the app's seed data too, so they live with it.
+    dreamDir: process.env.DREAM_DIR || path.join(ROOT, '..', 'apps', 'api', 'seed', 'dream'),
     providerTimeoutMs: Number(process.env.PROVIDER_TIMEOUT_MS || 180_000),
     providers: lanes.providers,
     lanes: lanes.lanes,

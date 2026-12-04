@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stop hook: before Claude finishes a turn that changed TypeScript, type check the project.
+# Stop hook: before Claude finishes a turn that changed TypeScript, type check every workspace.
 # A type error sends Claude back to fix it (exit code 2). It runs once per stop: when Claude is
 # already continuing because of this hook, it lets the stop through, so it can never loop.
 
@@ -16,10 +16,10 @@ if git diff --quiet HEAD -- '*.ts' '*.tsx' 2>/dev/null && [ -z "$(git ls-files -
   exit 0
 fi
 
-if ! out=$(node_modules/.bin/tsc --noEmit 2>&1); then
+if ! out=$(npm run --silent typecheck 2>&1); then
   {
     echo 'npm run typecheck failed. Fix these before finishing:'
-    echo "$out" | head -60
+    echo "$out" | grep -v '^npm \(error\|ERR\)' | head -60
   } >&2
   exit 2
 fi

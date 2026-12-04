@@ -1,0 +1,69 @@
+// Settings come from the environment through Effect's Config. `liveEnv` reads process.env on
+// every lookup (Effect's own env provider reads it once), so tests can change a setting mid-run.
+
+import { Config, ConfigProvider, Effect } from 'effect';
+
+/** A ConfigProvider over process.env that sees changes. Empty values count as unset. */
+export const liveEnv = ConfigProvider.make((path) =>
+  Effect.sync(() => {
+    const value = process.env[path.join('_')];
+    return value === undefined || value === '' ? undefined : ConfigProvider.makeValue(value);
+  }),
+);
+
+/** A number setting: unset, empty or not a finite number gives the fallback. */
+const num = (name: string, fallback: number) => Config.Finite(name).pipe(Config.orElse(() => Config.succeed(fallback)));
+const text = (name: string, fallback: string) => Config.String(name).pipe(Config.withDefault(fallback));
+const url = (name: string, fallback: string) => text(name, fallback).pipe(Config.map((u) => u.replace(/\/$/, '')));
+
+export const AppConfig = Config.all({
+  singularBaseUrl: url('SINGULAR_BASE_URL', 'https://api.impossi.build/v1'),
+  singularApiKey: text('SINGULAR_API_KEY', ''),
+  /** Codes that unlock creating. With none set, the app is browse-only. */
+  accessCodes: text('ACCESS_CODES', '').pipe(
+    Config.map((raw) =>
+      raw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
+  ),
+  /** Hard stop on Singular spend per UTC day, images and chat calls together. fal has its own caps below. */
+  dailyCapUsd: num('DAILY_SPEND_CAP_USD', 2),
+  /** Hard stop on all Singular spend by this app, ever, so it can't drain the balance. */
+  totalCapUsd: num('TOTAL_SPEND_CAP_USD', 5),
+  /** Images one visitor (or one IP) can start per rolling hour. */
+  hourlyImageLimit: num('HOURLY_IMAGE_LIMIT', 30),
+  /** Renders in flight across the whole app. */
+  maxInFlight: num('MAX_IN_FLIGHT', 6),
+  /** fal runs the photo edits (Singular has no image input). With no key, photo input is off. */
+  falApiKey: text('FAL_KEY', ''),
+  falQueueUrl: url('FAL_QUEUE_URL', 'https://queue.fal.run'),
+  /** Hard stops on fal spend, per UTC day and in total, kept apart from Singular's. */
+  falDailyCapUsd: num('FAL_DAILY_SPEND_CAP_USD', 1),
+  falTotalCapUsd: num('FAL_TOTAL_SPEND_CAP_USD', 3),
+  routerModel: text('ROUTER_MODEL', 'anthropic/claude-haiku-5.5'),
+  imageTimeoutMs: num('IMAGE_TIMEOUT_MS', 180_000),
+  chatTimeoutMs: num('CHAT_TIMEOUT_MS', 15_000),
+  repoUrl: text('REPO_URL', 'https://github.com/ozykhan/dream-study'),
+});
+
+export type AppConfig = Config.Success<typeof AppConfig>;
+
+/** Where the database lives: Postgres at DATABASE_URL, else an embedded PGlite in PGLITE_DIR. */
+export const DbConfig = Config.all({
+  databaseUrl: text('DATABASE_URL', ''),
+  pgliteDir: text('PGLITE_DIR', ''),
+});
+
+/** The frontend, where a browser that opens the backend's own URL is sent (links from before the split pointed here). */
+export const WebUrl = url('WEB_URL', 'https://dream-study-vercel-proxy.vercel.app');
+
+/** The port the HTTP server listens on: API_PORT, else PORT (Railway sets it), else 4000. */
+export const ServerPort = Config.Finite('API_PORT').pipe(Config.orElse(() => num('PORT', 4000)));
+
+/**
+ * The settings, read now. Every field has a fallback, so this cannot fail; it reads through
+ * `liveEnv` whatever provider the caller has, for code outside the app runtime.
+ */
+export const readConfig = (): AppConfig => Effect.runSync(AppConfig.parse(liveEnv).pipe(Effect.orDie));

@@ -1,0 +1,34 @@
+{
+  "name": "@dream-study/api",
+  "version": "0.2.0",
+  "private": true,
+  "description": "The dream-study backend: an Effect HttpApi server that owns the database, the Singular and fal calls, background renders, access codes, spend caps and rate limits.",
+  "type": "module",
+  "scripts": {
+    "dev": "API_PORT=${API_PORT:-4000} tsx watch --env-file-if-exists=../../.env src/server.ts",
+    "start": "tsx src/server.ts",
+    "build": "tsc --noEmit",
+    "test": "node --import tsx --test --test-reporter=spec \"test/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "lint": "effect-language-service diagnostics --project tsconfig.json",
+    "db:generate": "drizzle-kit generate",
+    "mock-singular": "tsx scripts/mock-singular.ts",
+    "probe": "tsx scripts/probe.ts",
+    "reimagine-seeds": "tsx scripts/reimagine-seeds.ts",
+    "eval": "tsx evals/run.ts",
+    "eval:router": "tsx evals/router.ts"
+  },
+  "dependencies": {
+    "@dream-study/contract": "0.1.0",
+    "@effect/platform-node": "4.2.0",
+    "@electric-sql/pglite": "0.5.17",
+    "drizzle-orm": "0.45.4",
+    "effect": "4.2.0",
+    "postgres": "3.4.7",
+    "sharp": "0.35.5",
+    "tsx": "4.23.15"
+  },
+  "devDependencies": {
+    "drizzle-kit": "0.31.11"
+  }
+}

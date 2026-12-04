@@ -1,0 +1,205 @@
+import { randomUUID } from 'node:crypto';
+import { and, eq, inArray } from 'drizzle-orm';
+import { Effect } from 'effect';
+import type { AspectId } from '@dream-study/contract/aspect';
+import { checkLimits, type Spend } from './budget';
+import { AppConfig } from './config';
+import { query } from './db';
+import { creations, labRuns, reimaginings, type CreationKind, type ModelChoice } from './db/schema';
+import { refuse } from './errors';
+import { Jobs } from './jobs';
+import { BEST_EDIT_MODEL, BEST_MODEL, EDIT_MODELS, FAST_EDIT_MODEL, FAST_MODEL, IMAGE_MODELS } from '@dream-study/contract/models';
+import { getPreset } from '@dream-study/contract/presets';
+import { reimagineEditPrompt } from './prompts';
+import { runCreation } from './render';
+import { routePrompt } from './router';
+import { blockedMessage, checkPromptRules } from './safety';
+import { applyStyle } from '@dream-study/contract/styles';
+
+export type Who = { visitorId: string; ip: string | null };
+
+/** The classifier call that every render makes through Singular, rounded up. */
+export const ROUTE_ESTIMATE_USD = 0.001;
+
+/** Worst-case image cost: auto is counted at the dearer model until it has picked. */
+export function estimateFor(choice: ModelChoice, edit = false): number {
+  if (edit) return EDIT_MODELS[choice === 'fast' ? FAST_EDIT_MODEL : BEST_EDIT_MODEL].pricePerImageUsd;
+  return IMAGE_MODELS[choice === 'fast' ? FAST_MODEL : BEST_MODEL].pricePerImageUsd;
+}
+
+/** What one render can cost, per provider: the image, and the classifier call on Singular. */
+export function spendFor(choice: ModelChoice, edit: boolean): Spend {
+  const image = estimateFor(choice, edit);
+  return edit ? { fal: image, singular: ROUTE_ESTIMATE_USD } : { singular: image + ROUTE_ESTIMATE_USD };
+}
+
+/** Photo input needs fal. */
+export const photosEnabled = AppConfig.pipe(
+  Effect.orDie,
+  Effect.map((c) => c.falApiKey !== ''),
+);
+
+/** Refuses a prompt the word rules block, before anything is spent. */
+export const checkPrompt = (prompt: string) => {
+  const rules = checkPromptRules(prompt);
+  return rules.blocked ? Effect.fail(refuse(422, 'blocked', blockedMessage(rules.reason))) : Effect.void;
+};
+
+/** Starts a render in the background. Whatever goes wrong is written to the creation. */
+export const startRender = (id: string) =>
+  Effect.gen(function* () {
+    const jobs = yield* Jobs;
+    yield* jobs.start(
+      `render ${id}`,
+      runCreation(id).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logError(`render ${id}`, cause).pipe(
+            Effect.andThen(
+              query((db) =>
+                db
+                  .update(creations)
+                  .set({ status: 'failed', error: 'Something went wrong on the server.', costUsd: 0, finishedAt: new Date() })
+                  .where(and(eq(creations.id, id), inArray(creations.status, ['routing', 'running']))),
+              ),
+            ),
+          ),
+        ),
+        Effect.asVoid,
+      ),
+    );
+  });
+
+type CreateInput = {
+  prompt: string;
+  styleId: string;
+  aspect: AspectId;
+  choice: ModelChoice;
+  kind?: CreationKind;
+  groupId?: string | null;
+  /** A stored photo to edit (through fal) instead of rendering from the prompt alone. */
+  sourceImageId?: string | null;
+  /** What the model gets, when it differs from the prompt with its style. */
+  finalPrompt?: string;
+};
+
+/** Checks, then queues one render. The router and the render run in the background. Returns the creation's id. */
+export const createCreation = Effect.fn('createCreation')(function* (input: CreateInput, who: Who) {
+  yield* checkPrompt(input.prompt);
+  const edit = !!input.sourceImageId;
+  if (edit && !(yield* photosEnabled)) return yield* refuse(501, 'not_offered', 'Photo input is off on this server.');
+  const estimateUsd = estimateFor(input.choice, edit);
+  yield* checkLimits({ visitorId: who.visitorId, ip: who.ip, spend: spendFor(input.choice, edit), images: 1 });
+
+  const id = randomUUID();
+  yield* query((db) =>
+    db.insert(creations).values({
+      id,
+      visitorId: who.visitorId,
+      ip: who.ip,
+      kind: input.kind ?? 'create',
+      groupId: input.groupId ?? null,
+      prompt: input.prompt.trim(),
+      styleId: input.styleId,
+      finalPrompt: input.finalPrompt ?? applyStyle(input.prompt, input.styleId),
+      aspect: input.aspect,
+      requested: input.choice,
+      provider: edit ? 'fal' : 'singular',
+      sourceImageId: input.sourceImageId ?? null,
+      status: 'routing',
+      estimateUsd,
+    }),
+  );
+  yield* startRender(id);
+  return id;
+});
+
+/**
+ * The Lab: one prompt on both models at once, plus what auto would have picked.
+ * Both lanes are always rendered, so the router result is only shown, not used. Returns the run's id.
+ */
+export const createLabRun = Effect.fn('createLabRun')(function* (
+  input: { prompt: string; presetId: string | null; aspect: AspectId; styleId: string },
+  who: Who,
+) {
+  yield* checkPrompt(input.prompt);
+  const fast = IMAGE_MODELS[FAST_MODEL];
+  const best = IMAGE_MODELS[BEST_MODEL];
+  const estimateUsd = fast.pricePerImageUsd + best.pricePerImageUsd;
+  yield* checkLimits({ visitorId: who.visitorId, ip: who.ip, spend: { singular: estimateUsd + ROUTE_ESTIMATE_USD }, images: 2 });
+
+  const route = yield* routePrompt(input.prompt, 'auto');
+  if (route.blocked) return yield* refuse(422, 'blocked', blockedMessage(route.reason));
+
+  const runId = randomUUID();
+  const preset = getPreset(input.presetId);
+  yield* query((db) =>
+    db.insert(labRuns).values({
+      id: runId,
+      visitorId: who.visitorId,
+      prompt: input.prompt.trim(),
+      presetId: preset && preset.prompt === input.prompt.trim() ? preset.id : null,
+      autoPick: { model: route.model, reason: route.reason, source: route.source },
+    }),
+  );
+  const ids: string[] = [];
+  for (const m of [fast, best]) {
+    const id = randomUUID();
+    ids.push(id);
+    yield* query((db) =>
+      db.insert(creations).values({
+        id,
+        visitorId: who.visitorId,
+        ip: who.ip,
+        kind: 'lab',
+        groupId: runId,
+        prompt: input.prompt.trim(),
+        styleId: input.styleId,
+        finalPrompt: applyStyle(input.prompt, input.styleId),
+        aspect: input.aspect,
+        requested: m.tier,
+        model: m.id,
+        routeSource: 'lab',
+        routeReason: 'Lab renders every prompt on both models',
+        status: 'routing',
+        estimateUsd: m.pricePerImageUsd,
+      }),
+    );
+  }
+  yield* Effect.forEach(ids, startRender, { discard: true });
+  return runId;
+});
+
+/**
+ * Reimagine: an old image and its prompt, made again with today's routed model. With photo
+ * input on, the old image itself goes to the edit model; otherwise its prompt is rendered anew.
+ */
+export const createReimagining = Effect.fn('createReimagining')(function* (
+  input: { originalImageId: string; prompt: string; note: string | null; aspect: AspectId; fromImage: boolean },
+  who: Who,
+) {
+  const creationId = yield* createCreation(
+    {
+      prompt: input.prompt,
+      styleId: 'none',
+      aspect: input.aspect,
+      choice: 'auto',
+      kind: 'reimagine',
+      ...(input.fromImage ? { sourceImageId: input.originalImageId, finalPrompt: reimagineEditPrompt(input.prompt) } : {}),
+    },
+    who,
+  );
+  const id = randomUUID();
+  yield* query((db) =>
+    db.insert(reimaginings).values({
+      id,
+      visitorId: who.visitorId,
+      originalImageId: input.originalImageId,
+      originalPrompt: input.prompt.trim(),
+      originalSource: 'upload',
+      originalNote: input.note,
+      creationId,
+    }),
+  );
+  yield* query((db) => db.update(creations).set({ groupId: id }).where(eq(creations.id, creationId)));
+  return { id, creationId };
+});

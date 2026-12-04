@@ -4,11 +4,10 @@
     "allow": [
       "Bash(npm test *)",
       "Bash(npm run test *)",
-      "Bash(npm run test:app *)",
-      "Bash(npm run test:compare *)",
       "Bash(npm run typecheck *)",
       "Bash(npm run lint *)",
       "Bash(npm run build *)",
+      "Bash(npm run build:web *)",
       "Bash(npm run mock-singular *)",
       "Bash(node --import tsx --test *)"
     ],
@@ -21,14 +20,18 @@
       "Bash(npx tsx scripts/probe.ts *)",
       "Bash(npx tsx scripts/reimagine-seeds.ts *)",
       "Bash(npx tsx evals/*)",
-      "Bash(git push *improved-dream*)",
+      "Bash(npx tsx apps/api/scripts/probe.ts *)",
+      "Bash(npx tsx apps/api/scripts/reimagine-seeds.ts *)",
+      "Bash(npx tsx apps/api/evals/*)",
       "Bash(git push *main*)"
     ],
     "deny": [
       "Read(./.env)",
       "Read(./.env.*)",
       "Read(!./.env.example)",
-      "Read(./compare/.env)"
+      "Read(!./apps/web/.env.production)",
+      "Read(./compare/.env)",
+      "Read(./apps/api/.env)"
     ]
   },
   "hooks": {

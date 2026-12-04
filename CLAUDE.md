@@ -2,25 +2,35 @@
 
 Claude owns and maintains this repository.
 
-An image app that sends each prompt to a model that suits it (FLUX.2 [dev] or GPT Image 2 through Singular; photo edits on fal), says why, and shows the time and cost of every image. Next.js 16, React 19, Effect 4, Postgres through Drizzle (PGlite when `DATABASE_URL` is unset). README.md has the product, the measurements and the deploy notes.
+An image app that sends each prompt to a model that suits it (FLUX.2 [dev] or GPT Image 2 through Singular; photo edits on fal), says why, and shows the time and cost of every image. README.md has the product, the measurements and the deploy notes.
+
+## Layout
+
+An npm workspace. The frontend and backend deploy apart and meet only at the contract.
+
+- `packages/contract/`: the API as one Effect `HttpApi` (`src/api.ts`), the shapes it sends (`views.ts`, `evals.ts`), its errors (`errors.ts`) and the data both sides show (models, styles, presets). Change an endpoint here first; the type checker then points at both sides.
+- `apps/api/`: the backend, an Effect HTTP server on Node (Railway). Keys, Postgres through Drizzle (PGlite when `DATABASE_URL` is unset), access codes, spend caps, rate limits, renders. `src/http/` implements the contract, one file per group.
+- `apps/web/`: the frontend, Next.js 16 and React 19 (Vercel). No keys, no database. Server components call the backend with `api()` from `lib/api.ts`; browser code fetches `/api/*`, which next.config.ts forwards to the backend.
+- `compare/`: the older side-by-side comparison tool.
 
 ## Commands
 
-- `npm test`: the app and compare tool tests, against mock Singular and fal servers. No keys, no spend.
-- One file: `node --import tsx --test test/unit.test.ts`. One test: add `--test-name-pattern "<part of its name>"`.
-- `npm run typecheck`, `npm run lint` (Effect's diagnostics), `npm run build`.
-- A change is done when test, typecheck and lint all pass.
-- To click through the app with no spend: `npm run mock-singular`, then start it with the variables in README "Run it locally".
+- `npm test`: the backend's API tests (over HTTP, like the frontend) and the compare tool's, against mock Singular and fal servers. No keys, no spend.
+- One file: `cd apps/api && node --import tsx --test test/unit.test.ts`. One test: add `--test-name-pattern "<part of its name>"`.
+- `npm run typecheck`, `npm run lint` (Effect's diagnostics) run in every workspace. `npm run build:web` builds the frontend.
+- A change is done when test, typecheck and lint all pass, and `npm run build:web` too when apps/web or the contract changed.
+- To click through with no spend: `npm run mock-singular`, then `npm run dev` with the variables in README "Run it locally" (backend :4000, frontend :3000).
 
 ## Money
 
 - `probe`, `eval`, `eval:router`, `reimagine-seeds` and `compare:probe-edits` call paid APIs. Say what the run costs (README "Scripts that make real calls") and wait for a yes. Use `/paid-run` for the steps.
-- Never read or print `.env` or a key. Check a key is set with `isSet` (scripts/env.ts), not by reading it.
-- The live demo must cost nothing if a stranger finds it. Every change keeps `ACCESS_CODES`, the spend caps (lib/budget.ts) and the rate limits working.
+- Never read or print `.env` or a key. Check a key is set with `isSet` (apps/api/scripts/env.ts), not by reading it.
+- The live demo must cost nothing if a stranger finds it. Every change keeps `ACCESS_CODES`, the spend caps (apps/api/src/budget.ts) and the rate limits working. Anything that spends goes through the contract's `Access` middleware.
 
-## Git
+## Git and deploys
 
-- `main` is the app branch and Vercel deploys it on every push. Railway deploys `improved-dream` on every push. Work on a branch; ask before pushing to either, opening a PR or rewriting history.
+- `main` is the app branch. On every push Railway deploys the backend (`npm run build`, `npm start` at the repo root) and Vercel deploys the frontend (root directory `apps/web`). Work on a branch; ask before pushing to `main`, opening a PR or rewriting history.
+- A change to the contract that the deployed frontend can't read breaks the live site until both deploys finish. Prefer additive changes (new optional fields, new endpoints).
 - Author and committer: `ozykhan <115458358+ozykhan@users.noreply.github.com>`. Never a personal email.
 
 ## Writing
@@ -30,8 +40,9 @@ An image app that sends each prompt to a model that suits it (FLUX.2 [dev] or GP
 
 ## Code
 
-- Effect conventions are in .claude/rules/effect.md. For the installed Effect version read node_modules/effect/CLAUDE.md and node_modules/effect/ai-docs/: Effect 4 renamed a lot from Effect 3 (`Context.Service`, `Effect.catch`, `Schema.Literals`), so check there instead of going from memory.
-- lib/config.ts reads `process.env` on every access (`liveEnv`) because tests change variables mid-run. Keep it that way.
-- Next.js loads lib/ in more than one bundle, so app code checks errors by tag (`isModelError`, `Predicate.isTagged`), not `instanceof`.
-- Renders run after the response, as fibers in `Jobs` (lib/jobs.ts) handed to Next's `after()`. Tests wait for them with `waitForJobs()`.
+- Effect conventions are in .claude/rules/effect.md. For the installed Effect version read node_modules/effect/CLAUDE.md and node_modules/effect/ai-docs/: Effect 4 renamed a lot from Effect 3 (`Context.Service`, `Effect.catch`, `Schema.Literals`), and its HTTP modules live in `effect/http` and `effect/http-api`. Check there instead of going from memory.
+- For Next.js read apps/web/AGENTS.md and the docs it points to (node_modules/next/dist/docs/).
+- Browser code imports contract subpaths (`@dream-study/contract/models`), never `@dream-study/contract` or `.../api`, so the API definition stays out of the browser bundle.
+- apps/api/src/config.ts reads `process.env` on every access (`liveEnv`) because tests change variables mid-run. Keep it that way.
+- Renders run after the response, as fibers in `Jobs` (apps/api/src/jobs.ts). Tests wait for them with `waitForJobs()`.
 - compare/public/app.js is browser JavaScript served as it is, with no build step. It is the one file that stays JavaScript.

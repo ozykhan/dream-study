@@ -1,0 +1,25 @@
+{
+  "name": "@dream-study/web",
+  "version": "0.2.0",
+  "private": true,
+  "description": "The dream-study frontend: Next.js pages that call the backend's API. It holds no keys and no database.",
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "lint": "effect-language-service diagnostics --project tsconfig.json"
+  },
+  "dependencies": {
+    "@dream-study/contract": "0.1.0",
+    "effect": "4.2.0",
+    "next": "16.4.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0"
+  }
+}

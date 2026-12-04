@@ -1,0 +1,20 @@
+{
+  "name": "@dream-study/compare",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The first step of the study: one prompt side by side on a Dream screenshot and two models through Singular, with time and cost.",
+  "type": "module",
+  "scripts": {
+    "serve": "tsx src/server.ts",
+    "models": "tsx src/list-models.ts",
+    "snapshot": "tsx src/snapshot.ts",
+    "probe-edits": "tsx src/probe-edits.ts",
+    "test": "node --import tsx --test --test-reporter=spec \"test/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "lint": "effect-language-service diagnostics --project tsconfig.json"
+  },
+  "dependencies": {
+    "effect": "4.2.0",
+    "tsx": "4.23.15"
+  }
+}
