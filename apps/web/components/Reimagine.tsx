@@ -7,7 +7,7 @@ import { formatSeconds, formatUsd } from '@dream-study/contract/models';
 import type { ReimagineView } from '@dream-study/contract/views';
 import { BeforeAfter } from './BeforeAfter';
 import { refreshBudget } from './BudgetPill';
-import { ModelChip } from './CreationStage';
+import { ModelChip } from './Chips';
 import { shrinkPhoto } from './shrinkPhoto';
 import { elapsedMs, isPending, usePolledCreation, useTicker } from './useCreation';
 

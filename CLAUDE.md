@@ -23,7 +23,7 @@ An npm workspace. The frontend and backend deploy apart and meet only at the con
 
 ## Money
 
-- `probe`, `eval`, `eval:router`, `reimagine-seeds` and `compare:probe-edits` call paid APIs. Say what the run costs (README "Scripts that make real calls") and wait for a yes. Use `/paid-run` for the steps.
+- `probe`, `eval`, `eval:router`, `reimagine-seeds`, `style-thumbs` and `compare:probe-edits` call paid APIs. Say what the run costs (README "Scripts that make real calls") and wait for a yes. Use `/paid-run` for the steps.
 - Never read or print `.env` or a key. Check a key is set with `isSet` (apps/api/scripts/env.ts), not by reading it.
 - The live demo must cost nothing if a stranger finds it. Every change keeps `ACCESS_CODES`, the spend caps (apps/api/src/budget.ts) and the rate limits working. Anything that spends goes through the contract's `Access` middleware.
 

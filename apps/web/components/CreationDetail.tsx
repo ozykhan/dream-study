@@ -7,7 +7,7 @@ import { formatWhen } from '@dream-study/contract/format';
 import { formatSeconds, formatUsd } from '@dream-study/contract/models';
 import type { CreationView } from '@dream-study/contract/views';
 import { AddToAlbum } from './AddToAlbum';
-import { ModelChip, SourceChip } from './CreationStage';
+import { ModelChip, SourceChip } from './Chips';
 import { isPending, usePolledCreation } from './useCreation';
 
 const SOURCE: Record<string, string> = {

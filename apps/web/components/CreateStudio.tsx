@@ -8,17 +8,20 @@ import { IDEAS, PHOTO_IDEAS } from '@dream-study/contract/presets';
 import { STYLES } from '@dream-study/contract/styles';
 import type { CreationView } from '@dream-study/contract/views';
 import { refreshBudget } from './BudgetPill';
-import { CreationStage } from './CreationStage';
+import { CreationCard } from './CreationCard';
+import { Icon } from './Icon';
 import { shrinkPhoto } from './shrinkPhoto';
 import { isPending, usePolledCreation } from './useCreation';
 
 type Choice = 'auto' | 'fast' | 'best';
+type Mode = 'create' | 'edit';
 
 const fast = IMAGE_MODELS['flux-2-dev'];
 const best = IMAGE_MODELS['gpt-image-2'];
 const fastEdit = EDIT_MODELS['flux-2-edit'];
 const bestEdit = EDIT_MODELS['nano-banana-2-edit'];
 const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
+const MAX_PROMPT = 1000;
 
 type Pair = { fast: { label: string; measuredSeconds: [number, number]; pricePerImageUsd: number }; best: Pair['fast'] };
 
@@ -27,15 +30,15 @@ function choicesFor(m: Pair, what: 'image' | 'edit'): Array<{ id: Choice; label:
   return [
     {
       id: 'auto',
-      label: 'Auto',
+      label: 'Auto model',
       hint:
         what === 'edit'
           ? `Picks per edit: ${m.fast.label} for most edits, ${m.best.label} when the edit needs readable text, a fiddly object such as an instrument, or three or more people.`
           : `Picks per prompt: ${m.fast.label} for most images, text included, and ${m.best.label} when the image needs a fiddly object such as an instrument, or three or more people.`,
     },
     // On fal the two edit models take about as long, so the cheaper one is not called fast.
-    { id: 'fast', label: what === 'edit' ? 'Cheaper' : 'Fast', hint: `${m.fast.label}: ${range(m.fast)}.` },
-    { id: 'best', label: 'Best', hint: `${m.best.label}: ${range(m.best)}.` },
+    { id: 'fast', label: `${m.fast.label}, ${what === 'edit' ? 'cheaper' : 'fast'}`, hint: `${m.fast.label}: ${range(m.fast)}.` },
+    { id: 'best', label: `${m.best.label}, best`, hint: `${m.best.label}: ${range(m.best)}.` },
   ];
 }
 
@@ -43,33 +46,35 @@ const CHOICES = choicesFor({ fast, best }, 'image');
 const EDIT_CHOICES = choicesFor({ fast: fastEdit, best: bestEdit }, 'edit');
 
 function estimateText(choice: Choice, m: Pair, what: 'image' | 'edit'): string {
-  if (choice === 'fast') return `About ${m.fast.measuredSeconds[1]} s · ${formatUsd(m.fast.pricePerImageUsd)}`;
-  if (choice === 'best') return `Up to ${m.best.measuredSeconds[1]} s · ${formatUsd(m.best.pricePerImageUsd)}`;
+  if (choice === 'fast') return `About ${m.fast.measuredSeconds[1]} s and ${formatUsd(m.fast.pricePerImageUsd)} on ${m.fast.label}`;
+  if (choice === 'best') return `Up to ${m.best.measuredSeconds[1]} s and ${formatUsd(m.best.pricePerImageUsd)} on ${m.best.label}`;
   // Text in an edit still goes to the better model; text in a new image no longer does.
-  const harder = what === 'edit' ? 'text, a fiddly object or a group' : 'a fiddly object or a group';
-  return `${formatUsd(m.fast.pricePerImageUsd)} in about ${m.fast.measuredSeconds[1]} s, or ${formatUsd(m.best.pricePerImageUsd)} for ${harder}`;
+  const harder = what === 'edit' ? 'text, fiddly objects or groups' : 'fiddly objects or groups';
+  return `${formatUsd(m.fast.pricePerImageUsd)} on ${m.fast.label}, or ${formatUsd(m.best.pricePerImageUsd)} on ${m.best.label} for ${harder}`;
 }
 
 type Photo = { file: File; url: string };
 
 function RatioIcon({ w, h }: { w: number; h: number }) {
-  const scale = 14 / Math.max(w, h);
-  return <span className="ratio-icon" style={{ width: Math.round(w * scale), height: Math.round(h * scale) }} aria-hidden />;
+  const scale = 20 / Math.max(w, h);
+  return <span className="ratio-shape" style={{ width: Math.round(w * scale), height: Math.round(h * scale) }} aria-hidden />;
 }
 
 export function CreateStudio(props: {
+  mode: Mode;
   unlocked: boolean;
   /** Photo input is on (the server has a fal key). */
   photos: boolean;
   thumbs: string[];
   initial: { prompt: string; styleId: string; aspect: AspectId; choice: Choice };
   recent: ReadonlyArray<CreationView>;
-  featured: ReadonlyArray<CreationView>;
 }) {
+  const editing = props.mode === 'edit';
   const [prompt, setPrompt] = useState(props.initial.prompt);
-  const [styleId, setStyleId] = useState(props.initial.styleId);
+  const [styleId, setStyleId] = useState(editing ? 'none' : props.initial.styleId);
   const [aspect, setAspect] = useState<AspectId>(props.initial.aspect);
   const [choice, setChoice] = useState<Choice>(props.initial.choice);
+  const [search, setSearch] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [enhancing, setEnhancing] = useState(false);
@@ -77,6 +82,7 @@ export function CreateStudio(props: {
   const [started, setStarted] = useState<CreationView | null>(null);
   const [recent, setRecent] = useState(props.recent);
   const [photo, setPhoto] = useState<Photo | null>(null);
+  const [picking, setPicking] = useState(false);
   const thumbs = useMemo(() => new Set(props.thumbs), [props.thumbs]);
   useEffect(() => () => (photo ? URL.revokeObjectURL(photo.url) : undefined), [photo]);
 
@@ -97,6 +103,20 @@ export function CreateStudio(props: {
     img.src = url;
   }
 
+  async function pickFromGallery(c: CreationView) {
+    if (!c.image) return;
+    setPicking(false);
+    setError('');
+    try {
+      const res = await fetch(c.image.url);
+      if (!res.ok) throw new Error(String(res.status));
+      const blob = await res.blob();
+      pickPhoto(new File([blob], 'gallery-image', { type: blob.type || 'image/jpeg' }));
+    } catch {
+      setError("That image couldn't be loaded. Try another one.");
+    }
+  }
+
   const onSettled = useCallback((c: CreationView) => {
     setRecent((list) => [c, ...list.filter((x) => x.id !== c.id)].slice(0, 30));
     refreshBudget();
@@ -106,6 +126,7 @@ export function CreateStudio(props: {
   async function submit(override?: Partial<{ prompt: string; choice: Choice }>) {
     setError('');
     const body = { prompt: override?.prompt ?? prompt, styleId, aspect, model: override?.choice ?? choice };
+    if (editing && !photo) return setError('Add a photo first.');
     if (body.prompt.trim().length < 3) return setError(photo ? 'Say what to change first.' : 'Write a few words first.');
     setBusy(true);
     try {
@@ -147,31 +168,134 @@ export function CreateStudio(props: {
     }
   }
 
+  const usePrompt = (text: string) => {
+    setPrompt(text.slice(0, MAX_PROMPT));
+    setBeforeEnhance(null);
+  };
+
   const running = isPending(creation);
   const choices = photo ? EDIT_CHOICES : CHOICES;
   const hint = choices.find((c) => c.id === choice)!.hint;
-  const ideas = photo ? PHOTO_IDEAS : IDEAS.slice(0, 4);
+  const estimate = photo ? estimateText(choice, { fast: fastEdit, best: bestEdit }, 'edit') : estimateText(choice, { fast, best }, 'image');
+
+  const recentPrompts = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const r of recent) {
+      if (r.source || seen.has(r.prompt)) continue;
+      seen.add(r.prompt);
+      out.push(r.prompt);
+      if (out.length === 3) break;
+    }
+    return out;
+  }, [recent]);
+  const styles = STYLES.filter((s) => s.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const shown = recent
+    .filter((r) => (editing ? !!r.source : true))
+    .map((r) => (creation && r.id === creation.id ? creation : r));
+  const doneCount = shown.filter((r) => r.status === 'done').length;
+  const spent = shown.reduce((sum, r) => sum + (r.status === 'done' ? r.costUsd : 0), 0);
+  const galleryImages = props.recent.filter((r) => r.image).slice(0, 12);
+
+  const photoBox = (required: boolean) =>
+    props.photos ? (
+      <div className="field">
+        <span className="field-label">
+          {required ? `Photo (${photo ? 1 : 0}/1)` : 'Photo to edit'}
+          {!required && <span> (optional)</span>}
+        </span>
+        {photo ? (
+          <div className="dropzone dropzone-filled">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={photo.url} alt="Your photo" />
+            <button type="button" className="dropzone-remove" aria-label="Remove the photo" onClick={() => setPhoto(null)}>
+              <Icon name="x" size={14} />
+            </button>
+          </div>
+        ) : (
+          <label
+            className="dropzone"
+            aria-disabled={!props.unlocked}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              if (props.unlocked) pickPhoto(e.dataTransfer.files?.[0] ?? null);
+            }}
+          >
+            <Icon name="imagePlus" size={22} strokeWidth={1.8} />
+            <span>{props.unlocked ? 'Drop a photo here or click to pick one' : 'Unlock to edit a photo'}</span>
+            <span className="dropzone-sub">JPEG, PNG or WebP, up to 8 MB</span>
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="sr-only"
+              disabled={!props.unlocked}
+              aria-label="Pick a photo to edit"
+              onChange={(e) => {
+                pickPhoto(e.target.files?.[0] ?? null);
+                e.target.value = '';
+              }}
+            />
+          </label>
+        )}
+        {photo && !editing && <p className="panel-hint">Your prompt now says what to change. The shape follows the photo.</p>}
+      </div>
+    ) : (
+      <div className="field">
+        <span className="field-label">{required ? 'Photo' : 'Photo to edit'}</span>
+        <div className="dropzone" aria-disabled>
+          <span>Photo edits are off here: fal is not set up on this server.</span>
+        </div>
+      </div>
+    );
 
   return (
     <div className="studio">
       <form
-        className="panel card"
+        className="studio-panel"
         onSubmit={(e) => {
           e.preventDefault();
           submit();
         }}
       >
+        {editing && (
+          <div>
+            <h1 className="serif-title">Edit a photo</h1>
+            <p className="panel-sub">Add a photo and say what to change. Edits run on fal.</p>
+          </div>
+        )}
+
+        {editing && photoBox(true)}
+        {editing && props.photos && galleryImages.length > 0 && (
+          <div className="gallery-pick">
+            <button type="button" className="wide-btn" aria-expanded={picking} disabled={!props.unlocked} onClick={() => setPicking((p) => !p)}>
+              <Icon name="image" size={14} />
+              Pick from your gallery
+            </button>
+            {picking && (
+              <div className="gallery-pick-grid">
+                {galleryImages.map((g) => (
+                  <button key={g.id} type="button" title={g.prompt} onClick={() => pickFromGallery(g)}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={g.image!.thumbUrl} alt={g.prompt} loading="lazy" />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="field">
           <label className="field-label" htmlFor="prompt">
-            Prompt <span>{prompt.length} / 1000</span>
+            Prompt
           </label>
           <div className="prompt-box">
             <textarea
               id="prompt"
-              className="textarea"
+              className="prompt-input"
               rows={4}
-              maxLength={1000}
-              placeholder={photo ? 'Say what to change, for example: make it a watercolor painting' : 'Describe the image you want'}
+              maxLength={MAX_PROMPT}
+              placeholder={photo || editing ? 'Say what to change, for example: make it a watercolor painting' : 'Describe the image you want'}
               value={prompt}
               onChange={(e) => {
                 setPrompt(e.target.value);
@@ -185,196 +309,186 @@ export function CreateStudio(props: {
               }}
             />
             <div className="prompt-tools">
-              {beforeEnhance !== null ? (
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => (setPrompt(beforeEnhance), setBeforeEnhance(null))}>
-                  Undo enhance
+              <span className="counter">
+                {prompt.length} / {MAX_PROMPT}
+              </span>
+              {beforeEnhance !== null && (
+                <button type="button" className="mini-btn" title="Put your own prompt back" onClick={() => usePrompt(beforeEnhance)}>
+                  <Icon name="undo" size={12} />
+                  Undo
                 </button>
-              ) : (
-                <span />
               )}
               <button
                 type="button"
-                className="btn btn-sm"
+                className="mini-btn"
                 disabled={!props.unlocked || enhancing || prompt.trim().length < 3}
                 title={props.unlocked ? 'Rewrite the prompt with more visual detail' : 'Unlock to use Enhance'}
                 onClick={enhance}
               >
-                {enhancing ? 'Enhancing…' : '✦ Enhance'}
+                <Icon name="wand" size={12} />
+                {enhancing ? 'Enhancing…' : 'Enhance'}
               </button>
             </div>
           </div>
-          <div className="chips" aria-label="Ideas">
-            {ideas.map((idea) => (
-              <button key={idea} type="button" className="chip chip-idea" title={idea} onClick={() => (setPrompt(idea), setBeforeEnhance(null))}>
-                {idea}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="field">
-          <span className="field-label">
-            Start from a photo <span>{props.photos ? 'optional' : 'off here'}</span>
-          </span>
-          {props.photos ? (
-            <div className="photo-row">
-              <label className="photo-drop" aria-disabled={!props.unlocked}>
-                {photo ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={photo.url} alt="Your photo" />
-                ) : (
-                  <span aria-hidden>＋</span>
-                )}
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  className="sr-only"
-                  disabled={!props.unlocked}
-                  aria-label={photo ? 'Pick a different photo' : 'Pick a photo to edit'}
-                  onChange={(e) => {
-                    pickPhoto(e.target.files?.[0] ?? null);
-                    e.target.value = '';
-                  }}
-                />
-              </label>
-              <div className="hint">
-                {photo ? (
-                  <>
-                    Your prompt says what to change. The shape is set to match the photo.{' '}
-                    <button type="button" className="link-btn" onClick={() => setPhoto(null)}>
-                      Remove the photo
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    Edit a photo of yours instead of starting from nothing (JPEG, PNG or WebP, up to 8 MB). Edits run on fal: {fastEdit.label} for most,{' '}
-                    {bestEdit.label} for text, fiddly objects or groups.
-                  </>
-                )}
-              </div>
-            </div>
-          ) : (
-            <div className="disabled-row">
-              <span aria-hidden>⊘</span>
-              <div>Needs image input. Singular has none (its edits endpoint answers HTTP 501), and fal is not set up on this server.</div>
+          {editing && (
+            <div className="idea-chips" aria-label="Ideas">
+              {PHOTO_IDEAS.map((idea) => (
+                <button key={idea} type="button" onClick={() => usePrompt(idea)}>
+                  {idea}
+                </button>
+              ))}
             </div>
           )}
         </div>
 
-        <div className="field">
-          <span className="field-label">
-            Style <span>{STYLES.find((s) => s.id === styleId)?.name}</span>
-          </span>
-          <div className="styles-grid" role="group" aria-label="Style">
-            {STYLES.map((s) => (
-              <button key={s.id} type="button" className="style-card" aria-pressed={styleId === s.id} onClick={() => setStyleId(s.id)} title={s.suffix || 'Your prompt as written'}>
-                {thumbs.has(s.id) ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={`/styles/${s.id}.webp`} alt="" loading="lazy" />
-                ) : (
-                  <div className="swatch" style={{ background: s.swatch }} />
-                )}
-                <span>{s.name}</span>
+        {!editing && (
+          <div className="field">
+            <span className="field-label field-label-icon">
+              <Icon name={recentPrompts.length > 0 ? 'history' : 'sparkles'} size={12} strokeWidth={2.2} />
+              {recentPrompts.length > 0 ? 'Recent' : 'Ideas'}
+            </span>
+            {(recentPrompts.length > 0 ? recentPrompts : IDEAS.slice(0, 3)).map((p) => (
+              <button key={p} type="button" className="recent-row" title={p} onClick={() => usePrompt(p)}>
+                {p}
               </button>
             ))}
           </div>
-        </div>
+        )}
 
-        <div className="field">
-          <span className="field-label">
-            Aspect ratio <span>all free</span>
-          </span>
-          <div className="chips" role="group" aria-label="Aspect ratio">
-            {ASPECTS.map((a) => (
-              <button key={a.id} type="button" className="chip" aria-pressed={aspect === a.id} onClick={() => setAspect(a.id)} title={a.label}>
-                <RatioIcon w={a.w} h={a.h} />
-                {a.id}
+        {!editing && (
+          <div className="field field-roomy">
+            <div className="field-row">
+              <span className="field-label">Style</span>
+              <button
+                type="button"
+                className="mini-btn"
+                onClick={() => {
+                  const pool = STYLES.filter((s) => s.id !== 'none' && s.id !== styleId);
+                  setStyleId(pool[Math.floor(Math.random() * pool.length)].id);
+                }}
+              >
+                <Icon name="shuffle" size={12} />
+                Surprise me
               </button>
-            ))}
+            </div>
+            <div className="search-box">
+              <Icon name="search" size={14} />
+              <input type="search" aria-label="Search styles" placeholder="Search styles" value={search} onChange={(e) => setSearch(e.target.value)} />
+            </div>
+            <div className="model-select" title={hint}>
+              <select aria-label="Model" value={choice} onChange={(e) => setChoice(e.target.value as Choice)}>
+                {choices.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+              <span className="model-select-side" aria-hidden>
+                {styles.length} {styles.length === 1 ? 'style' : 'styles'}
+                <Icon name="chevron" size={14} />
+              </span>
+            </div>
+            <div className="style-scroll">
+              <div className="style-grid" role="group" aria-label="Style">
+                {styles.map((s) => (
+                  <button key={s.id} type="button" className="style-tile" aria-pressed={styleId === s.id} onClick={() => setStyleId(s.id)} title={s.suffix || 'Your prompt as written'}>
+                    {thumbs.has(s.id) ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={`/styles/${s.id}.webp`} alt="" loading="lazy" />
+                    ) : (
+                      <span className="style-swatch" style={{ background: s.swatch }} />
+                    )}
+                    <span>{s.name}</span>
+                  </button>
+                ))}
+                {styles.length === 0 && <p className="panel-hint">No style matches “{search}”.</p>}
+              </div>
+            </div>
           </div>
-        </div>
+        )}
 
-        <div className="field">
-          <span className="field-label">Model</span>
-          <div className="segmented" role="group" aria-label="Model">
-            {choices.map((c) => (
-              <button key={c.id} type="button" aria-pressed={choice === c.id} onClick={() => setChoice(c.id)}>
-                {c.label}
-              </button>
-            ))}
+        {!editing && !photo && (
+          <div className="field">
+            <span className="field-label">Aspect ratio</span>
+            <div className="aspect-row" role="group" aria-label="Aspect ratio">
+              {ASPECTS.map((a) => (
+                <button key={a.id} type="button" className="aspect-btn" aria-pressed={aspect === a.id} onClick={() => setAspect(a.id)} title={a.label}>
+                  <span className="aspect-box">
+                    <RatioIcon w={a.w} h={a.h} />
+                  </span>
+                  {a.id}
+                </button>
+              ))}
+            </div>
           </div>
-          <p className="hint">{hint}</p>
-        </div>
+        )}
 
+        {!editing && photoBox(false)}
 
         {error && (
           <p className="error-text" role="alert">
             {error}
           </p>
         )}
-        {props.unlocked ? (
-          <button type="submit" className="btn btn-primary btn-big" disabled={busy}>
-            {busy ? (photo ? 'Uploading…' : 'Starting…') : photo ? 'Edit photo' : 'Create'}
-            <small>{photo ? estimateText(choice, { fast: fastEdit, best: bestEdit }, 'edit') : estimateText(choice, { fast, best }, 'image')}</small>
-          </button>
-        ) : (
-          <Link className="btn btn-primary btn-big" href="/unlock">
-            Unlock to create
-            <small>Browsing is open to everyone</small>
-          </Link>
-        )}
+        <div className="field">
+          {props.unlocked ? (
+            <button type="submit" className="go-btn" disabled={busy}>
+              <Icon name={photo ? 'pencil' : 'sparkles'} size={16} />
+              {busy ? (photo ? 'Uploading…' : 'Starting…') : photo ? 'Edit photo' : 'Create'}
+            </button>
+          ) : (
+            <Link className="go-btn" href="/unlock">
+              {editing ? 'Unlock to edit' : 'Unlock to create'}
+            </Link>
+          )}
+          <p className="go-note">{props.unlocked ? estimate : 'Browsing is open to everyone. Creating needs an access code.'}</p>
+        </div>
+        <p className="panel-fine">An independent study of the Dream app, not an official Dream product.</p>
       </form>
 
-      <div className="canvas">
-        {creation ? (
-          <CreationStage
-            c={creation}
-            serverOffset={serverOffset.current}
-            onRetry={() => submit({ prompt: creation.prompt })}
-            onSwitchFast={running && creation.model?.tier === 'best' && !creation.source && !photo ? () => submit({ prompt: creation.prompt, choice: 'fast' }) : undefined}
-          />
+      <section className="studio-main" aria-label={editing ? 'Your edits' : 'Your creations'}>
+        <div className="studio-head">
+          <div>
+            {editing ? <h2 className="serif-title">Your Edits</h2> : <h1 className="serif-title">Your Creations</h1>}
+            <p>
+              {doneCount > 0
+                ? `${doneCount} ${doneCount === 1 ? (editing ? 'edit' : 'image') : editing ? 'edits' : 'images'}, ${formatUsd(spent)} in all`
+                : editing
+                  ? 'Your edits will show up here'
+                  : 'Your images will show up here'}
+            </p>
+          </div>
+          {shown.length > 0 && <Link href="/gallery">Open the gallery</Link>}
+        </div>
+        {shown.length > 0 ? (
+          <div className="ccard-grid">
+            {shown.map((r) => {
+              const live = creation && r.id === creation.id;
+              return (
+                <CreationCard
+                  key={r.id}
+                  c={r}
+                  serverOffset={live ? serverOffset.current : 0}
+                  onRetry={live ? () => submit({ prompt: r.prompt }) : undefined}
+                  onSwitchFast={live && running && r.model?.tier === 'best' && !r.source ? () => submit({ prompt: r.prompt, choice: 'fast' }) : undefined}
+                />
+              );
+            })}
+          </div>
         ) : (
-          <div className="stage card">
-            <div className="stage-empty">
-              <h2>Write a prompt, pick a style, press Create</h2>
-              <p>
-                Each prompt goes to the model that suits it, and you see which one, why, how long it took and what it cost.
-                Below are renders from the first comparison run.
-              </p>
-            </div>
-            <div className="masonry">
-              {props.featured.slice(0, 6).map((f) => (
-                <Link key={f.id} href={`/creations/${f.id}`} className="tile">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={f.image?.thumbUrl} alt={f.prompt} loading="lazy" />
-                  <span className="tile-badge">{f.model?.label}</span>
-                </Link>
-              ))}
-            </div>
+          <div className="empty-box">
+            <span className="empty-icon">
+              <Icon name={editing ? 'pencil' : 'sparkles'} size={28} strokeWidth={1.6} />
+            </span>
+            <h2>{editing ? 'No edits yet' : 'No images yet'}</h2>
+            <p>
+              {editing
+                ? 'Add a photo, say what to change and press Edit photo. Each edit shows which model made it, why, how long it took and what it cost.'
+                : 'Write a prompt and press Create. Each image shows which model made it, why, how long it took and what it cost.'}
+            </p>
           </div>
         )}
-
-        {recent.length > 0 && (
-          <section className="section" aria-label="Your recent creations">
-            <div className="section-head">
-              <h2>Your recent creations</h2>
-              <Link href="/gallery">Gallery</Link>
-            </div>
-            <div className="strip">
-              {recent.map((r) => (
-                <Link key={r.id} href={`/creations/${r.id}`} className="tile" title={r.prompt}>
-                  {r.image ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={r.image.thumbUrl} alt={r.prompt} loading="lazy" />
-                  ) : (
-                    <span className="tile-state">{isPending(r) ? 'Rendering…' : r.status === 'blocked' ? 'Not made' : 'Failed'}</span>
-                  )}
-                </Link>
-              ))}
-            </div>
-          </section>
-        )}
-      </div>
+      </section>
     </div>
   );
 }

@@ -7,15 +7,15 @@ import { styleThumbs } from '@/lib/thumbs';
 export default async function CreatePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   const one = (k: string) => (typeof sp[k] === 'string' ? (sp[k] as string) : '');
-  const [{ unlocked }, { photos }, { creations: recent }, { creations: featured }] = await Promise.all([
+  const [{ unlocked }, { photos }, { creations: recent }] = await Promise.all([
     getSession(),
     getSettings(),
     api((c) => c.creations.mine({ query: { limit: '30' } })),
-    api((c) => c.creations.featured({ query: { limit: '6' } })),
   ]);
   const choice = one('model');
   return (
     <CreateStudio
+      mode="create"
       unlocked={unlocked}
       photos={photos}
       thumbs={styleThumbs()}
@@ -26,7 +26,6 @@ export default async function CreatePage({ searchParams }: { searchParams: Promi
         choice: choice === 'fast' || choice === 'best' ? choice : 'auto',
       }}
       recent={recent}
-      featured={featured}
     />
   );
 }

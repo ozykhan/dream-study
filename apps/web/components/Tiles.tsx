@@ -1,5 +1,7 @@
 import Link from 'next/link';
+import { formatSeconds } from '@dream-study/contract/models';
 import type { CreationView } from '@dream-study/contract/views';
+import { ModelPill } from './CreationCard';
 
 function stateText(c: CreationView): string {
   if (c.status === 'routing' || c.status === 'running') return 'Rendering…';
@@ -7,21 +9,24 @@ function stateText(c: CreationView): string {
   return 'Failed';
 }
 
-/** A masonry grid of creations; each tile keeps its image's shape. */
+/** A grid of square tiles, each with the model that made it and how long it took. */
 export function Tiles({ items, badge = true }: { items: ReadonlyArray<CreationView>; badge?: boolean }) {
   return (
-    <div className="masonry">
+    <div className="tile-grid">
       {items.map((c) => (
-        <Link key={c.id} href={`/creations/${c.id}`} className="tile" title={c.prompt}>
+        <Link key={c.id} href={`/creations/${c.id}`} className="tile-sq" title={c.prompt}>
           {c.image ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={c.image.thumbUrl} alt={c.prompt} width={c.image.width} height={c.image.height} loading="lazy" />
+            <img src={c.image.thumbUrl} alt={c.prompt} loading="lazy" />
           ) : (
-            <div style={{ aspectRatio: c.aspect.replace(':', ' / '), position: 'relative' }}>
-              <span className="tile-state">{stateText(c)}</span>
-            </div>
+            <span className="tile-state">{stateText(c)}</span>
           )}
-          {badge && c.model && <span className="tile-badge">{c.model.label}</span>}
+          {badge && (c.model || c.renderMs != null) && (
+            <span className="tile-chips">
+              <ModelPill c={c} />
+              {c.renderMs != null && <span className="tile-time">{formatSeconds(c.renderMs)}</span>}
+            </span>
+          )}
         </Link>
       ))}
     </div>

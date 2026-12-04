@@ -1,0 +1,58 @@
+'use client';
+
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
+import { BudgetLines } from './BudgetPill';
+import { Icon } from './Icon';
+
+const PAGES = [
+  { href: '/reimagine', label: 'Reimagine' },
+  { href: '/lab', label: 'Lab' },
+  { href: '/evals', label: 'Evals' },
+  { href: '/about', label: 'About' },
+];
+
+/** The round button on the right of the top bar, with the pages that are not tabs and what is left to spend. */
+export function ProfileMenu({ unlocked, repoUrl }: { unlocked: boolean; repoUrl: string }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const path = usePathname();
+
+  useEffect(() => setOpen(false), [path]);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', away);
+    return () => document.removeEventListener('mousedown', away);
+  }, [open]);
+
+  return (
+    <div className="profile" ref={box} onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}>
+      <button type="button" className="avatar" aria-label="Open the menu" aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((o) => !o)}>
+        <Icon name="user" size={18} />
+      </button>
+      {open && (
+        <div className="profile-pop" role="menu">
+          <div className="profile-head">{unlocked ? 'Unlocked: this browser can create' : 'Browsing as a guest'}</div>
+          <BudgetLines />
+          {!unlocked && (
+            <Link role="menuitem" href="/unlock" className="profile-item profile-strong">
+              Unlock with a code
+            </Link>
+          )}
+          {PAGES.map((p) => (
+            <Link key={p.href} role="menuitem" href={p.href} className="profile-item" aria-current={path.startsWith(p.href) ? 'page' : undefined}>
+              {p.label}
+            </Link>
+          ))}
+          <a role="menuitem" href={repoUrl} className="profile-item">
+            Source code
+          </a>
+        </div>
+      )}
+    </div>
+  );
+}

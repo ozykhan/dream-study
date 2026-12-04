@@ -6,9 +6,9 @@ Live demo: https://dream-study-vercel-proxy.vercel.app. Anyone can browse; makin
 
 ## What it does
 
-- **Create.** A prompt, a style, any aspect ratio, and Enhance (a small model adds detail to a short prompt). While an image renders, the page shows the model, the reason it was picked, and elapsed time against that model's typical time. The result shows its time and cost.
+- **Create.** A prompt, a style, any aspect ratio, and Enhance (a small model adds detail to a short prompt). While an image renders, its card in Your Creations shows the model, the reason it was picked, and elapsed time against that model's typical time. Each finished image shows its time and cost. The layout follows the Dream app's web Create screen (a settings panel on the left, your images on the right), with its own name, text, icons and style thumbnails (rendered on fal by `npm run style-thumbs`, about $0.17).
 - **Routing.** Most prompts go to FLUX.2 [dev] (about 10-22 s, 2.2 cents), text included. Prompts with an object whose structure is easy to get wrong (an instrument, a bicycle, a clock showing a time, a chess position, a named landmark) or with three or more people go to GPT Image 2 (about 33-42 s, 6.9 cents). Readable text used to send a prompt there too, until the evals below showed FLUX.2 [dev] spelling it right. Rules run first and cost nothing; a classifier (Claude Haiku 5.5) adds what rules can't see and is also the safety check. If the classifier fails, the rules decide. Auto, Fast and Best can be picked by hand, and the reason then says what Auto would have done.
-- **Start from a photo.** Edits a photo instead of rendering from nothing: FLUX.2 [dev] edit by default (2.4 cents), Nano Banana 2 (8 cents) when the edit needs text, a fiddly object or three or more people. Text still counts here, because the evals measured rendering from a prompt, not editing a photo. The classifier looks at a small copy of the photo too.
+- **Edit, or start from a photo on Create.** Edits a photo instead of rendering from nothing: FLUX.2 [dev] edit by default (2.4 cents), Nano Banana 2 (8 cents) when the edit needs text, a fiddly object or three or more people. Text still counts here, because the evals measured rendering from a prompt, not editing a photo. The classifier looks at a small copy of the photo too.
 - **Reimagine.** Remakes an old creation with today's models, with a before-and-after wipe. A small vision model first lists what the old image got wrong (garbled lettering, a malformed instrument, tangled hands), and the edit model is asked to fix exactly those things while keeping the composition.
 - **Gallery with albums.** There are no accounts: a browser's creations and albums belong to that browser.
 - **Lab.** One prompt on both models side by side, with what Auto would have picked.
@@ -69,6 +69,7 @@ Each reads keys from `.env` and prints what it spent.
 |---|---|---|
 | `npm run probe` | Checks sizes, the classifier and the classifier with a photo | about $0.12 |
 | `npm run reimagine-seeds` | Remakes the three Dream images on both fal edit models, with the critic | about $0.31 on fal |
+| `npm run style-thumbs` | Renders the style thumbnails in `apps/web/public/styles/` on fal, skipping styles that have one (`-- --only id,id` or `-- --force` to redo) | $0.012 a style, at most $0.25 a run |
 | `npm run eval` | The full eval. `-- --dry-run` prints the plan, `-- --only id,id` runs a few prompts. Resumes on the same day without paying twice, and stops at `EVAL_MAX_USD` (default $2.10) | about $2 |
 | `npm run eval:router` | Scores the router alone on the labelled prompts | under a cent |
 
