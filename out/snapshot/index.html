@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dream, refreshed</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1>Dream, refreshed</h1>
+      <p class="lede">One prompt, rendered side by side: the Dream app today next to modern models through Singular, with time and cost for each.</p>
+    </div>
+  </header>
+
+  <main>
+    <section class="composer" id="composer">
+      <div class="presets" id="presets" role="group" aria-label="Preset prompts"></div>
+      <form id="form">
+        <label for="prompt" class="sr-only">Prompt</label>
+        <textarea id="prompt" rows="2" placeholder="Describe an image, or pick a preset above"></textarea>
+        <button type="submit" id="go">Render side by side</button>
+      </form>
+      <p class="hint" id="hint"></p>
+    </section>
+
+    <section aria-live="polite">
+      <div class="run-head" id="run-head"></div>
+      <div class="lanes" id="lanes"></div>
+    </section>
+
+    <section class="history" id="history-section">
+      <h2>Earlier runs</h2>
+      <ul id="history"></ul>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>Built as a working note for IMPOSSIBLE. Dream has no public API, so its column uses app screenshots for the preset prompts.</p>
+  </footer>
+  <script src="snapshot.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
