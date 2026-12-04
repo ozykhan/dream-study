@@ -383,7 +383,7 @@ describe('the API itself', () => {
     process.env.WEB_URL = 'https://front.example/';
     try {
       const page = await call(request('/creations/abc?x=1'));
-      assert.equal(page.status, 308);
+      assert.equal(page.status, 307);
       assert.equal(page.res.headers.get('location'), 'https://front.example/creations/abc?x=1');
       assert.equal((await call(request('/'))).res.headers.get('location'), 'https://front.example/');
     } finally {

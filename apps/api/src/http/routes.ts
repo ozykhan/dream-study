@@ -24,8 +24,9 @@ const DocsRoute = HttpApiScalar.layer(Api, { path: '/api/docs' });
 
 /**
  * Anything outside /api: a page someone opened on the backend's URL. It moved to the frontend, so
- * send them there (308 keeps the method). Unknown /api paths get a JSON 404, never a redirect, so
- * the frontend's forwarding can't loop.
+ * send them there. 307 keeps the method, and browsers don't keep it for good the way they keep a
+ * 308, so a new WEB_URL takes effect at once. Unknown /api paths get a JSON 404, never a redirect,
+ * so the frontend's forwarding can't loop.
  */
 const toFrontend = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
@@ -33,7 +34,7 @@ const toFrontend = Effect.gen(function* () {
     return HttpServerResponse.jsonUnsafe({ error: 'not_found', message: 'No such endpoint. The list is at /api/docs.' }, { status: 404 });
   }
   const webUrl = yield* WebUrl.parse(liveEnv).pipe(Effect.orDie);
-  return HttpServerResponse.redirect(webUrl + request.url, { status: 308 });
+  return HttpServerResponse.redirect(webUrl + request.url, { status: 307 });
 });
 
 const FrontendRoutes = Layer.mergeAll(HttpRouter.add('*', '/', toFrontend), HttpRouter.add('*', '/*', toFrontend));
