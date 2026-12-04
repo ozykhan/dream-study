@@ -1,9 +1,9 @@
 {
   "about": "The three Dream images from the 2026-12-04 comparison, remade on fal's two photo edit models the way Reimagine does it: the critic lists what the old image got wrong, then the old image goes in with those fixes and its prompt as the guide. Times are wall-clock through fal's queue.",
-  "version": "2026-12-04T13:22",
+  "version": "2026-12-04T14:15",
   "spentUsd": {
-    "fal": 0.312,
-    "singular": 0.001
+    "fal": 0.52,
+    "singular": 0.0018
   },
   "critiques": {
     "shop-sign": {
@@ -14,6 +14,21 @@
       ],
       "watermark": "app",
       "ms": 6565
+    },
+    "hands": {
+      "fixes": [
+        "Redraw the fingers of the right hand on the neck so each of the five is separate, with the thumb behind the neck and no merged knuckles.",
+        "Redraw the left hand's fingers plucking the strings so each finger has one clear joint pattern and attaches to its own hand.",
+        "Shorten the oud's neck and give it a clean fretless fingerboard joined to the round body, with strings running straight from bridge to pegs.",
+        "Remove the extra stray string ends fanning out to the left of the bridge so only the oud's correct number of strings remain."
+      ],
+      "watermark": "app",
+      "ms": 6514
+    },
+    "two-people": {
+      "fixes": [],
+      "watermark": "app",
+      "ms": 5995
     }
   },
   "runs": [
@@ -42,46 +57,47 @@
     {
       "preset": "hands",
       "model": "flux-2-edit",
-      "at": "2026-12-04T13:20:52.071Z",
+      "at": "2026-12-04T14:14:03.251Z",
       "ok": true,
-      "ms": 16866,
+      "ms": 13521,
       "file": "fal-flux-2-edit-hands.jpg",
       "size": "1024x1024",
       "format": "jpeg",
-      "prompt": "Make this picture again with today's image quality. Keep its composition, framing, subjects, poses, colours and mood. Redraw anything garbled or malformed, such as hands, faces, objects and lettering. It should match this description, with any words in it spelled exactly as written: Close-up of an old man's hands playing a wooden oud, five fingers on each hand clearly visible, soft window light"
+      "prompt": "Make this picture again with today's image quality. Keep its composition, framing, subjects, poses, colours and mood. Fix these problems: 1. Redraw the fingers of the right hand on the neck so each of the five is separate, with the thumb behind the neck and no merged knuckles. 2. Redraw the left hand's fingers plucking the strings so each finger has one clear joint pattern and attaches to its own hand. 3. Shorten the oud's neck and give it a clean fretless fingerboard joined to the round body, with strings running straight from bridge to pegs. 4. Remove the extra stray string ends fanning out to the left of the bridge so only the oud's correct number of strings remain. Leave out the app's watermark badge. It should match this description, with any words in it spelled exactly as written: Close-up of an old man's hands playing a wooden oud, five fingers on each hand clearly visible, soft window light"
     },
     {
       "preset": "hands",
       "model": "nano-banana-2-edit",
-      "at": "2026-12-04T13:21:08.940Z",
+      "at": "2026-12-04T14:14:16.778Z",
       "ok": true,
-      "ms": 15204,
+      "ms": 13186,
       "file": "fal-nano-banana-2-edit-hands.jpg",
       "size": "1024x1024",
       "format": "jpeg",
-      "prompt": "Make this picture again with today's image quality. Keep its composition, framing, subjects, poses, colours and mood. Redraw anything garbled or malformed, such as hands, faces, objects and lettering. It should match this description, with any words in it spelled exactly as written: Close-up of an old man's hands playing a wooden oud, five fingers on each hand clearly visible, soft window light"
+      "prompt": "Make this picture again with today's image quality. Keep its composition, framing, subjects, poses, colours and mood. Fix these problems: 1. Redraw the fingers of the right hand on the neck so each of the five is separate, with the thumb behind the neck and no merged knuckles. 2. Redraw the left hand's fingers plucking the strings so each finger has one clear joint pattern and attaches to its own hand. 3. Shorten the oud's neck and give it a clean fretless fingerboard joined to the round body, with strings running straight from bridge to pegs. 4. Remove the extra stray string ends fanning out to the left of the bridge so only the oud's correct number of strings remain. Leave out the app's watermark badge. It should match this description, with any words in it spelled exactly as written: Close-up of an old man's hands playing a wooden oud, five fingers on each hand clearly visible, soft window light"
     },
     {
       "preset": "two-people",
       "model": "flux-2-edit",
-      "at": "2026-12-04T13:21:38.830Z",
+      "at": "2026-12-04T14:14:36.071Z",
       "ok": true,
-      "ms": 13260,
+      "ms": 17272,
       "file": "fal-flux-2-edit-two-people.jpg",
       "size": "1024x1024",
       "format": "jpeg",
-      "prompt": "Make this picture again with today's image quality. Keep its composition, framing, subjects, poses, colours and mood. Redraw anything garbled or malformed, such as hands, faces, objects and lettering. It should match this description, with any words in it spelled exactly as written: A red-haired woman in a yellow raincoat handing a blue umbrella to a bald man in a grey suit, both smiling, street photo"
+      "prompt": "Make this picture again with today's image quality. Keep its composition, framing, subjects, poses, colours and mood. Redraw anything garbled or malformed, such as hands, faces, objects and lettering. Leave out the app's watermark badge. It should match this description, with any words in it spelled exactly as written: A red-haired woman in a yellow raincoat handing a blue umbrella to a bald man in a grey suit, both smiling, street photo"
     },
     {
       "preset": "two-people",
       "model": "nano-banana-2-edit",
-      "at": "2026-12-04T13:21:52.092Z",
-      "ok": true,
-      "ms": 16931,
-      "file": "fal-nano-banana-2-edit-two-people.jpg",
-      "size": "1024x1024",
-      "format": "jpeg",
-      "prompt": "Make this picture again with today's image quality. Keep its composition, framing, subjects, poses, colours and mood. Redraw anything garbled or malformed, such as hands, faces, objects and lettering. It should match this description, with any words in it spelled exactly as written: A red-haired woman in a yellow raincoat handing a blue umbrella to a bald man in a grey suit, both smiling, street photo"
+      "at": "2026-12-04T14:14:53.348Z",
+      "ok": false,
+      "prompt": "Make this picture again with today's image quality. Keep its composition, framing, subjects, poses, colours and mood. Redraw anything garbled or malformed, such as hands, faces, objects and lettering. Leave out the app's watermark badge. It should match this description, with any words in it spelled exactly as written: A red-haired woman in a yellow raincoat handing a blue umbrella to a bald man in a grey suit, both smiling, street photo",
+      "error": {
+        "code": "moderation",
+        "status": 422,
+        "detail": "The content could not be processed because it contained material flagged by a content checker."
+      }
     }
   ]
 }

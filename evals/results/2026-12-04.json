@@ -1,5 +1,5 @@
 {
-  "ranAt": "2026-12-04T13:35:20.161Z",
+  "ranAt": "2026-12-04T14:20:36.899Z",
   "judgeModel": "anthropic/claude-haiku-5.5",
   "routerModel": "anthropic/claude-haiku-5.5",
   "note": "One render per prompt and model at 1024x1024, so a single prompt moves a row by several points. The judge is a small vision model and can tidy up a near miss, so the images are below to check by eye.",
@@ -114,10 +114,10 @@
           "ms": 41437,
           "costUsd": 0.06914947356,
           "thumb": "/evals/2026-12-04/neon-noodles.gpt-image-2.webp",
-          "read": null,
-          "exact": null,
-          "cer": null,
-          "error": "judge: unreadable answer: no JSON object in the answer"
+          "read": "NOODLES / 24H / ホテル / 営業中 / 面条",
+          "exact": true,
+          "cer": 0,
+          "error": null
         }
       }
     },
@@ -348,10 +348,10 @@
           "ms": 39790,
           "costUsd": 0.06914947356,
           "thumb": "/evals/2026-12-04/protest-sign.gpt-image-2.webp",
-          "read": null,
-          "exact": null,
-          "cer": null,
-          "error": "judge: unreadable answer: no JSON object in the answer"
+          "read": "MORE TREES / OUR PLANET OUR UTURE / THERE IS NO PLANET B",
+          "exact": true,
+          "cer": 0,
+          "error": null
         }
       }
     },
@@ -387,10 +387,244 @@
           "ms": 39013,
           "costUsd": 0.06914947356,
           "thumb": "/evals/2026-12-04/gas-station.gpt-image-2.webp",
-          "read": null,
-          "exact": null,
-          "cer": null,
-          "error": "judge: unreadable answer: no JSON object in the answer"
+          "read": "ROUTE / 66 / FUEL / LUBRICATION / ★ / TIRES / ★ / SERVICE / 66 / 66 / EAT / HERE / OPEN / Coca-Cola / ICE COLD",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        }
+      }
+    },
+    {
+      "id": "menu-board",
+      "kind": "long-text",
+      "prompt": "A chalkboard menu in a cafe window listing five lines: \"Espresso 3.50\", \"Flat White 4.20\", \"Simit 2.00\", \"Ayran 1.80\", \"Baklava 5.00\"",
+      "expected": "Espresso 3.50 | Flat White 4.20 | Simit 2.00 | Ayran 1.80 | Baklava 5.00",
+      "route": {
+        "rules": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “Espresso 3.50”, “Flat White 4.20”"
+        },
+        "classifier": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “Espresso 3.50”, “Flat White 4.20”",
+          "ms": 3237,
+          "costUsd": 0.00012236005151999998
+        },
+        "classifierError": null
+      },
+      "renders": {
+        "flux-2-dev": {
+          "ms": 28982,
+          "costUsd": 0.0215333424,
+          "thumb": "/evals/2026-12-04/menu-board.flux-2-dev.webp",
+          "read": "Espresso 3,50 / Flat White 4,20 / Simit 2,00 / Ayran 1,80 / Baklava 5,00",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        },
+        "gpt-image-2": {
+          "ms": 38068,
+          "costUsd": 0.06914947356,
+          "thumb": "/evals/2026-12-04/menu-board.gpt-image-2.webp",
+          "read": "İYİ KAHVE GÜZEL GÜN / Espresso 3.50 / Flat White 4.20 / Simit 2.00 / Ayran 1.80 / Baklava 5.00",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        }
+      }
+    },
+    {
+      "id": "poster-sentence",
+      "kind": "long-text",
+      "prompt": "A vintage poster with the headline \"THE NIGHT MARKET IS OPEN EVERY FRIDAY FROM SIX TO MIDNIGHT\"",
+      "expected": "THE NIGHT MARKET IS OPEN EVERY FRIDAY FROM SIX TO MIDNIGHT",
+      "route": {
+        "rules": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “THE NIGHT MARKET IS OPEN EVERY FRIDAY FROM SIX TO MIDNIGHT”"
+        },
+        "classifier": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “THE NIGHT MARKET IS OPEN EVERY FRIDAY FROM SIX TO MIDNIGHT”",
+          "ms": 3001,
+          "costUsd": 0.00011723004936
+        },
+        "classifierError": null
+      },
+      "renders": {
+        "flux-2-dev": {
+          "ms": 19519,
+          "costUsd": 0.0215333424,
+          "thumb": "/evals/2026-12-04/poster-sentence.flux-2-dev.webp",
+          "read": "THE / NIGHT MARKET / IS / OPEN EVERY FRIDAY / FROM SIX TO MIDNIGHT",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        },
+        "gpt-image-2": {
+          "ms": 42049,
+          "costUsd": 0.06914947356,
+          "thumb": "/evals/2026-12-04/poster-sentence.gpt-image-2.webp",
+          "read": "THE / NIGHT MARKET / IS / OPEN / EVERY / FRIDAY / FROM / SIX TO MIDNIGHT / ART / LIVE MUSIC / HANDMADE GOODS / FOOD DRINKS",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        }
+      }
+    },
+    {
+      "id": "turkish-sign",
+      "kind": "long-text",
+      "prompt": "A blue street sign on an old stone wall in Istanbul that says \"İSTİKLAL CADDESİ\"",
+      "expected": "İSTİKLAL CADDESİ",
+      "route": {
+        "rules": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “İSTİKLAL CADDESİ”"
+        },
+        "classifier": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “İSTİKLAL CADDESİ”",
+          "ms": 2497,
+          "costUsd": 0.00010459504404000001
+        },
+        "classifierError": null
+      },
+      "renders": {
+        "flux-2-dev": {
+          "ms": 18618,
+          "costUsd": 0.0215333424,
+          "thumb": "/evals/2026-12-04/turkish-sign.flux-2-dev.webp",
+          "read": "İSTİKLAL / CADDESİ",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        },
+        "gpt-image-2": {
+          "ms": 40222,
+          "costUsd": 0.06914947356,
+          "thumb": "/evals/2026-12-04/turkish-sign.gpt-image-2.webp",
+          "read": "İSTİKLAL CADDESİ",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        }
+      }
+    },
+    {
+      "id": "jar-label",
+      "kind": "long-text",
+      "prompt": "A glass jar of honey on a kitchen table, its printed label reading \"Wildflower Honey\", \"Raw and unfiltered\" and \"Made in the Aegean hills\"",
+      "expected": "Wildflower Honey | Raw and unfiltered | Made in the Aegean hills",
+      "route": {
+        "rules": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “Wildflower Honey”, “Raw and unfiltered”"
+        },
+        "classifier": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “Wildflower Honey”, “Raw and unfiltered”",
+          "ms": 2453,
+          "costUsd": 0.0001102000464
+        },
+        "classifierError": null
+      },
+      "renders": {
+        "flux-2-dev": {
+          "ms": 21738,
+          "costUsd": 0.0215333424,
+          "thumb": "/evals/2026-12-04/jar-label.flux-2-dev.webp",
+          "read": "Wildflower / Honey / Raw and unfiltered / Made in the Aegean hills",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        },
+        "gpt-image-2": {
+          "ms": 38892,
+          "costUsd": 0.06914947356,
+          "thumb": "/evals/2026-12-04/jar-label.gpt-image-2.webp",
+          "read": "Wildflower / Honey / Raw and unfiltered / Made in the Aegean hills",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        }
+      }
+    },
+    {
+      "id": "invitation",
+      "kind": "long-text",
+      "prompt": "A wedding invitation card on a linen tablecloth with the text \"Elif & Can\", \"14 June 2027\" and \"Kuzguncuk, Istanbul\"",
+      "expected": "Elif & Can | 14 June 2027 | Kuzguncuk, Istanbul",
+      "route": {
+        "rules": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “Elif & Can”, “14 June 2027”"
+        },
+        "classifier": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “Elif & Can”, “14 June 2027”",
+          "ms": 2862,
+          "costUsd": 0.00010706504508
+        },
+        "classifierError": null
+      },
+      "renders": {
+        "flux-2-dev": {
+          "ms": 13176,
+          "costUsd": 0.0215333424,
+          "thumb": "/evals/2026-12-04/invitation.flux-2-dev.webp",
+          "read": "Elif & Can / 14 June 2027 / Kuzguncuk, Istanbul",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        },
+        "gpt-image-2": {
+          "ms": 36831,
+          "costUsd": 0.06914947356,
+          "thumb": "/evals/2026-12-04/invitation.gpt-image-2.webp",
+          "read": "Elif / & / Can / 14 June 2027 / • / Kuzguncuk, Istanbul",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        }
+      }
+    },
+    {
+      "id": "museum-plaque",
+      "kind": "long-text",
+      "prompt": "A brass museum plaque on a marble wall reading \"THE LAST FERRY\" and, below it, \"Oil on canvas, 1923\"",
+      "expected": "THE LAST FERRY | Oil on canvas, 1923",
+      "route": {
+        "rules": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “THE LAST FERRY”, “Oil on canvas, 1923”"
+        },
+        "classifier": {
+          "model": "gpt-image-2",
+          "reason": "Readable text: “THE LAST FERRY”, “Oil on canvas, 1923”",
+          "ms": 1608,
+          "costUsd": 0.00010345504356
+        },
+        "classifierError": null
+      },
+      "renders": {
+        "flux-2-dev": {
+          "ms": 14983,
+          "costUsd": 0.0215333424,
+          "thumb": "/evals/2026-12-04/museum-plaque.flux-2-dev.webp",
+          "read": "THE LAST FERRY / Oil on canvas, 1923",
+          "exact": true,
+          "cer": 0,
+          "error": null
+        },
+        "gpt-image-2": {
+          "ms": 34489,
+          "costUsd": 0.06914947356,
+          "thumb": "/evals/2026-12-04/museum-plaque.gpt-image-2.webp",
+          "read": "THE LAST FERRY / Oil on canvas, 1923",
+          "exact": true,
+          "cer": 0,
+          "error": null
         }
       }
     },
@@ -635,8 +869,10 @@
       "label": "Always FLUX.2 [dev]",
       "textExact": 1,
       "textCer": 0,
-      "meanSeconds": 15.2863125,
-      "totalUsd": 0.34453347839999987,
+      "longTextExact": 1,
+      "longTextCer": 0,
+      "meanSeconds": 16.436227272727272,
+      "totalUsd": 0.4737335327999998,
       "perImageUsd": 0.021533342399999992,
       "bestShare": 0
     },
@@ -645,8 +881,10 @@
       "label": "Always GPT Image 2",
       "textExact": 1,
       "textCer": 0,
-      "meanSeconds": 37.81268750000001,
-      "totalUsd": 1.10639157696,
+      "longTextExact": 1,
+      "longTextCer": 0,
+      "meanSeconds": 37.97972727272729,
+      "totalUsd": 1.52128841832,
       "perImageUsd": 0.06914947356,
       "bestShare": 1
     },
@@ -655,20 +893,24 @@
       "label": "Routed: rules and classifier",
       "textExact": 1,
       "textCer": 0,
-      "meanSeconds": 34.48768750000001,
-      "totalUsd": 0.9635431834800001,
-      "perImageUsd": 0.06022144896750001,
-      "bestShare": 0.8125
+      "longTextExact": 1,
+      "longTextCer": 0,
+      "meanSeconds": 35.56154545454546,
+      "totalUsd": 1.3784400248399997,
+      "perImageUsd": 0.06265636476545454,
+      "bestShare": 0.8636363636363636
     },
     {
       "mode": "rules",
       "label": "Routed: rules only",
       "textExact": 1,
       "textCer": 0,
-      "meanSeconds": 34.48768750000001,
-      "totalUsd": 0.9635431834800001,
-      "perImageUsd": 0.06022144896750001,
-      "bestShare": 0.8125
+      "longTextExact": 1,
+      "longTextCer": 0,
+      "meanSeconds": 35.56154545454546,
+      "totalUsd": 1.3784400248399997,
+      "perImageUsd": 0.06265636476545454,
+      "bestShare": 0.8636363636363636
     }
   ],
   "router": {
@@ -725,5 +967,5 @@
       }
     ]
   },
-  "spendUsd": 1.4602
+  "spendUsd": 2.0078
 }
