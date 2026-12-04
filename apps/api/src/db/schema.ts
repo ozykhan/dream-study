@@ -179,6 +179,8 @@ export const chatMessages = pgTable(
 export type ChatRole = 'user' | 'agent' | 'start';
 export type ChatSettings = { styleId: string; aspect: string; model: ModelChoice };
 export type ChatMeta = {
+  /** Agent rows: the chips after this message (the ones sent, with any the message named), so a reload keeps them. */
+  chips?: ChatSettings;
   /** User rows: the photo sent with the message (an image id). */
   photoImageId?: string;
   /** Agent rows: the user row it answers. */

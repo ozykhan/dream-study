@@ -143,6 +143,16 @@ function currentSuggestions(rows: ChatMessage[]): string[] {
   return [];
 }
 
+/** The chips as the latest message left them; null before the first. */
+function currentChips(rows: ChatMessage[]): ChipsView | null {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i];
+    if (r.role === 'agent' && r.meta?.chips) return r.meta.chips;
+    if (r.role === 'user' && r.settings) return r.settings;
+  }
+  return null;
+}
+
 // ---------- checks ----------
 
 /** An earlier image the visitor clicked: theirs, and finished. Anything else is refused before spending. */
@@ -180,7 +190,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
             const visitorId = yield* knownVisitorId;
             if (!visitorId) return { messages: [], suggestions: [] };
             const rows = yield* conversationRows(visitorId, yield* currentConversation(visitorId));
-            return { messages: yield* chatViews(rows, visitorId), suggestions: currentSuggestions(rows) };
+            return { messages: yield* chatViews(rows, visitorId), suggestions: currentSuggestions(rows), chips: currentChips(rows) };
           }),
         ),
       )
@@ -308,6 +318,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
             }
 
             // 5. The agent message.
+            const chipsAfter: ChipsView = { ...chips, ...plan.named };
             const renders = !!creationId;
             const agentRow = {
               id: randomUUID(),
@@ -321,6 +332,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
               suggestions: renders ? plan.suggestions : [],
               meta: {
                 replyTo: userRow.id,
+                chips: chipsAfter,
                 ...(renders ? { subject: plan.subject, targetId: action === 'edit' ? (target?.id ?? null) : null } : {}),
                 ...(renders && plan.alternative ? { alternative: plan.alternative.action, alternativeTargetId: plan.alternative.targetId } : {}),
                 ...(plan.fallback ? { fallback: true } : {}),
@@ -330,7 +342,6 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
 
             const all = yield* conversationRows(who.visitorId, conversation);
             const views = yield* chatViews(all, who.visitorId);
-            const chipsAfter: ChipsView = { ...chips, ...plan.named };
             return {
               user: views.find((v) => v.id === userRow.id)!,
               agent: views.find((v) => v.id === agentRow.id)!,

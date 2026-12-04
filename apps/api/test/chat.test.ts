@@ -129,6 +129,9 @@ describe('chat actions', () => {
     assert.equal(agentCalls().length, 1);
     // The follow-ups for the fox stay.
     assert.deepEqual(r.json.suggestions, ['Make it night', 'Try it at 16:9', 'Add a ship']);
+    // A reload shows the chips as this message left them.
+    const chat = await call(request('/api/chat', { cookies: unlocked() }));
+    assert.deepEqual(chat.json.chips, { styleId: 'realistic', aspect: '16:9', model: 'auto' });
   });
 
   it('answers a question in words, with no render', async () => {
@@ -285,7 +288,7 @@ describe('chat fallbacks and safety', () => {
     assert.equal(mock.requests.length, 0);
     const chat = await call(request('/api/chat', { cookies: locked() }));
     assert.equal(chat.status, 200);
-    assert.deepEqual(chat.json, { messages: [], suggestions: [] });
+    assert.deepEqual(chat.json, { messages: [], suggestions: [], chips: null });
   });
 
   it('checks the message', async () => {
@@ -350,7 +353,7 @@ describe('chat conversations', () => {
     await finished(r.json.creationId);
     assert.equal((await call(request('/api/chat', { method: 'DELETE', cookies: unlocked() }))).status, 200);
     const chat = await call(request('/api/chat', { cookies: unlocked() }));
-    assert.deepEqual(chat.json, { messages: [], suggestions: [] });
+    assert.deepEqual(chat.json, { messages: [], suggestions: [], chips: null });
     // A second reset of an empty conversation writes nothing.
     await call(request('/api/chat', { method: 'DELETE', cookies: unlocked() }));
     const starts = (await (await getDb()).select().from(chatMessages)).filter((m) => m.role === 'start');

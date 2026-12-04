@@ -6,6 +6,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import sharp from 'sharp';
+import { mockImage } from './mock-image';
 
 export const TEST_FAL_KEY = 'test-fal-key';
 
@@ -36,9 +37,9 @@ async function result(job: Job): Promise<Reply> {
   const [w, h] = dims(job.endpoint, job.body);
   const nsfw = prompt.includes('[fal-flagged]') && isFlux(job.endpoint);
   // Small images keep tests fast; the ratio is what matters.
-  const bytes = await sharp({ create: { width: Math.round(w / 4), height: Math.round(h / 4), channels: 3, background: nsfw ? { r: 0, g: 0, b: 0 } : { r: 60, g: 120, b: 210 } } })
-    .jpeg({ quality: 80 })
-    .toBuffer();
+  const bytes = nsfw
+    ? await sharp({ create: { width: Math.round(w / 4), height: Math.round(h / 4), channels: 3, background: { r: 0, g: 0, b: 0 } } }).jpeg({ quality: 80 }).toBuffer()
+    : await mockImage(Math.round(w / 4), Math.round(h / 4), 'jpeg', prompt);
   const image = { url: `data:image/jpeg;base64,${bytes.toString('base64')}`, content_type: 'image/jpeg', width: w, height: h };
   return {
     status: 200,

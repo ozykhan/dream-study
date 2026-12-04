@@ -185,8 +185,15 @@ export const ChatMessageView = Schema.Struct({
 });
 export type ChatMessageView = typeof ChatMessageView.Type;
 
-/** The visitor's conversation, oldest first, and the follow-ups for the latest image (empty before the first). */
-export const ChatView = Schema.Struct({ messages: Schema.Array(ChatMessageView), suggestions: Schema.Array(Schema.String) });
+/**
+ * The visitor's conversation, oldest first, the follow-ups for the latest image (empty before the
+ * first) and the chips as the last message left them (null before the first message).
+ */
+export const ChatView = Schema.Struct({
+  messages: Schema.Array(ChatMessageView),
+  suggestions: Schema.Array(Schema.String),
+  chips: Schema.optional(Schema.NullOr(ChatChips)),
+});
 export type ChatView = typeof ChatView.Type;
 
 /** What sending a message returns: both new messages, the chips to show from now on, and the follow-ups. */

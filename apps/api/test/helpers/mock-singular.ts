@@ -4,7 +4,7 @@
 
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import sharp from 'sharp';
+import { mockImage } from './mock-image';
 
 export const TEST_KEY = 'test-key';
 
@@ -110,11 +110,6 @@ export function fakeAgent(content: string): string {
   });
 }
 
-async function solidImage(width: number, height: number, format: 'jpeg' | 'png'): Promise<Buffer> {
-  const img = sharp({ create: { width, height, channels: 3, background: { r: 210, g: 120, b: 60 } } });
-  return format === 'png' ? img.png().toBuffer() : img.jpeg({ quality: 80 }).toBuffer();
-}
-
 async function defaultImage(body: Record<string, unknown>): Promise<Reply> {
   const prompt = String(body.prompt ?? '');
   const size = String(body.size ?? '1024x1024');
@@ -136,7 +131,7 @@ async function defaultImage(body: Record<string, unknown>): Promise<Reply> {
   const format = body.model === 'gpt-image-2' ? 'png' : 'jpeg';
   // Small images keep tests fast; the ratio is what matters.
   const scale = 0.25;
-  const bytes = await solidImage(Math.round(w * scale), Math.round(h * scale), format);
+  const bytes = await mockImage(Math.round(w * scale), Math.round(h * scale), format, prompt);
   return { status: 200, body: { created: 1764847990, data: [{ b64_json: bytes.toString('base64') }] }, delayMs: delay ? Number(delay[1]) : 0 };
 }
 
