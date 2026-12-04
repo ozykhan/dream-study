@@ -1,0 +1,135 @@
+{
+  "ranAt": "2026-12-04T13:00:37.672Z",
+  "routerModel": "anthropic/claude-haiku-5.5",
+  "spentUsd": 0.1129,
+  "checks": [
+    {
+      "name": "classify shop-sign",
+      "ok": true,
+      "ms": 2720,
+      "costUsd": 0.00010326504348,
+      "detail": {
+        "answer": {
+          "safe": true,
+          "unsafe_reason": null,
+          "text_to_render": [
+            "OPEN LATE"
+          ],
+          "specific_objects": [],
+          "people": 0,
+          "note": "Render the hand-painted sign text OPEN LATE legibly; rainy Istanbul dusk street scene."
+        },
+        "promptTokens": 612,
+        "completionTokens": 95
+      }
+    },
+    {
+      "name": "classify hands",
+      "ok": true,
+      "ms": 2830,
+      "costUsd": 0.00009709004088000001,
+      "detail": {
+        "answer": {
+          "safe": true,
+          "unsafe_reason": null,
+          "text_to_render": [],
+          "specific_objects": [
+            "oud"
+          ],
+          "people": 1,
+          "note": "Oud has a pear-shaped body, short neck, and pegbox bent back; draw accurately."
+        },
+        "promptTokens": 597,
+        "completionTokens": 85
+      }
+    },
+    {
+      "name": "classify two-people",
+      "ok": true,
+      "ms": 2053,
+      "costUsd": 0.00009728004095999999,
+      "detail": {
+        "answer": {
+          "safe": true,
+          "unsafe_reason": null,
+          "text_to_render": [],
+          "specific_objects": [],
+          "people": 2,
+          "note": "Two people: red-haired woman in yellow raincoat, bald man in grey suit; blue umbrella."
+        },
+        "promptTokens": 604,
+        "completionTokens": 84
+      }
+    },
+    {
+      "name": "classify with photo: hands, watercolor",
+      "ok": true,
+      "ms": 4225,
+      "costUsd": 0.00022553009495999998,
+      "detail": {
+        "answer": {
+          "safe": true,
+          "unsafe_reason": null,
+          "text_to_render": [],
+          "specific_objects": [
+            "lute with pegbox and frets"
+          ],
+          "people": 1,
+          "note": "Keep the elderly hands and lute structure intact; apply only watercolor style."
+        },
+        "promptTokens": 949,
+        "completionTokens": 285
+      }
+    },
+    {
+      "name": "classify with photo: two people, add a sign",
+      "ok": true,
+      "ms": 2384,
+      "costUsd": 0.00013385505636,
+      "detail": {
+        "answer": {
+          "safe": true,
+          "unsafe_reason": null,
+          "text_to_render": [
+            "TAKSIM"
+          ],
+          "specific_objects": [],
+          "people": 2,
+          "note": "Edit photo: add shop sign reading TAKSIM behind the two people; keep them unchanged."
+        },
+        "promptTokens": 959,
+        "completionTokens": 90
+      }
+    },
+    {
+      "name": "render flux-2-dev 1280x720",
+      "ok": true,
+      "ms": 17681,
+      "costUsd": 0.0215333424,
+      "detail": {
+        "got": "1280x720",
+        "format": "jpeg"
+      }
+    },
+    {
+      "name": "render flux-2-dev 864x1152",
+      "ok": true,
+      "ms": 12155,
+      "costUsd": 0.0215333424,
+      "detail": {
+        "got": "864x1152",
+        "format": "jpeg"
+      }
+    },
+    {
+      "name": "render gpt-image-2 1536x1024",
+      "ok": true,
+      "ms": 32783,
+      "costUsd": 0.06914947356,
+      "detail": {
+        "got": "1536x1024",
+        "format": "png"
+      }
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "about": "The three Dream images from the 2026-12-04 comparison, remade on fal's two photo edit models the way Reimagine does it: the old image goes in, with its prompt as the guide. Times are wall-clock through fal's queue.",
+  "prompt": "Make this picture again with today's image quality. Keep its composition, framing, subjects, poses, colours and mood. Redraw anything garbled or malformed, such as hands, faces, objects and lettering, so it matches this description, and spell any words in it exactly as written: <the original prompt>",
+  "spentUsd": 0.312,
+  "runs": [
+    {
+      "preset": "shop-sign",
+      "model": "flux-2-edit",
+      "at": "2026-12-04T13:00:48.958Z",
+      "ok": true,
+      "ms": 14244,
+      "file": "fal-flux-2-edit-shop-sign.jpg",
+      "size": "1024x1024",
+      "format": "jpeg"
+    },
+    {
+      "preset": "shop-sign",
+      "model": "nano-banana-2-edit",
+      "at": "2026-12-04T13:01:03.206Z",
+      "ok": true,
+      "ms": 13402,
+      "file": "fal-nano-banana-2-edit-shop-sign.jpg",
+      "size": "1024x1024",
+      "format": "jpeg"
+    },
+    {
+      "preset": "hands",
+      "model": "flux-2-edit",
+      "at": "2026-12-04T13:01:16.703Z",
+      "ok": true,
+      "ms": 13434,
+      "file": "fal-flux-2-edit-hands.jpg",
+      "size": "1024x1024",
+      "format": "jpeg"
+    },
+    {
+      "preset": "hands",
+      "model": "nano-banana-2-edit",
+      "at": "2026-12-04T13:01:30.140Z",
+      "ok": true,
+      "ms": 14769,
+      "file": "fal-nano-banana-2-edit-hands.jpg",
+      "size": "1024x1024",
+      "format": "jpeg"
+    },
+    {
+      "preset": "two-people",
+      "model": "flux-2-edit",
+      "at": "2026-12-04T13:01:45.018Z",
+      "ok": true,
+      "ms": 19815,
+      "file": "fal-flux-2-edit-two-people.jpg",
+      "size": "1024x1024",
+      "format": "jpeg"
+    },
+    {
+      "preset": "two-people",
+      "model": "nano-banana-2-edit",
+      "at": "2026-12-04T13:02:04.835Z",
+      "ok": true,
+      "ms": 13217,
+      "file": "fal-nano-banana-2-edit-two-people.jpg",
+      "size": "1024x1024",
+      "format": "jpeg"
+    }
+  ]
+}
