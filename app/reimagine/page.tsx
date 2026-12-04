@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { ReimagineCard, ReimagineForm } from '@/components/Reimagine';
+import { photosEnabled } from '@/lib/actions';
 import { listReimaginings } from '@/lib/queries';
 import { getSession } from '@/lib/session';
 
@@ -22,7 +23,7 @@ export default async function ReimaginePage() {
         </div>
       </div>
       <div style={{ display: 'grid', gap: 18 }}>
-        <ReimagineForm unlocked={unlocked} />
+        <ReimagineForm unlocked={unlocked} photos={photosEnabled()} />
         {mine.length > 0 && (
           <section className="section" aria-label="Yours">
             <h2>Yours</h2>

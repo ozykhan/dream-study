@@ -49,3 +49,11 @@ export const IDEAS: string[] = [
   'An astronaut tending a vegetable garden on Mars',
   'A street musician playing a saz on the Galata Bridge at sunrise',
 ];
+
+/** Edits to try on a photo of your own. */
+export const PHOTO_IDEAS: string[] = [
+  'Make it a watercolor painting',
+  'Turn it into a starry night scene',
+  'Make it look like a 1970s film photo',
+  'Add a hand-painted sign that says "OPEN LATE"',
+];

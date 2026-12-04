@@ -14,7 +14,7 @@ function ratioOf(aspect: string): string {
 export function ModelChip({ c }: { c: Pick<CreationView, 'model'> }) {
   if (!c.model) return null;
   return (
-    <span className="model-chip" title={`${c.model.label} by ${c.model.maker}`}>
+    <span className="model-chip" title={`${c.model.label} by ${c.model.maker}, through ${c.model.provider === 'fal' ? 'fal' : 'Singular'}`}>
       <span className="tier-dot" data-tier={c.model.tier} aria-hidden />
       {c.model.label}
     </span>
@@ -30,7 +30,7 @@ export function Facts({ c }: { c: CreationView }) {
         </span>
       )}
       {c.status === 'done' && (
-        <span title="Singular's catalog price; Singular returns no cost with an image">
+        <span title={c.model?.provider === 'fal' ? "fal's list price; fal returns no cost with an image" : "Singular's catalog price; Singular returns no cost with an image"}>
           Cost <b>{formatUsd(c.costUsd)}</b>
         </span>
       )}
@@ -47,9 +47,21 @@ export function Facts({ c }: { c: CreationView }) {
 }
 
 function statusText(c: CreationView): string {
-  if (c.status === 'routing') return 'Checking the prompt and choosing a model';
-  if (c.status === 'running') return `Rendering with ${c.model?.label ?? 'the model'}`;
+  if (c.status === 'routing') return c.source ? 'Checking the photo and prompt, and choosing a model' : 'Checking the prompt and choosing a model';
+  if (c.status === 'running') return `${c.source ? 'Editing' : 'Rendering'} with ${c.model?.label ?? 'the model'}`;
   return '';
+}
+
+/** The photo an edit started from, small, next to the model. */
+export function SourceChip({ c }: { c: Pick<CreationView, 'source' | 'kind'> }) {
+  if (!c.source) return null;
+  return (
+    <a className="source-chip" href={c.source.url} target="_blank" rel="noreferrer" title="Open the photo it started from">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={c.source.thumbUrl} alt="" />
+      {c.kind === 'reimagine' ? 'From the old image' : 'From your photo'}
+    </a>
+  );
 }
 
 export function CreationStage({
@@ -68,7 +80,7 @@ export function CreationStage({
   const elapsed = elapsedMs(c, now, serverOffset);
   const hi = c.expectedSeconds?.[1] ?? 30;
   const progress = c.status === 'running' ? Math.min(0.95, elapsed / (hi * 1000)) : 0.04;
-  const slow = c.status === 'running' && c.model?.tier === 'best';
+  const slow = c.status === 'running' && c.model?.tier === 'best' && c.model.provider === 'singular';
 
   return (
     <div className="stage card" aria-live="polite">
@@ -109,6 +121,7 @@ export function CreationStage({
       </div>
 
       <div className="meta-row">
+        <SourceChip c={c} />
         <ModelChip c={c} />
         {c.routeReason && <span className="reason">{c.routeReason}</span>}
       </div>

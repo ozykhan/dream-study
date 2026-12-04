@@ -16,7 +16,7 @@ export function config() {
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean),
-    /** Hard stop on Singular spend per UTC day, images and chat calls together. */
+    /** Hard stop on Singular spend per UTC day, images and chat calls together. fal has its own caps below. */
     dailyCapUsd: num('DAILY_SPEND_CAP_USD', 2),
     /** Hard stop on all Singular spend by this app, ever, so it can't drain the balance. */
     totalCapUsd: num('TOTAL_SPEND_CAP_USD', 5),
@@ -24,6 +24,12 @@ export function config() {
     hourlyImageLimit: num('HOURLY_IMAGE_LIMIT', 30),
     /** Renders in flight across the whole app. */
     maxInFlight: num('MAX_IN_FLIGHT', 6),
+    /** fal runs the photo edits (Singular has no image input). With no key, photo input is off. */
+    falApiKey: process.env.FAL_KEY || '',
+    falQueueUrl: (process.env.FAL_QUEUE_URL || 'https://queue.fal.run').replace(/\/$/, ''),
+    /** Hard stops on fal spend, per UTC day and in total, kept apart from Singular's. */
+    falDailyCapUsd: num('FAL_DAILY_SPEND_CAP_USD', 1),
+    falTotalCapUsd: num('FAL_TOTAL_SPEND_CAP_USD', 3),
     routerModel: process.env.ROUTER_MODEL || 'anthropic/claude-haiku-5.5',
     imageTimeoutMs: num('IMAGE_TIMEOUT_MS', 180_000),
     chatTimeoutMs: num('CHAT_TIMEOUT_MS', 15_000),

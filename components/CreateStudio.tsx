@@ -1,10 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useMemo, useState } from 'react';
-import { ASPECTS, type AspectId } from '@/lib/aspect';
-import { formatUsd, IMAGE_MODELS } from '@/lib/models';
-import { IDEAS } from '@/lib/presets';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ASPECTS, closestAspect, type AspectId } from '@/lib/aspect';
+import { EDIT_MODELS, formatUsd, IMAGE_MODELS } from '@/lib/models';
+import { IDEAS, PHOTO_IDEAS } from '@/lib/presets';
 import { STYLES } from '@/lib/styles';
 import type { CreationView } from '@/lib/views';
 import { refreshBudget } from './BudgetPill';
@@ -15,22 +15,38 @@ type Choice = 'auto' | 'fast' | 'best';
 
 const fast = IMAGE_MODELS['flux-2-dev'];
 const best = IMAGE_MODELS['gpt-image-2'];
+const fastEdit = EDIT_MODELS['flux-2-edit'];
+const bestEdit = EDIT_MODELS['nano-banana-2-edit'];
+const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 
-const CHOICES: Array<{ id: Choice; label: string; hint: string }> = [
-  {
-    id: 'auto',
-    label: 'Auto',
-    hint: `Picks per prompt: ${fast.label} for most images, ${best.label} when the image needs readable text, a fiddly object such as an instrument, or three or more people.`,
-  },
-  { id: 'fast', label: 'Fast', hint: `${fast.label}: about ${fast.measuredSeconds[0]}-${fast.measuredSeconds[1]} s and ${formatUsd(fast.pricePerImageUsd)} an image.` },
-  { id: 'best', label: 'Best', hint: `${best.label}: about ${best.measuredSeconds[0]}-${best.measuredSeconds[1]} s and ${formatUsd(best.pricePerImageUsd)} an image.` },
-];
+type Pair = { fast: { label: string; measuredSeconds: [number, number]; pricePerImageUsd: number }; best: Pair['fast'] };
 
-function estimateText(choice: Choice): string {
-  if (choice === 'fast') return `About ${fast.measuredSeconds[1]} s · ${formatUsd(fast.pricePerImageUsd)}`;
-  if (choice === 'best') return `Up to ${best.measuredSeconds[1]} s · ${formatUsd(best.pricePerImageUsd)}`;
-  return `${formatUsd(fast.pricePerImageUsd)} in about ${fast.measuredSeconds[1]} s, or ${formatUsd(best.pricePerImageUsd)} for text`;
+function choicesFor(m: Pair, what: 'image' | 'edit'): Array<{ id: Choice; label: string; hint: string }> {
+  const range = (x: Pair['fast']) => `about ${x.measuredSeconds[0]}-${x.measuredSeconds[1]} s and ${formatUsd(x.pricePerImageUsd)} an ${what === 'edit' ? 'edit' : 'image'}`;
+  return [
+    {
+      id: 'auto',
+      label: 'Auto',
+      hint:
+        what === 'edit'
+          ? `Picks per edit: ${m.fast.label} for most edits, ${m.best.label} when the edit needs readable text, a fiddly object such as an instrument, or three or more people.`
+          : `Picks per prompt: ${m.fast.label} for most images, ${m.best.label} when the image needs readable text, a fiddly object such as an instrument, or three or more people.`,
+    },
+    { id: 'fast', label: 'Fast', hint: `${m.fast.label}: ${range(m.fast)}.` },
+    { id: 'best', label: 'Best', hint: `${m.best.label}: ${range(m.best)}.` },
+  ];
 }
+
+const CHOICES = choicesFor({ fast, best }, 'image');
+const EDIT_CHOICES = choicesFor({ fast: fastEdit, best: bestEdit }, 'edit');
+
+function estimateText(choice: Choice, m: Pair): string {
+  if (choice === 'fast') return `About ${m.fast.measuredSeconds[1]} s · ${formatUsd(m.fast.pricePerImageUsd)}`;
+  if (choice === 'best') return `Up to ${m.best.measuredSeconds[1]} s · ${formatUsd(m.best.pricePerImageUsd)}`;
+  return `${formatUsd(m.fast.pricePerImageUsd)} in about ${m.fast.measuredSeconds[1]} s, or ${formatUsd(m.best.pricePerImageUsd)} for text`;
+}
+
+type Photo = { file: File; url: string };
 
 function RatioIcon({ w, h }: { w: number; h: number }) {
   const scale = 14 / Math.max(w, h);
@@ -39,6 +55,8 @@ function RatioIcon({ w, h }: { w: number; h: number }) {
 
 export function CreateStudio(props: {
   unlocked: boolean;
+  /** Photo input is on (the server has a fal key). */
+  photos: boolean;
   thumbs: string[];
   initial: { prompt: string; styleId: string; aspect: AspectId; choice: Choice };
   recent: CreationView[];
@@ -54,7 +72,26 @@ export function CreateStudio(props: {
   const [beforeEnhance, setBeforeEnhance] = useState<string | null>(null);
   const [started, setStarted] = useState<CreationView | null>(null);
   const [recent, setRecent] = useState(props.recent);
+  const [photo, setPhoto] = useState<Photo | null>(null);
   const thumbs = useMemo(() => new Set(props.thumbs), [props.thumbs]);
+  useEffect(() => () => (photo ? URL.revokeObjectURL(photo.url) : undefined), [photo]);
+
+  function pickPhoto(file: File | null) {
+    setError('');
+    if (!file) return;
+    if (file.size > MAX_PHOTO_BYTES) return setError('Keep the photo under 8 MB.');
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      setPhoto({ file, url });
+      setAspect(closestAspect(img.naturalWidth, img.naturalHeight));
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      setError("That file couldn't be read as an image. Use a JPEG, PNG or WebP.");
+    };
+    img.src = url;
+  }
 
   const onSettled = useCallback((c: CreationView) => {
     setRecent((list) => [c, ...list.filter((x) => x.id !== c.id)].slice(0, 30));
@@ -65,10 +102,19 @@ export function CreateStudio(props: {
   async function submit(override?: Partial<{ prompt: string; choice: Choice }>) {
     setError('');
     const body = { prompt: override?.prompt ?? prompt, styleId, aspect, model: override?.choice ?? choice };
-    if (body.prompt.trim().length < 3) return setError('Write a few words first.');
+    if (body.prompt.trim().length < 3) return setError(photo ? 'Say what to change first.' : 'Write a few words first.');
     setBusy(true);
     try {
-      const res = await fetch('/api/creations', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      let init: RequestInit;
+      if (photo) {
+        const form = new FormData();
+        form.set('image', photo.file);
+        for (const [k, v] of Object.entries(body)) form.set(k, v);
+        init = { method: 'POST', body: form };
+      } else {
+        init = { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
+      }
+      const res = await fetch('/api/creations', init);
       const j = await res.json().catch(() => null);
       if (!res.ok) {
         setError(j?.message ?? 'Something went wrong.');
@@ -98,7 +144,9 @@ export function CreateStudio(props: {
   }
 
   const running = isPending(creation);
-  const hint = CHOICES.find((c) => c.id === choice)!.hint;
+  const choices = photo ? EDIT_CHOICES : CHOICES;
+  const hint = choices.find((c) => c.id === choice)!.hint;
+  const ideas = photo ? PHOTO_IDEAS : IDEAS.slice(0, 4);
 
   return (
     <div className="studio">
@@ -119,7 +167,7 @@ export function CreateStudio(props: {
               className="textarea"
               rows={4}
               maxLength={1000}
-              placeholder="Describe the image you want"
+              placeholder={photo ? 'Say what to change, for example: make it a watercolor painting' : 'Describe the image you want'}
               value={prompt}
               onChange={(e) => {
                 setPrompt(e.target.value);
@@ -152,12 +200,61 @@ export function CreateStudio(props: {
             </div>
           </div>
           <div className="chips" aria-label="Ideas">
-            {IDEAS.slice(0, 4).map((idea) => (
+            {ideas.map((idea) => (
               <button key={idea} type="button" className="chip chip-idea" title={idea} onClick={() => (setPrompt(idea), setBeforeEnhance(null))}>
                 {idea}
               </button>
             ))}
           </div>
+        </div>
+
+        <div className="field">
+          <span className="field-label">
+            Start from a photo <span>{props.photos ? 'optional' : 'off here'}</span>
+          </span>
+          {props.photos ? (
+            <div className="photo-row">
+              <label className="photo-drop" aria-disabled={!props.unlocked}>
+                {photo ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={photo.url} alt="Your photo" />
+                ) : (
+                  <span aria-hidden>＋</span>
+                )}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="sr-only"
+                  disabled={!props.unlocked}
+                  aria-label={photo ? 'Pick a different photo' : 'Pick a photo to edit'}
+                  onChange={(e) => {
+                    pickPhoto(e.target.files?.[0] ?? null);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              <div className="hint">
+                {photo ? (
+                  <>
+                    Your prompt says what to change. The shape is set to match the photo.{' '}
+                    <button type="button" className="link-btn" onClick={() => setPhoto(null)}>
+                      Remove the photo
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    Edit a photo of yours instead of starting from nothing (JPEG, PNG or WebP, up to 8 MB). Edits run on fal: {fastEdit.label} for most,{' '}
+                    {bestEdit.label} for text, fiddly objects or groups.
+                  </>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="disabled-row">
+              <span aria-hidden>⊘</span>
+              <div>Needs image input. Singular has none (its edits endpoint answers HTTP 501), and fal is not set up on this server.</div>
+            </div>
+          )}
         </div>
 
         <div className="field">
@@ -196,7 +293,7 @@ export function CreateStudio(props: {
         <div className="field">
           <span className="field-label">Model</span>
           <div className="segmented" role="group" aria-label="Model">
-            {CHOICES.map((c) => (
+            {choices.map((c) => (
               <button key={c.id} type="button" aria-pressed={choice === c.id} onClick={() => setChoice(c.id)}>
                 {c.label}
               </button>
@@ -205,13 +302,6 @@ export function CreateStudio(props: {
           <p className="hint">{hint}</p>
         </div>
 
-        <div className="disabled-row">
-          <span aria-hidden>⊘</span>
-          <div>
-            <strong>Start from a photo</strong>
-            Needs image input, and Singular has none yet: its edits endpoint answers HTTP 501.
-          </div>
-        </div>
 
         {error && (
           <p className="error-text" role="alert">
@@ -220,8 +310,8 @@ export function CreateStudio(props: {
         )}
         {props.unlocked ? (
           <button type="submit" className="btn btn-primary btn-big" disabled={busy}>
-            {busy ? 'Starting…' : 'Create'}
-            <small>{estimateText(choice)}</small>
+            {busy ? (photo ? 'Uploading…' : 'Starting…') : photo ? 'Edit photo' : 'Create'}
+            <small>{estimateText(choice, photo ? { fast: fastEdit, best: bestEdit } : { fast, best })}</small>
           </button>
         ) : (
           <Link className="btn btn-primary btn-big" href="/unlock">
@@ -237,7 +327,7 @@ export function CreateStudio(props: {
             c={creation}
             serverOffset={serverOffset.current}
             onRetry={() => submit({ prompt: creation.prompt })}
-            onSwitchFast={running && creation.model?.tier === 'best' ? () => submit({ prompt: creation.prompt, choice: 'fast' }) : undefined}
+            onSwitchFast={running && creation.model?.tier === 'best' && !creation.source && !photo ? () => submit({ prompt: creation.prompt, choice: 'fast' }) : undefined}
           />
         ) : (
           <div className="stage card">

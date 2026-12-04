@@ -1,3 +1,4 @@
+import type { Provider } from '../models';
 import {
   boolean,
   customType,
@@ -45,6 +46,10 @@ export const creations = pgTable(
     finalPrompt: text('final_prompt').notNull(),
     aspect: text('aspect').notNull().default('1:1'),
     requested: text('requested').$type<ModelChoice>().notNull().default('auto'),
+    /** Who renders it: Singular for prompts, fal for photo edits. Spend caps are per provider. */
+    provider: text('provider').$type<Provider>().notNull().default('singular'),
+    /** The photo an edit starts from (an image id); null for renders from a prompt alone. */
+    sourceImageId: text('source_image_id'),
     model: text('model'),
     routeSource: text('route_source').$type<RouteSource>(),
     routeReason: text('route_reason'),

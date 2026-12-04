@@ -3,7 +3,8 @@ import { describe, it } from 'node:test';
 import sharp from 'sharp';
 import { accessToken } from '@/lib/access';
 import { cropBox, planSize } from '@/lib/aspect';
-import { prepareImage, sniffImageType } from '@/lib/images';
+import { buildEditInput, classifyFal, decodeDataUri, toDataUri } from '@/lib/fal';
+import { editSourceUri, prepareImage, sniffImageType } from '@/lib/images';
 import { chatCostUsd, formatSeconds, formatUsd, IMAGE_MODELS } from '@/lib/models';
 import { decide, ruleSignals } from '@/lib/router';
 import { checkPromptRules } from '@/lib/safety';
@@ -138,5 +139,54 @@ describe('small helpers', () => {
   it('makes access tokens that differ per code', () => {
     assert.notEqual(accessToken('a'), accessToken('b'));
     assert.equal(accessToken('a'), accessToken('a'));
+  });
+});
+
+describe('fal', () => {
+  it('reads fal error answers', () => {
+    const policy = JSON.stringify({ detail: [{ loc: ['body', 'prompt'], msg: 'violates content policy', type: 'content_policy_violation' }] });
+    assert.equal(classifyFal(422, policy).code, 'moderation');
+    assert.equal(classifyFal(403, JSON.stringify({ detail: 'User is locked. Reason: Exhausted balance.' })).code, 'balance');
+    assert.equal(classifyFal(403, JSON.stringify({ detail: 'Permission denied', type: 'permission_denied' })).code, 'auth');
+    assert.equal(classifyFal(401, JSON.stringify({ detail: 'The credentials are not valid' })).code, 'auth');
+    assert.equal(classifyFal(429, JSON.stringify({ detail: 'Too many', type: 'concurrent_requests_limit' })).code, 'rate_limited');
+    assert.equal(classifyFal(422, JSON.stringify({ detail: [{ msg: 'Image too large', type: 'image_too_large' }] })).code, 'too_large');
+    assert.equal(classifyFal(422, JSON.stringify({ detail: [{ msg: 'bad value', type: 'value_error' }] })).code, 'bad_request');
+    assert.equal(classifyFal(504, JSON.stringify({ detail: 'timed out', error_type: 'request_timeout' })).code, 'timeout');
+    assert.equal(classifyFal(500, 'oops').code, 'upstream');
+    assert.equal(classifyFal(422, policy).detail, 'violates content policy');
+  });
+
+  it('round-trips data URIs', () => {
+    const bytes = Buffer.from([0xff, 0xd8, 0xff, 0x00, 0x10, 0x20]);
+    assert.deepEqual(decodeDataUri(toDataUri(bytes, 'image/jpeg')), bytes);
+    assert.equal(decodeDataUri('https://v3.fal.media/files/x.jpg'), null);
+  });
+
+  it('asks FLUX.2 edit for an exact size and Nano Banana 2 for a ratio', () => {
+    const flux = buildEditInput('flux-2-edit', { prompt: 'p', imageUri: 'data:image/jpeg;base64,AA==', aspect: '16:9' });
+    assert.deepEqual(flux.image_size, { width: 1280, height: 720 });
+    assert.deepEqual(flux.image_urls, ['data:image/jpeg;base64,AA==']);
+    assert.equal(flux.sync_mode, true);
+    assert.equal(flux.enable_safety_checker, true);
+    const nano = buildEditInput('nano-banana-2-edit', { prompt: 'p', imageUri: 'data:image/jpeg;base64,AA==', aspect: '2:3' });
+    assert.equal(nano.aspect_ratio, '2:3');
+    assert.equal(nano.resolution, '1K');
+    assert.equal(nano.image_size, undefined);
+  });
+
+  it('routes edits between the two fal models', () => {
+    assert.equal(decide(ruleSignals('Add a sign that says "OPEN LATE"'), 'rules', 'edit').model, 'nano-banana-2-edit');
+    assert.equal(decide(ruleSignals('Make it a watercolor painting'), 'rules', 'edit').model, 'flux-2-edit');
+    assert.equal(decide(ruleSignals('Make it a watercolor painting'), 'rules').model, 'flux-2-dev');
+  });
+
+  it('sends at most one megapixel and keeps the shape', async () => {
+    const big = await sharp({ create: { width: 3000, height: 2000, channels: 3, background: '#123456' } }).png().toBuffer();
+    const uri = await editSourceUri(big);
+    assert.match(uri, /^data:image\/jpeg;base64,/);
+    const meta = await sharp(decodeDataUri(uri)!).metadata();
+    assert.ok(meta.width! * meta.height! <= 1_000_000, `${meta.width}x${meta.height}`);
+    assert.ok(Math.abs(meta.width! / meta.height! - 1.5) < 0.01);
   });
 });

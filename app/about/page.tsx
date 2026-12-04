@@ -1,14 +1,16 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { config } from '@/lib/config';
-import { formatUsd, IMAGE_MODELS } from '@/lib/models';
+import { EDIT_MODELS, formatUsd, IMAGE_MODELS } from '@/lib/models';
 
 export const metadata: Metadata = { title: 'About' };
 
 export default function AboutPage() {
   const fast = IMAGE_MODELS['flux-2-dev'];
   const best = IMAGE_MODELS['gpt-image-2'];
-  const { dailyCapUsd, totalCapUsd, hourlyImageLimit } = config();
+  const fastEdit = EDIT_MODELS['flux-2-edit'];
+  const bestEdit = EDIT_MODELS['nano-banana-2-edit'];
+  const { dailyCapUsd, totalCapUsd, falDailyCapUsd, falTotalCapUsd, hourlyImageLimit } = config();
   return (
     <>
       <div className="page-head">
@@ -28,11 +30,17 @@ export default function AboutPage() {
             object such as a musical instrument, or three or more people. Every image says which model made it, why, how long it took and what it
             cost.
           </li>
+          <li>
+            Start from a photo: upload one and say what to change. Edits run on fal, routed the same way: {fastEdit.label} for most edits (
+            {fastEdit.pricing}, so about {formatUsd(fastEdit.pricePerImageUsd)}), {bestEdit.label} by {bestEdit.maker} ({bestEdit.pricing}) when the
+            edit needs readable text, a fiddly object or three or more people. The classifier also looks at the photo.
+          </li>
           <li>Every aspect ratio is available on every image.</li>
           <li>A gallery with albums. There are no accounts: a browser&apos;s creations and albums belong to that browser.</li>
           <li>
-            <Link href="/reimagine">Reimagine</Link> re-renders an old creation from its prompt with today&apos;s model and shows the two with a
-            before-and-after wipe. A reason for someone who made images years ago to come back.
+            <Link href="/reimagine">Reimagine</Link> sends an old creation and its prompt to today&apos;s model, which keeps the composition and
+            fixes what the old model got wrong, and shows the two with a before-and-after wipe. A reason for someone who made images years ago to
+            come back.
           </li>
           <li>
             The <Link href="/lab">Lab</Link> renders one prompt on both models side by side, and the <Link href="/evals">Evals</Link> measure
@@ -56,14 +64,16 @@ export default function AboutPage() {
             people, and checks it is safe to make. It costs a fraction of a cent. If it does not answer, the rules decide.
           </li>
           <li>You can override it with Fast or Best, and the reason then says what auto would have done.</li>
+          <li>Photo edits go through the same rules and classifier, choosing between {fastEdit.label} and {bestEdit.label}.</li>
         </ul>
 
         <h2>Guardrails</h2>
         <ul>
           <li>Creating needs an access code; browsing does not.</li>
           <li>
-            Hard caps on Singular spend: ${dailyCapUsd.toFixed(2)} a day and ${totalCapUsd.toFixed(2)} in total. Renders in flight count at
-            their full estimate, so the caps hold even under load.
+            Hard caps on Singular spend: ${dailyCapUsd.toFixed(2)} a day and ${totalCapUsd.toFixed(2)} in total. Photo edits on fal have their
+            own: ${falDailyCapUsd.toFixed(2)} a day and ${falTotalCapUsd.toFixed(2)} in total. Renders in flight count at their full estimate, so
+            the caps hold even under load.
           </li>
           <li>At most {hourlyImageLimit} images an hour per browser and per IP address.</li>
           <li>A word check and the classifier block unsafe prompts before anything is spent; the image models have their own filters too.</li>
@@ -73,7 +83,7 @@ export default function AboutPage() {
         <ul>
           <li>
             No image input. <code>POST /v1/images/edits</code> answers HTTP 501 (&quot;endpoint not offered by this gateway&quot;), and an upload
-            over about 2 MB gets HTTP 413. So there is no &quot;start from a photo&quot;, and Reimagine works from the prompt, not the old image.
+            over about 2 MB gets HTTP 413. So photo edits and Reimagine go through fal instead.
           </li>
           <li>
             <code>GET /v1/models</code> lists only <code>auto</code>, so model ids come from the web catalog.
@@ -84,7 +94,8 @@ export default function AboutPage() {
         <h2>How it is built</h2>
         <p>
           Next.js 16 and React 19, Postgres through Drizzle (images are stored in the database), renders run in the server process after the
-          request returns and the page polls for them. It runs on Railway. Tests run against a mock Singular and an in-memory Postgres.{' '}
+          request returns and the page polls for them. Photo edits use fal&apos;s queue API with the photo sent inline and payload storage off, so
+          photos are not kept on fal. It runs on Railway. Tests run against a mock Singular and an in-memory Postgres.{' '}
           <a href={config().repoUrl}>Source code</a>.
         </p>
       </div>

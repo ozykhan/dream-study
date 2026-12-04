@@ -1,0 +1,132 @@
+// A stand-in for fal's queue API, shaped like its docs (2026-12): submit to /<model id>, then
+// status and result URLs built from the owner and app only, which answer 405 if the endpoint
+// path is kept. Results carry the image inline as a data URI (sync_mode). Markers in the prompt
+// pick the failure cases.
+
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import sharp from 'sharp';
+
+export const TEST_FAL_KEY = 'test-fal-key';
+
+const ENDPOINTS = new Set(['fal-ai/flux-2/edit', 'fal-ai/nano-banana-2/edit']);
+
+export type FalRecorded = { method: string; path: string; body: Record<string, unknown>; headers: http.IncomingHttpHeaders; at: number };
+type Job = { endpoint: string; body: Record<string, unknown>; readyAt: number; cancelled: boolean };
+type Reply = { status: number; body: unknown };
+
+function dims(endpoint: string, body: Record<string, unknown>): [number, number] {
+  if (endpoint === 'fal-ai/flux-2/edit') {
+    const size = body.image_size as { width?: number; height?: number } | undefined;
+    return [size?.width ?? 1024, size?.height ?? 1024];
+  }
+  const [w, h] = String(body.aspect_ratio ?? '1:1').split(':').map(Number);
+  const r = w / h || 1;
+  return [Math.round(1024 * Math.sqrt(r)), Math.round(1024 / Math.sqrt(r))];
+}
+
+async function result(job: Job): Promise<Reply> {
+  const prompt = String(job.body.prompt ?? '');
+  if (prompt.includes('[fal-policy]')) {
+    return { status: 422, body: { detail: [{ loc: ['body', 'prompt'], msg: 'The content could not be processed because it violated content policy.', type: 'content_policy_violation' }] } };
+  }
+  if (prompt.includes('[fal-500]')) return { status: 500, body: { detail: 'Internal server error', error_type: 'internal_error' } };
+  const [w, h] = dims(job.endpoint, job.body);
+  const nsfw = prompt.includes('[fal-flagged]') && job.endpoint === 'fal-ai/flux-2/edit';
+  // Small images keep tests fast; the ratio is what matters.
+  const bytes = await sharp({ create: { width: Math.round(w / 4), height: Math.round(h / 4), channels: 3, background: nsfw ? { r: 0, g: 0, b: 0 } : { r: 60, g: 120, b: 210 } } })
+    .jpeg({ quality: 80 })
+    .toBuffer();
+  const image = { url: `data:image/jpeg;base64,${bytes.toString('base64')}`, content_type: 'image/jpeg', width: w, height: h };
+  return {
+    status: 200,
+    body:
+      job.endpoint === 'fal-ai/flux-2/edit'
+        ? { images: [image], seed: 42, has_nsfw_concepts: [nsfw], prompt, timings: { inference: 1.2 } }
+        : { images: [image], description: '' },
+  };
+}
+
+export async function startMockFal() {
+  const requests: FalRecorded[] = [];
+  const jobs = new Map<string, Job>();
+  let seq = 0;
+  let base = '';
+
+  const server = http.createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c as Buffer);
+    let body: Record<string, unknown> = {};
+    try {
+      body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+    } catch {
+      /* leave empty */
+    }
+    const path = (req.url ?? '').split('?')[0];
+    requests.push({ method: req.method ?? '', path, body, headers: req.headers, at: Date.now() });
+    const send = (reply: Reply) => {
+      res.writeHead(reply.status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(reply.body));
+    };
+    if (req.headers.authorization !== `Key ${TEST_FAL_KEY}`) return send({ status: 401, body: { detail: 'Invalid API key' } });
+
+    if (req.method === 'POST') {
+      const endpoint = path.slice(1);
+      if (!ENDPOINTS.has(endpoint)) return send({ status: 404, body: { detail: `Application '${endpoint}' not found` } });
+      const prompt = String(body.prompt ?? '');
+      if (prompt.includes('[fal-403]')) {
+        return send({ status: 403, body: { detail: 'User is locked. Reason: Exhausted balance. Top up your balance at fal.ai/dashboard/billing.' } });
+      }
+      const urls = body.image_urls;
+      if (!Array.isArray(urls) || urls.length === 0 || typeof urls[0] !== 'string') {
+        return send({ status: 422, body: { detail: [{ loc: ['body', 'image_urls'], msg: 'Field required', type: 'missing' }] } });
+      }
+      const id = `req-${++seq}`;
+      const slow = prompt.match(/\[slow:(\d+)\]/);
+      jobs.set(id, { endpoint, body, readyAt: Date.now() + (slow ? Number(slow[1]) : 30), cancelled: false });
+      const app = endpoint.split('/').slice(0, 2).join('/');
+      return send({
+        status: 200,
+        body: {
+          request_id: id,
+          response_url: `${base}/${app}/requests/${id}`,
+          status_url: `${base}/${app}/requests/${id}/status`,
+          cancel_url: `${base}/${app}/requests/${id}/cancel`,
+          queue_position: 0,
+        },
+      });
+    }
+
+    const m = path.match(/^\/([^/]+)\/([^/]+)((?:\/[^/]+)*)\/requests\/([^/]+)(\/status|\/cancel)?$/);
+    if (!m) return send({ status: 404, body: { detail: 'Not found' } });
+    if (m[3]) return send({ status: 405, body: { detail: 'Method Not Allowed' } });
+    const job = jobs.get(m[4]);
+    if (!job) return send({ status: 404, body: { detail: 'Request not found' } });
+    const ready = Date.now() >= job.readyAt;
+    if (m[5] === '/cancel' && req.method === 'PUT') {
+      job.cancelled = true;
+      return send(ready ? { status: 400, body: { status: 'ALREADY_COMPLETED' } } : { status: 202, body: { status: 'CANCELLATION_REQUESTED' } });
+    }
+    if (m[5] === '/status') {
+      return send(ready ? { status: 200, body: { status: 'COMPLETED', request_id: m[4] } } : { status: 202, body: { status: 'IN_PROGRESS', request_id: m[4] } });
+    }
+    if (!ready) return send({ status: 400, body: { detail: 'Request is still in progress' } });
+    return send(await result(job));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  return {
+    url: base,
+    requests,
+    submits: () => requests.filter((r) => r.method === 'POST'),
+    cancels: () => requests.filter((r) => r.method === 'PUT'),
+    reset() {
+      requests.length = 0;
+      jobs.clear();
+    },
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
+
+export type MockFal = Awaited<ReturnType<typeof startMockFal>>;

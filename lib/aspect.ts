@@ -53,3 +53,9 @@ export function cropBox(width: number, height: number, target: number): { width:
   if (ratio > target) return { width: Math.round(height * target), height };
   return { width, height: Math.round(width / target) };
 }
+
+/** The listed aspect ratio closest to a width and height. */
+export function closestAspect(width: number, height: number): AspectId {
+  const r = width / height;
+  return ASPECTS.reduce((best, a) => (Math.abs(Math.log(a.w / a.h / r)) < Math.abs(Math.log(best.w / best.h / r)) ? a : best)).id;
+}

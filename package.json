@@ -16,7 +16,7 @@
     "test:app": "node --import tsx --test --test-reporter=spec \"test/**/*.test.ts\"",
     "db:generate": "drizzle-kit generate",
     "probe": "tsx scripts/probe.ts",
-    "style-thumbs": "tsx scripts/style-thumbs.ts",
+    "reimagine-seeds": "tsx scripts/reimagine-seeds.ts",
     "eval": "tsx evals/run.ts",
     "eval:router": "tsx evals/router.ts",
     "compare": "node compare/src/server.mjs",

@@ -7,7 +7,7 @@ import { formatWhen } from '@/lib/format';
 import { formatSeconds, formatUsd } from '@/lib/models';
 import type { CreationView } from '@/lib/views';
 import { AddToAlbum } from './AddToAlbum';
-import { ModelChip } from './CreationStage';
+import { ModelChip, SourceChip } from './CreationStage';
 import { isPending, usePolledCreation } from './useCreation';
 
 const SOURCE: Record<string, string> = {
@@ -50,6 +50,7 @@ export function CreationDetail({ initial }: { initial: CreationView }) {
       </div>
       <aside className="detail-side card">
         <div className="meta-row">
+          <SourceChip c={c} />
           <ModelChip c={c} />
           {c.featured && <span className="pill">Showcase</span>}
         </div>
@@ -62,7 +63,7 @@ export function CreationDetail({ initial }: { initial: CreationView }) {
           <dt>Time</dt>
           <dd>{c.renderMs != null ? formatSeconds(c.renderMs) : isPending(c) ? 'rendering' : '—'}</dd>
           <dt>Cost</dt>
-          <dd>{c.status === 'done' ? `${formatUsd(c.costUsd)} (catalog price)` : formatUsd(c.costUsd)}</dd>
+          <dd>{c.status === 'done' ? `${formatUsd(c.costUsd)} (${c.model?.provider === 'fal' ? "fal's list price" : 'catalog price'})` : formatUsd(c.costUsd)}</dd>
           <dt>Style</dt>
           <dd>{c.style.name}</dd>
           <dt>Aspect</dt>
@@ -92,9 +93,11 @@ export function CreationDetail({ initial }: { initial: CreationView }) {
             </a>
           )}
           {c.status === 'done' && <AddToAlbum creationId={c.id} />}
-          <Link className="btn btn-sm" href={`/lab?${new URLSearchParams({ prompt: c.prompt }).toString()}`}>
-            Compare in Lab
-          </Link>
+          {!c.source && (
+            <Link className="btn btn-sm" href={`/lab?${new URLSearchParams({ prompt: c.prompt }).toString()}`}>
+              Compare in Lab
+            </Link>
+          )}
           {c.mine && !c.featured && !isPending(c) && (
             <button type="button" className="btn btn-sm btn-danger" onClick={remove}>
               Delete

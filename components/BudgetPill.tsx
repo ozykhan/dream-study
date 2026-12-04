@@ -2,11 +2,14 @@
 
 import { useEffect, useState } from 'react';
 
-type Budget = { spentUsd: number; capUsd: number; leftUsd: number; resetsAt: string; totalSpentUsd: number; totalCapUsd: number };
+type ProviderBudget = { spentUsd: number; capUsd: number; leftUsd: number; totalSpentUsd: number; totalCapUsd: number };
+type Budget = ProviderBudget & { resetsAt: string; photos: ProviderBudget | null };
 
 export const BUDGET_EVENT = 'budget:refresh';
 
-/** Today's Singular spend against the cap. Pages fire BUDGET_EVENT after anything that spends. */
+const usd = (n: number) => `$${n.toFixed(2)}`;
+
+/** What is left to spend today, on Singular and (for photo edits) fal. Pages fire BUDGET_EVENT after anything that spends. */
 export function BudgetPill() {
   const [b, setB] = useState<Budget | null>(null);
   useEffect(() => {
@@ -26,12 +29,21 @@ export function BudgetPill() {
     };
   }, []);
   if (!b) return null;
+  const title = [
+    `Singular spend across everyone. Today: ${usd(b.spentUsd)} of ${usd(b.capUsd)} (resets 00:00 UTC). In total: ${usd(b.totalSpentUsd)} of ${usd(b.totalCapUsd)}.`,
+    b.photos ? `Photo edits on fal. Today: ${usd(b.photos.spentUsd)} of ${usd(b.photos.capUsd)}. In total: ${usd(b.photos.totalSpentUsd)} of ${usd(b.photos.totalCapUsd)}.` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
   return (
-    <span
-      className="pill"
-      title={`Singular spend across everyone. Today: $${b.spentUsd.toFixed(2)} of $${b.capUsd.toFixed(2)} (resets 00:00 UTC). In total: $${b.totalSpentUsd.toFixed(2)} of $${b.totalCapUsd.toFixed(2)}.`}
-    >
-      Budget left <strong>${b.leftUsd.toFixed(2)}</strong>
+    <span className="pill" title={title}>
+      Budget left <strong>{usd(b.leftUsd)}</strong>
+      {b.photos && (
+        <span className="pill-extra">
+          {' '}
+          · photos <strong>{usd(b.photos.leftUsd)}</strong>
+        </span>
+      )}
     </span>
   );
 }

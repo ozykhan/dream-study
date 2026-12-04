@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { accessToken } from '@/lib/access';
 import { closeDb, getDb } from '@/lib/db';
 import { waitForJobs } from '@/lib/jobs';
+import { startMockFal, TEST_FAL_KEY, type MockFal } from './mock-fal';
 import { startMockSingular, TEST_KEY, type MockSingular } from './mock-singular';
 
 export const CODE = 'open-sesame';
@@ -11,12 +12,17 @@ export const OTHER = '22222222-2222-4222-8222-222222222222';
 export const unlocked = (visitor = VISITOR) => ({ ds_vid: visitor, ds_access: accessToken(CODE) });
 export const locked = (visitor = VISITOR) => ({ ds_vid: visitor });
 
-/** A fresh in-memory database and a mock Singular for one test file. */
-export async function setupApp(env: Record<string, string> = {}): Promise<{ mock: MockSingular; close: () => Promise<void> }> {
+/** A fresh in-memory database, a mock Singular and a mock fal for one test file. */
+export async function setupApp(env: Record<string, string> = {}): Promise<{ mock: MockSingular; fal: MockFal; close: () => Promise<void> }> {
   const mock = await startMockSingular();
+  const fal = await startMockFal();
   Object.assign(process.env, {
     SINGULAR_BASE_URL: mock.url,
     SINGULAR_API_KEY: TEST_KEY,
+    FAL_QUEUE_URL: fal.url,
+    FAL_KEY: TEST_FAL_KEY,
+    FAL_DAILY_SPEND_CAP_USD: '1',
+    FAL_TOTAL_SPEND_CAP_USD: '3',
     ACCESS_CODES: `${CODE},second-code`,
     PGLITE_DIR: 'memory://',
     DAILY_SPEND_CAP_USD: '2',
@@ -29,10 +35,12 @@ export async function setupApp(env: Record<string, string> = {}): Promise<{ mock
   await getDb();
   return {
     mock,
+    fal,
     close: async () => {
       await waitForJobs();
       await closeDb();
       await mock.close();
+      await fal.close();
     },
   };
 }

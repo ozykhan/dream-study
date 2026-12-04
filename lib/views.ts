@@ -2,7 +2,7 @@ import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import { getDb } from './db';
 import { creations, type Creation } from './db/schema';
 import { imageUrls } from './images';
-import { IMAGE_MODELS, imageModel, type ImageModelId } from './models';
+import { anyModel, type AnyModelId, type Provider } from './models';
 import { getStyle } from './styles';
 
 export type CreationView = {
@@ -14,7 +14,9 @@ export type CreationView = {
   style: { id: string; name: string };
   aspect: string;
   requested: Creation['requested'];
-  model: { id: string; label: string; maker: string; tier: string } | null;
+  model: { id: string; label: string; maker: string; tier: string; provider: Provider } | null;
+  /** The photo an edit started from. */
+  source: { url: string; thumbUrl: string } | null;
   routeReason: string | null;
   routeSource: Creation['routeSource'];
   costUsd: number;
@@ -35,7 +37,7 @@ export type CreationView = {
 // Typical render times per model, from the last finished renders once there are enough.
 const typicalCache = new Map<string, { at: number; value: [number, number] }>();
 
-export async function typicalSeconds(modelId: ImageModelId): Promise<[number, number]> {
+export async function typicalSeconds(modelId: AnyModelId): Promise<[number, number]> {
   const cached = typicalCache.get(modelId);
   if (cached && Date.now() - cached.at < 60_000) return cached.value;
   const db = await getDb();
@@ -45,7 +47,7 @@ export async function typicalSeconds(modelId: ImageModelId): Promise<[number, nu
     .where(and(eq(creations.model, modelId), eq(creations.status, 'done'), isNotNull(creations.renderMs)))
     .orderBy(desc(creations.finishedAt))
     .limit(30);
-  let value = IMAGE_MODELS[modelId].measuredSeconds;
+  let value = anyModel(modelId)?.measuredSeconds ?? [10, 60];
   const ms = rows.map((r) => r.ms!).sort((a, b) => a - b);
   if (ms.length >= 6) {
     const lo = ms[Math.floor(ms.length * 0.1)];
@@ -57,7 +59,7 @@ export async function typicalSeconds(modelId: ImageModelId): Promise<[number, nu
 }
 
 export async function creationView(c: Creation, visitorId: string | null): Promise<CreationView> {
-  const m = imageModel(c.model);
+  const m = anyModel(c.model);
   const urls = imageUrls(c.imageId);
   const style = getStyle(c.styleId);
   const notes: string[] = [];
@@ -73,7 +75,8 @@ export async function creationView(c: Creation, visitorId: string | null): Promi
     style: { id: style.id, name: style.name },
     aspect: c.aspect,
     requested: c.requested,
-    model: m ? { id: m.id, label: m.label, maker: m.maker, tier: m.tier } : null,
+    model: m ? { id: m.id, label: m.label, maker: m.maker, tier: m.tier, provider: m.provider } : null,
+    source: imageUrls(c.sourceImageId),
     routeReason: c.routeReason,
     routeSource: c.routeSource,
     costUsd: c.costUsd,

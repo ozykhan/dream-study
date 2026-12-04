@@ -1,4 +1,5 @@
 import { CreateStudio } from '@/components/CreateStudio';
+import { photosEnabled } from '@/lib/actions';
 import { isAspect } from '@/lib/aspect';
 import { listFeatured, listMine } from '@/lib/queries';
 import { getSession } from '@/lib/session';
@@ -14,6 +15,7 @@ export default async function CreatePage({ searchParams }: { searchParams: Promi
   return (
     <CreateStudio
       unlocked={unlocked}
+      photos={photosEnabled()}
       thumbs={styleThumbs()}
       initial={{
         prompt: one('prompt').slice(0, 1000),

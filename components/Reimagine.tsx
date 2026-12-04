@@ -42,6 +42,7 @@ export function ReimagineCard({ r }: { r: ReimagineView }) {
       <div className="pair-info">
         <p className="prompt-quote">{r.original.prompt}</p>
         {r.original.note && <p className="hint">{r.original.note}</p>}
+        <p className="hint-faint">{after.source ? 'Made from the old image itself, with its prompt as the guide.' : 'Made from its prompt alone.'}</p>
         <div className="meta-row">
           <ModelChip c={after} />
           {after.routeReason && <span className="reason">{after.routeReason}</span>}
@@ -78,7 +79,7 @@ export function ReimagineCard({ r }: { r: ReimagineView }) {
   );
 }
 
-export function ReimagineForm({ unlocked }: { unlocked: boolean }) {
+export function ReimagineForm({ unlocked, photos }: { unlocked: boolean; photos: boolean }) {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [prompt, setPrompt] = useState('');
@@ -124,8 +125,9 @@ export function ReimagineForm({ unlocked }: { unlocked: boolean }) {
     >
       <h2>Reimagine one of yours</h2>
       <p className="hint">
-        Upload an old creation and the prompt you used. It is re-rendered with today&apos;s model for that prompt, and you get the two side by side.
-        Singular can&apos;t take an image as input yet, so the prompt drives the new render.
+        {photos
+          ? "Upload an old creation and the prompt you used. The old image goes to today's model as the starting point, with its prompt saying what it should show, and you get the two side by side."
+          : "Upload an old creation and the prompt you used. It is re-rendered with today's model for that prompt, and you get the two side by side. Image input is off on this server, so the prompt drives the new render."}
       </p>
       <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'flex-start' }}>
         <label className="album-cover" style={{ width: 140, cursor: 'pointer', aspectRatio: '1' }}>

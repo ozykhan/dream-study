@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import sharp from 'sharp';
 import { getDb } from './db';
 import { images } from './db/schema';
@@ -83,4 +84,32 @@ export async function saveImage(prepared: Prepared, id: string = randomUUID()): 
 export function imageUrls(imageId: string | null | undefined) {
   if (!imageId) return null;
   return { url: `/api/images/${imageId}`, thumbUrl: `/api/images/${imageId}?v=thumb` };
+}
+
+/** The bytes of a stored image, or null. */
+export async function loadImageBytes(id: string): Promise<Buffer | null> {
+  const db = await getDb();
+  const [row] = await db.select({ bytes: images.bytes }).from(images).where(eq(images.id, id));
+  return row?.bytes ?? null;
+}
+
+/**
+ * A photo ready to send for an edit: at most one megapixel (fal resizes FLUX.2 inputs to that and
+ * bills per megapixel), as a JPEG data URI.
+ */
+export async function editSourceUri(bytes: Buffer): Promise<string> {
+  const meta = await sharp(bytes).metadata();
+  const pixels = (meta.width ?? 1024) * (meta.height ?? 1024);
+  const scale = Math.min(1, Math.sqrt(1_000_000 / pixels));
+  const out = await sharp(bytes)
+    .resize({ width: Math.max(1, Math.floor((meta.width ?? 1024) * scale)), height: Math.max(1, Math.floor((meta.height ?? 1024) * scale)), fit: 'inside' })
+    .jpeg({ quality: 90, mozjpeg: true })
+    .toBuffer();
+  return `data:image/jpeg;base64,${out.toString('base64')}`;
+}
+
+/** A small JPEG of a photo for the classifier to look at. */
+export async function previewUri(bytes: Buffer): Promise<string> {
+  const out = await sharp(bytes).resize({ width: 512, height: 512, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer();
+  return `data:image/jpeg;base64,${out.toString('base64')}`;
 }

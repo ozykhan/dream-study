@@ -17,14 +17,17 @@ import { getDb } from '@/lib/db';
 import { creations, llmCalls } from '@/lib/db/schema';
 import { waitForJobs } from '@/lib/jobs';
 import { call, CODE, locked, OTHER, request, setupApp, unlocked, VISITOR } from './helpers/app';
+import { TEST_FAL_KEY, type MockFal } from './helpers/mock-fal';
 import type { MockSingular } from './helpers/mock-singular';
 
 let app: Awaited<ReturnType<typeof setupApp>>;
 let mock: MockSingular;
+let fal: MockFal;
 
 before(async () => {
   app = await setupApp();
   mock = app.mock;
+  fal = app.fal;
 });
 after(() => app.close());
 
@@ -37,8 +40,26 @@ async function clearTables() {
 
 beforeEach(async () => {
   mock.reset();
+  fal.reset();
   await clearTables();
 });
+
+async function photo(width = 800, height = 600): Promise<File> {
+  const bytes = await sharp({ create: { width, height, channels: 3, background: '#335577' } }).jpeg().toBuffer();
+  return new File([new Uint8Array(bytes)], 'photo.jpg', { type: 'image/jpeg' });
+}
+
+async function createFromPhoto(fields: Record<string, string>, file?: File, cookies: Record<string, string> = unlocked()) {
+  const form = new FormData();
+  if (file) form.set('image', file);
+  for (const [k, v] of Object.entries(fields)) form.set(k, v);
+  return call(creationsRoute.POST, request('/api/creations', { form, cookies }));
+}
+
+async function until(check: () => boolean, ms = 1000) {
+  const end = Date.now() + ms;
+  while (!check() && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
+}
 
 async function create(body: Record<string, unknown>, cookies: Record<string, string> = unlocked()) {
   return call(creationsRoute.POST, request('/api/creations', { body, cookies }));
@@ -358,7 +379,7 @@ describe('lab', () => {
 });
 
 describe('reimagine', () => {
-  it('stores the upload without metadata and re-renders it with the routed model', async () => {
+  it('stores the upload without metadata and sends the old image itself to the routed edit model', async () => {
     const old = await sharp({ create: { width: 600, height: 800, channels: 3, background: '#884422' } })
       .withMetadata({ exif: { IFD0: { Copyright: 'secret-camera' } } })
       .jpeg()
@@ -372,13 +393,40 @@ describe('reimagine', () => {
     await waitForJobs();
     const list = await call(reimagineRoute.GET, request('/api/reimagine', { cookies: unlocked() }));
     const mine = list.json.reimaginings.find((x: { id: string }) => x.id === r.json.id);
-    assert.equal(mine.after.status, 'done');
-    assert.equal(mine.after.model.id, 'gpt-image-2');
+    assert.equal(mine.after.status, 'done', mine.after.error);
+    assert.equal(mine.after.model.id, 'nano-banana-2-edit');
+    assert.match(mine.after.routeReason, /oud/);
     assert.equal(mine.after.aspect, '3:4');
+    assert.equal(mine.after.source.url, mine.original.url);
+    const [submit] = fal.submits();
+    assert.match(String(submit.body.prompt), /^Make this picture again/);
+    assert.match(String(submit.body.prompt), /An old man playing an oud by a window$/);
+    assert.match(String((submit.body.image_urls as string[])[0]), /^data:image\/jpeg;base64,/);
+    assert.equal(submit.body.aspect_ratio, '3:4');
     assert.equal(mine.original.note, 'Made in Dream in 2022');
     const orig = await call(imageRoute.GET, request(mine.original.url), { id: mine.original.url.split('/').pop() });
     const bytes = Buffer.from(await orig.res.arrayBuffer());
     assert.equal(bytes.includes(Buffer.from('secret-camera')), false);
+  });
+
+  it('renders the prompt anew on Singular when photo input is off', async () => {
+    process.env.FAL_KEY = '';
+    try {
+      const form = new FormData();
+      form.set('image', await photo(600, 800));
+      form.set('prompt', 'An old man playing an oud by a window');
+      const r = await call(reimagineRoute.POST, request('/api/reimagine', { form, cookies: unlocked() }));
+      assert.equal(r.status, 202, JSON.stringify(r.json));
+      await waitForJobs();
+      const got = await call(reimagineRoute.GET, request('/api/reimagine', { cookies: unlocked() }));
+      const mine = got.json.reimaginings.find((x: { id: string }) => x.id === r.json.id);
+      assert.equal(mine.after.model.id, 'gpt-image-2');
+      assert.equal(mine.after.source, null);
+      assert.equal(mine.after.finalPrompt, 'An old man playing an oud by a window');
+      assert.equal(fal.requests.length, 0);
+    } finally {
+      process.env.FAL_KEY = TEST_FAL_KEY;
+    }
   });
 
   it('refuses files that are not images', async () => {
@@ -387,5 +435,129 @@ describe('reimagine', () => {
     form.set('prompt', 'Something nice');
     const r = await call(reimagineRoute.POST, request('/api/reimagine', { form, cookies: unlocked() }));
     assert.equal(r.status, 415);
+  });
+});
+
+describe('photo edits', () => {
+  it("edits a photo on FLUX.2 [dev] edit for a plain prompt, in the photo's shape", async () => {
+    const r = await createFromPhoto({ prompt: 'Turn it into a watercolor painting' }, await photo(800, 600));
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    const c = await finished(r.json.id);
+    assert.equal(c.status, 'done', c.error);
+    assert.equal(c.model.id, 'flux-2-edit');
+    assert.equal(c.model.provider, 'fal');
+    assert.equal(c.aspect, '4:3');
+    assert.ok(c.source?.thumbUrl);
+    assert.equal(c.costUsd, 0.024);
+    assert.equal(c.image.width / c.image.height, 4 / 3);
+
+    const [submit] = fal.submits();
+    assert.equal(submit.path, '/fal-ai/flux-2/edit');
+    assert.match(String((submit.body.image_urls as string[])[0]), /^data:image\/jpeg;base64,/);
+    assert.deepEqual(submit.body.image_size, { width: 1152, height: 864 });
+    assert.equal(submit.body.sync_mode, true);
+    assert.equal(submit.headers['x-fal-store-io'], '0');
+    // Status and result come from the owner-and-app URLs that fal hands back.
+    const reads = fal.requests.filter((x) => x.method === 'GET');
+    assert.ok(reads.length >= 2);
+    assert.ok(reads.every((x) => x.path.startsWith('/fal-ai/flux-2/requests/')));
+
+    // The classifier looked at the photo.
+    const user = (mock.chats().at(-1)!.body.messages as Array<{ role: string; content: unknown }>).find((m) => m.role === 'user')!;
+    assert.ok(Array.isArray(user.content) && (user.content as Array<{ type: string }>).some((part) => part.type === 'image_url'));
+
+    // The image is on fal's budget; Singular only paid for the classifier.
+    const b = await call(budgetRoute.GET, request('/api/budget', { cookies: unlocked() }));
+    assert.equal(b.json.photos.spentUsd, 0.024);
+    assert.ok(b.json.spentUsd > 0 && b.json.spentUsd < 0.001, String(b.json.spentUsd));
+  });
+
+  it('sends edits with text to Nano Banana 2, in the shape picked', async () => {
+    const r = await createFromPhoto({ prompt: 'Add a shop sign that says "OPEN LATE"', aspect: '16:9' }, await photo());
+    const c = await finished(r.json.id);
+    assert.equal(c.status, 'done', c.error);
+    assert.equal(c.model.id, 'nano-banana-2-edit');
+    assert.equal(c.aspect, '16:9');
+    assert.match(c.routeReason, /OPEN LATE/);
+    const [submit] = fal.submits();
+    assert.equal(submit.path, '/fal-ai/nano-banana-2/edit');
+    assert.equal(submit.body.aspect_ratio, '16:9');
+    assert.equal(submit.body.resolution, '1K');
+  });
+
+  it('follows a Fast pick and says what auto would have done', async () => {
+    const c = await finished((await createFromPhoto({ prompt: 'Add a sign that says "HELLO"', model: 'fast' }, await photo())).json.id);
+    assert.equal(c.model.id, 'flux-2-edit');
+    assert.match(c.routeReason, /Your pick\. Auto would use Nano Banana 2/);
+  });
+
+  it('turns photos away when fal is not set up', async () => {
+    process.env.FAL_KEY = '';
+    try {
+      const r = await createFromPhoto({ prompt: 'Make it night time' }, await photo());
+      assert.equal(r.status, 501);
+      assert.equal(fal.requests.length, 0);
+      const b = await call(budgetRoute.GET, request('/api/budget', { cookies: unlocked() }));
+      assert.equal(b.json.photos, null);
+    } finally {
+      process.env.FAL_KEY = TEST_FAL_KEY;
+    }
+  });
+
+  it('needs a photo and a prompt', async () => {
+    assert.equal((await createFromPhoto({ prompt: 'Make it night time' })).status, 400);
+    assert.equal((await createFromPhoto({ prompt: 'x' }, await photo())).status, 400);
+    const notImage = new File([new Uint8Array(Buffer.from('plain text, not a photo'))], 'x.jpg', { type: 'image/jpeg' });
+    assert.equal((await createFromPhoto({ prompt: 'Make it night time' }, notImage)).status, 415);
+    assert.equal((await createFromPhoto({ prompt: 'Make it night time' }, await photo(), locked())).status, 403);
+    assert.equal(fal.requests.length, 0);
+  });
+
+  it('reports what fal turned down, and counts what it may have billed', async () => {
+    const policy = await finished((await createFromPhoto({ prompt: 'Make it night time [fal-policy]', model: 'fast' }, await photo())).json.id);
+    assert.equal(policy.status, 'blocked');
+    assert.match(policy.error, /safety filter/);
+    assert.equal(policy.costUsd, 0.024);
+
+    const flagged = await finished((await createFromPhoto({ prompt: 'Make it night time [fal-flagged]', model: 'fast' }, await photo())).json.id);
+    assert.equal(flagged.status, 'blocked');
+
+    const broke = await finished((await createFromPhoto({ prompt: 'Make it night time [fal-403]' }, await photo())).json.id);
+    assert.equal(broke.status, 'failed');
+    assert.match(broke.error, /fal balance is used up/);
+    assert.equal(broke.costUsd, 0);
+
+    const down = await finished((await createFromPhoto({ prompt: 'Make it night time [fal-500]' }, await photo())).json.id);
+    assert.equal(down.status, 'failed');
+    assert.equal(down.costUsd, 0);
+  });
+
+  it('keeps the photo budget apart from the Singular one', async () => {
+    process.env.FAL_DAILY_SPEND_CAP_USD = '0.05';
+    try {
+      assert.equal((await createFromPhoto({ prompt: 'Make it night time', model: 'fast' }, await photo())).status, 202);
+      await waitForJobs();
+      const second = await createFromPhoto({ prompt: 'Make it snow' }, await photo());
+      assert.equal(second.status, 429);
+      assert.match(second.json.message, /photo budget is used up/);
+      assert.equal((await create({ prompt: 'A fox in the snow' })).status, 202);
+    } finally {
+      process.env.FAL_DAILY_SPEND_CAP_USD = '1';
+    }
+  });
+
+  it('gives up after the timeout and cancels the request', async () => {
+    process.env.IMAGE_TIMEOUT_MS = '1200';
+    try {
+      const c = await finished((await createFromPhoto({ prompt: 'Make it night time [slow:5000]', model: 'fast' }, await photo())).json.id);
+      assert.equal(c.status, 'failed');
+      assert.match(c.error, /took too long/);
+      assert.equal(c.costUsd, 0.024, 'it was running, so fal may bill it');
+      await until(() => fal.cancels().length > 0);
+      assert.equal(fal.cancels().length, 1);
+      assert.match(fal.cancels()[0].path, /^\/fal-ai\/flux-2\/requests\/[^/]+\/cancel$/);
+    } finally {
+      delete process.env.IMAGE_TIMEOUT_MS;
+    }
   });
 });

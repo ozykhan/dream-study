@@ -1,15 +1,18 @@
 // Loads the 2026-12-04 comparison into the app on first start: the Dream images, both Singular
 // renders per prompt as Lab runs, and a Reimagine pair per prompt (Dream's image next to the
-// model the router picks). Fixed ids make it safe to run on every start.
+// model the router picks). When seed/reimagine.json is there, the Reimagine pairs are the Dream
+// images remade from the image itself on fal instead. Fixed ids make it safe to run on every start.
 
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { getDb } from './db';
 import { creations, labRuns, reimaginings } from './db/schema';
 import { prepareImage, saveImage } from './images';
-import { BEST_MODEL, FAST_MODEL, IMAGE_MODELS, type ImageModelId } from './models';
-import { getPreset } from './presets';
+import { BEST_MODEL, EDIT_MODELS, FAST_MODEL, IMAGE_MODELS, type EditModelId, type ImageModelId } from './models';
+import { getPreset, PRESETS } from './presets';
+import { reimagineEditPrompt } from './prompts';
 import { decide, ruleSignals } from './router';
 
 type Manifest = {
@@ -22,10 +25,22 @@ type Manifest = {
   }>;
 };
 
+type ReimagineManifest = {
+  runs: Array<{ preset: string; model: EditModelId; at: string; ok: boolean; ms?: number; file?: string }>;
+};
+
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
 export async function seed(root = process.cwd()): Promise<{ loaded: boolean }> {
+  const comparison = await seedComparison(root);
+  const remakes = await seedImageReimaginings(root);
+  return { loaded: comparison || remakes };
+}
+
+async function seedComparison(root: string): Promise<boolean> {
   const db = await getDb();
   const [done] = await db.select({ id: labRuns.id }).from(labRuns).where(eq(labRuns.id, 'seed-lab-two-people'));
-  if (done) return { loaded: false };
+  if (done) return false;
 
   const manifest: Manifest = JSON.parse(await readFile(path.join(root, 'seed', 'manifest.json'), 'utf8'));
   for (const run of manifest.runs) {
@@ -57,7 +72,7 @@ export async function seed(root = process.cwd()): Promise<{ loaded: boolean }> {
           requested: model.tier,
           model: modelId,
           routeSource: 'seed',
-          routeReason: modelId === pick.model ? `Auto picks this model: ${pick.reason.charAt(0).toLowerCase()}${pick.reason.slice(1)}` : 'Rendered for comparison on 2026-12-04',
+          routeReason: modelId === pick.model ? `Auto picks this model: ${lowerFirst(pick.reason)}` : 'Rendered for comparison on 2026-12-04',
           status: 'done',
           estimateUsd: model.pricePerImageUsd,
           costUsd: model.pricePerImageUsd,
@@ -82,7 +97,7 @@ export async function seed(root = process.cwd()): Promise<{ loaded: boolean }> {
         originalPrompt: preset.prompt,
         originalSource: 'dream',
         originalNote: `Saved from the Dream app on ${preset.dream.capturedAt} (V4 Models, ${preset.dream.style}, 1:1, Enhance off)`,
-        creationId: laneIds[pick.model],
+        creationId: laneIds[pick.model as ImageModelId],
         featured: true,
         createdAt: at,
       })
@@ -102,5 +117,84 @@ export async function seed(root = process.cwd()): Promise<{ loaded: boolean }> {
       })
       .onConflictDoNothing();
   }
-  return { loaded: true };
+  return true;
+}
+
+/**
+ * The Dream images remade from the image itself on fal (scripts/reimagine-seeds.ts), both edit
+ * models per image. The model the router picks becomes the Reimagine pair, which then replaces
+ * the pair rendered from the prompt alone.
+ */
+async function seedImageReimaginings(root: string): Promise<boolean> {
+  const file = path.join(root, 'seed', 'reimagine.json');
+  if (!existsSync(file)) return false;
+  const db = await getDb();
+  const manifest: ReimagineManifest = JSON.parse(await readFile(file, 'utf8'));
+  const ids = PRESETS.map((p) => `seed-reimagine-image-${p.id}`);
+  const have = await db.select({ id: reimaginings.id }).from(reimaginings).where(inArray(reimaginings.id, ids));
+  if (have.length === ids.length) return false;
+
+  let loaded = false;
+  for (const preset of PRESETS) {
+    const runs = manifest.runs.filter((r) => r.preset === preset.id && r.ok && r.file && r.model in EDIT_MODELS);
+    if (runs.length === 0) continue;
+    const pairId = `seed-reimagine-image-${preset.id}`;
+    const pick = decide(ruleSignals(preset.prompt), 'rules', 'edit');
+    const chosen = runs.find((r) => r.model === pick.model) ?? runs[0];
+
+    for (const run of runs) {
+      const model = EDIT_MODELS[run.model];
+      const at = new Date(run.at);
+      const prepared = await prepareImage(await readFile(path.join(root, 'seed', run.file!)));
+      const imageId = await saveImage(prepared, `seed-img-${run.model}-${preset.id}`);
+      await db
+        .insert(creations)
+        .values({
+          id: `seed-${run.model}-${preset.id}`,
+          kind: 'seed',
+          groupId: pairId,
+          prompt: preset.prompt,
+          styleId: 'none',
+          finalPrompt: reimagineEditPrompt(preset.prompt),
+          aspect: '1:1',
+          requested: model.tier,
+          provider: 'fal',
+          sourceImageId: preset.dream.imageId,
+          model: run.model,
+          routeSource: 'seed',
+          routeReason: run.model === pick.model ? `Auto picks this model: ${lowerFirst(pick.reason)}` : `Made for comparison on ${run.at.slice(0, 10)}`,
+          status: 'done',
+          estimateUsd: model.pricePerImageUsd,
+          costUsd: model.pricePerImageUsd,
+          renderMs: run.ms ?? null,
+          imageId,
+          width: prepared.width,
+          height: prepared.height,
+          featured: true,
+          meta: { seedNote: `Remade from the Dream image on ${run.at.slice(0, 10)}` },
+          createdAt: at,
+          startedAt: at,
+          finishedAt: new Date(at.getTime() + (run.ms ?? 0)),
+        })
+        .onConflictDoNothing();
+    }
+
+    await db
+      .insert(reimaginings)
+      .values({
+        id: pairId,
+        originalImageId: preset.dream.imageId,
+        originalPrompt: preset.prompt,
+        originalSource: 'dream',
+        originalNote: `Saved from the Dream app on ${preset.dream.capturedAt} (V4 Models, ${preset.dream.style}, 1:1, Enhance off)`,
+        creationId: `seed-${chosen.model}-${preset.id}`,
+        featured: true,
+        createdAt: new Date(chosen.at),
+      })
+      .onConflictDoNothing();
+    // The pair made from the prompt alone stays in the database but leaves the showcase.
+    await db.update(reimaginings).set({ featured: false }).where(eq(reimaginings.id, `seed-reimagine-${preset.id}`));
+    loaded = true;
+  }
+  return loaded;
 }

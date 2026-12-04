@@ -2,36 +2,15 @@
 // Requests never stream, so errors arrive with their HTTP status and body.
 
 import { config } from './config';
+import { ModelError, type ModelErrorCode } from './errors';
 
-export type SingularErrorCode =
-  | 'no_key'
-  | 'auth'
-  | 'balance'
-  | 'rate_limited'
-  | 'moderation'
-  | 'bad_request'
-  | 'too_large'
-  | 'not_offered'
-  | 'upstream'
-  | 'timeout'
-  | 'network'
-  | 'no_image'
-  | 'bad_response';
+export type SingularErrorCode = ModelErrorCode;
 
-export class SingularError extends Error {
-  constructor(
-    public code: SingularErrorCode,
-    message: string,
-    public status = 0,
-    public detail = '',
-  ) {
-    super(message);
+/** A failed Singular call. Timeouts and network errors count as maybe billed. */
+export class SingularError extends ModelError {
+  constructor(code: SingularErrorCode, message: string, status = 0, detail = '') {
+    super(code, message, status, detail);
     this.name = 'SingularError';
-  }
-
-  /** Errors where Singular may still have billed the request. */
-  get maybeBilled(): boolean {
-    return this.code === 'timeout' || this.code === 'network';
   }
 }
 
