@@ -23,20 +23,20 @@
       "kind": "openai-images",
       "provider": "singular",
       "title": "Open model via Singular",
-      "model": "SET_ME",
+      "model": "flux-2-dev",
       "size": "1024x1024",
-      "pricePerImageUsd": null,
-      "subtitle": "A current open image model (Flux class) through IMPOSSIBLE’s gateway"
+      "pricePerImageUsd": 0.0215333424,
+      "subtitle": "FLUX.2 [dev] by Black Forest Labs"
     },
     {
       "id": "singular-frontier",
       "kind": "openai-images",
       "provider": "singular",
       "title": "Frontier model via Singular",
-      "subtitle": "A premium-tier model through the same gateway and the same code",
-      "model": "SET_ME",
+      "subtitle": "GPT Image 2 by OpenAI",
+      "model": "gpt-image-2",
       "size": "1024x1024",
-      "pricePerImageUsd": null
+      "pricePerImageUsd": 0.06914947356
     }
   ],
   "notes": "The W.AI API lane was removed on 2026-12-04: calls cost W.AI points and there was no way to get any. To add it back, copy a lane with \"provider\": \"wai\" (model e.g. flux2-klein-4b, \"costUnit\": \"points\")."
