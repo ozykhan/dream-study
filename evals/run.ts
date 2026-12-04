@@ -4,10 +4,10 @@
 // /evals page. Full images go to .data/evals/<run>/ (not committed), 512 px thumbnails to
 // public/evals/<run>/. Running again on the same day resumes: renders and readings already saved
 // are not paid for twice, and failed ones are tried again.
-//   npm run eval                     (needs SINGULAR_API_KEY in .env; about $1.50)
+//   npm run eval                     (needs SINGULAR_API_KEY in .env; about $2 for the 22 prompts)
 //   npm run eval -- --dry-run        (prints the plan and the most it can spend; calls nothing)
 //   npm run eval -- --only mug,fox   (just those prompts, for a first look; leaves latest.json alone)
-// It stops before going over EVAL_MAX_USD (default 1.75) for the run.
+// It stops before going over EVAL_MAX_USD (default 2.10) for the run.
 
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -56,7 +56,7 @@ const only = value('--only')
   ?.split(',')
   .map((s) => s.trim())
   .filter(Boolean);
-const maxUsd = Number(process.env.EVAL_MAX_USD || 1.75);
+const maxUsd = Number(process.env.EVAL_MAX_USD || 2.1);
 const judgeModel = process.env.EVAL_JUDGE_MODEL || config().routerModel;
 const workDir = path.join('.data', 'evals', runId);
 const thumbDir = path.join('public', 'evals', runId);

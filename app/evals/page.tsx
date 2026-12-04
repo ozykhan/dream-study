@@ -322,7 +322,7 @@ export default async function EvalsPage() {
           <Report r={report} />
         ) : (
           <div className="notice">
-            Not run yet. The eval needs real Singular calls (about $1.50 for the full set), so it runs from a machine with the key:{' '}
+            Not run yet. The eval needs real Singular calls (about $2 for the full set), so it runs from a machine with the key:{' '}
             <code>npm run eval</code>.
           </div>
         )}
