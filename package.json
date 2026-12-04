@@ -2,7 +2,7 @@
   "name": "dream-study",
   "version": "0.1.0",
   "private": true,
-  "description": "One prompt, four lanes: Dream today, modern models via Singular, the W.AI network, and a W.AI-style contributor node with a credits ledger.",
+  "description": "One prompt, side by side: the Dream app today next to modern image models through Singular, with time and cost for each.",
   "type": "module",
   "engines": {
     "node": ">=20.10"

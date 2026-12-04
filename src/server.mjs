@@ -4,7 +4,6 @@ import path from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { ROOT, loadConfig, loadDotEnv } from './config.mjs';
-import { Network } from './network.mjs';
 import { Runs } from './runs.mjs';
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.json': 'application/json' };
@@ -37,8 +36,7 @@ function safeEqual(a, b) {
 }
 
 export function createApp(config) {
-  const network = new Network({ dataDir: config.dataDir, leaseMs: config.leaseMs, nodeOfflineMs: config.nodeOfflineMs, verifyRate: config.verifyRate, joinToken: config.joinToken });
-  const runs = new Runs(config, network);
+  const runs = new Runs(config);
   const runToken = process.env.RUN_TOKEN || '';
 
   const server = http.createServer(async (req, res) => {
@@ -53,7 +51,6 @@ export function createApp(config) {
       if (req.method === 'GET' && p === '/api/config') {
         return send(res, 200, {
           presets: config.presets,
-          credits: config.credits,
           lanes: config.lanes.map((l) => {
             const prov = config.providers[l.provider];
             return { id: l.id, kind: l.kind, title: l.title, subtitle: l.subtitle || '', model: l.model || null, provider: prov?.label || null, ready: l.kind !== 'openai-images' || Boolean(prov && process.env[prov.keyEnv] && l.model && l.model !== 'SET_ME') };
@@ -72,39 +69,17 @@ export function createApp(config) {
         const run = runs.get(m[1]);
         return run ? send(res, 200, run) : send(res, 404, { error: 'no such run' });
       }
-      if (req.method === 'GET' && p === '/api/network') return send(res, 200, network.snapshot());
-
-      // ---- contributor nodes ----
-      if (req.method === 'POST' && p === '/api/nodes/register') {
-        const body = await readJson(req);
-        return send(res, 201, network.register(body, bearer(req)));
-      }
-      if (req.method === 'GET' && (m = p.match(/^\/api\/nodes\/([\w-]+)\/next$/))) {
-        const node = network.auth(m[1], bearer(req));
-        const wait = Math.min(Number(url.searchParams.get('wait') || 25), 50) * 1000;
-        const job = await network.next(node, wait);
-        return job ? send(res, 200, job) : send(res, 204, '');
-      }
-      if (req.method === 'POST' && (m = p.match(/^\/api\/jobs\/([\w-]+)\/(result|fail)$/))) {
-        const body = await readJson(req);
-        const node = network.auth(body.nodeId, bearer(req));
-        if (m[2] === 'fail') { network.fail(node, m[1], body.error); return send(res, 200, { ok: true }); }
-        if (typeof body.pngB64 !== 'string') return send(res, 400, { error: 'pngB64 required' });
-        return send(res, 200, network.complete(node, m[1], { png: Buffer.from(body.pngB64, 'base64'), ms: Number(body.ms) || null, device: body.device }));
-      }
       return send(res, 404, { error: 'not found' });
     } catch (err) {
       if (!res.headersSent) send(res, err.status || 500, { error: String(err.message || err) });
     }
   });
-  server.requestTimeout = 0; // long-polls
-  return { server, network, runs };
+  return { server, runs };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   loadDotEnv();
   const config = loadConfig();
-  if (!config.joinToken || config.joinToken === 'change-me') console.warn('NODE_JOIN_TOKEN is unset or still "change-me". Set a real one in .env before a node joins from another machine.');
   const { server } = createApp(config);
   server.listen(config.port, config.host, () => {
     console.log(`dream-refresh-demo on http://${config.host}:${config.port}`);

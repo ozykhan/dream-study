@@ -11,9 +11,8 @@ function seedFor(prompt) {
 }
 
 export class Runs {
-  constructor(config, network) {
+  constructor(config) {
     this.config = config;
-    this.network = network;
     this.runsDir = path.join(config.dataDir, 'runs');
     this.imagesDir = path.join(config.dataDir, 'images');
     mkdirSync(this.runsDir, { recursive: true });
@@ -59,8 +58,7 @@ export class Runs {
     this.#save(run);
     Promise.allSettled(this.config.lanes.map((lane) => this.#runLane(run, lane))).then(() => {
       this.#save(run);
-      // Keep it live a little longer so late verification results still land.
-      setTimeout(() => { this.#save(run); this.live.delete(run.id); }, 10 * 60_000).unref?.();
+      this.live.delete(run.id);
     });
     return run;
   }
@@ -72,7 +70,6 @@ export class Runs {
     try {
       if (lane.kind === 'dream-screenshot') Object.assign(out, this.#dreamLane(run, lane));
       else if (lane.kind === 'openai-images') Object.assign(out, await this.#apiLane(run, lane));
-      else if (lane.kind === 'contributor-node') Object.assign(out, await this.#nodeLane(run, lane));
       else Object.assign(out, { status: 'skipped', reason: `unknown lane kind ${lane.kind}` });
     } catch (err) {
       Object.assign(out, { status: 'error', error: String(err?.message || err) });
@@ -118,23 +115,5 @@ export class Runs {
     if (r.usage?.cost != null) return `$${r.usage.cost}`;
     if (lane.pricePerImageUsd != null) return `$${lane.pricePerImageUsd} per image (catalog price)`;
     return lane.costUnit === 'points' ? 'W.AI points (amount not reported)' : 'not reported';
-  }
-
-  async #nodeLane(run, lane) {
-    const out = run.lanes[lane.id];
-    if (this.network.onlineNodesFor(lane.model).length === 0) out.waiting = 'Waiting for a contributor node with this model to come online';
-    const { done } = this.network.submit(
-      { model: lane.model, prompt: run.prompt, seed: run.seed, steps: lane.steps, size: lane.size },
-      { onVerified: (v) => { out.verification = v; this.#save(run); } },
-    );
-    const r = await done;
-    delete out.waiting;
-    if (!r.ok) return { status: 'error', error: r.error, model: lane.model };
-    return {
-      status: 'done', model: lane.model, image: this.#saveImage(run, lane.id, r.png), ms: r.ms,
-      node: `${r.nodeName} (${r.chip}${r.device ? `, ${r.device}` : ''})`,
-      cost: `$0 cloud cost. Node earned ${r.credits} credits`, credits: r.credits,
-      verification: out.verification?.status === 'verified' || out.verification?.status === 'mismatch' ? out.verification : r.verification,
-    };
   }
 }

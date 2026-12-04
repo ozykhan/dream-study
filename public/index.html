@@ -10,7 +10,7 @@
   <header class="top">
     <div>
       <h1>Dream, refreshed</h1>
-      <p class="lede">One prompt, rendered side by side: the Dream app today, modern models through Singular, and a W.AI-style contributor node that earns credits.</p>
+      <p class="lede">One prompt, rendered side by side: the Dream app today next to modern models through Singular, with time and cost for each.</p>
     </div>
   </header>
 
@@ -20,7 +20,7 @@
       <form id="form">
         <label for="prompt" class="sr-only">Prompt</label>
         <textarea id="prompt" rows="2" placeholder="Describe an image, or pick a preset above"></textarea>
-        <button type="submit" id="go">Render in every lane</button>
+        <button type="submit" id="go">Render side by side</button>
       </form>
       <p class="hint" id="hint"></p>
     </section>
@@ -30,21 +30,6 @@
       <div class="lanes" id="lanes"></div>
     </section>
 
-    <section class="network" id="network-section">
-      <h2>Contributor network</h2>
-      <p class="muted" id="credits-note"></p>
-      <div class="net-grid">
-        <div>
-          <h3>Nodes</h3>
-          <table id="nodes"><thead><tr><th>Node</th><th>Hardware</th><th class="num">Jobs</th><th>Checks</th><th>Status</th></tr></thead><tbody></tbody></table>
-        </div>
-        <div>
-          <h3>Credits ledger</h3>
-          <table id="balances"><thead><tr><th>Node</th><th class="num">Jobs</th><th class="num">Credits</th><th class="num">Worth on Singular</th></tr></thead><tbody></tbody></table>
-        </div>
-      </div>
-    </section>
-
     <section class="history" id="history-section">
       <h2>Earlier runs</h2>
       <ul id="history"></ul>
@@ -52,7 +37,7 @@
   </main>
 
   <footer class="foot">
-    <p>Built as a working note for IMPOSSIBLE. The contributor-node lane simulates how a W.AI node works; it is not the W.AI network. Dream has no public API, so its column uses app screenshots for the preset prompts.</p>
+    <p>Built as a working note for IMPOSSIBLE. Dream has no public API, so its column uses app screenshots for the preset prompts.</p>
   </footer>
   <script src="app.js"></script>
 </body>

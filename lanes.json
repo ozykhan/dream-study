@@ -37,20 +37,7 @@
       "model": "SET_ME",
       "size": "1024x1024",
       "pricePerImageUsd": null
-    },
-    {
-      "id": "node",
-      "kind": "contributor-node",
-      "title": "W.AI-style contributor node",
-      "subtitle": "Simulated: my own machine pulling jobs over an outbound connection. Not the W.AI network.",
-      "model": "sdxl-turbo",
-      "size": "512x512",
-      "steps": 2
     }
   ],
-  "credits": {
-    "perUsd": 100,
-    "note": "1 credit = $0.01 of Singular spend. Earned by contributor nodes, spendable on modern models."
-  },
   "notes": "The W.AI API lane was removed on 2026-12-04: calls cost W.AI points and there was no way to get any. To add it back, copy a lane with \"provider\": \"wai\" (model e.g. flux2-klein-4b, \"costUnit\": \"points\")."
 }

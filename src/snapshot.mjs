@@ -45,29 +45,7 @@ const runs = chosen.map((run) => {
   return { id: run.id, prompt: run.prompt, presetId: run.presetId, createdAt: run.createdAt, lanes };
 });
 
-// Network panel from the ledger (node list rebuilt from ledger names).
-const ledgerFile = path.join(config.dataDir, 'ledger.jsonl');
-const ledger = existsSync(ledgerFile) ? readFileSync(ledgerFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
-const byNode = {};
-for (const e of ledger) {
-  const b = (byNode[e.node] ||= { node: e.node, credits: 0, jobs: 0, verifyJobs: 0, clawbacks: 0 });
-  b.credits += e.credits;
-  if (e.type === 'earn' && e.kind === 'verify') b.verifyJobs += 1; else if (e.type === 'earn') b.jobs += 1;
-  if (e.type === 'clawback') b.clawbacks += 1;
-}
-const nodesFromRuns = new Map();
-for (const r of runs) { const n = r.lanes.node?.node; if (n) nodesFromRuns.set(n, n); }
-const network = {
-  nodes: [...nodesFromRuns.keys()].map((label) => {
-    const name = label.split(' (')[0];
-    const hw = label.slice(name.length + 2, -1);
-    const b = byNode[name] || { jobs: 0 };
-    return { name, chip: hw, ramGb: null, models: [runs[0].lanes.node?.model || ''], device: '', backend: '', online: false, busy: false, jobsDone: b.jobs, verifiedOk: 0, verifiedBad: b.clawbacks || 0, leasesLost: 0 };
-  }),
-  balances: Object.values(byNode).sort((a, b) => b.credits - a.credits),
-};
-
-const snapshot = { config: { presets: config.presets, credits: config.credits }, runs, network, generatedAt: new Date().toISOString() };
+const snapshot = { config: { presets: config.presets }, runs, generatedAt: new Date().toISOString() };
 writeFileSync(path.join(outDir, 'snapshot.js'), `window.__SNAPSHOT__ = ${JSON.stringify(snapshot)};\n`);
 copyFileSync(path.join(ROOT, 'public', 'styles.css'), path.join(outDir, 'styles.css'));
 copyFileSync(path.join(ROOT, 'public', 'app.js'), path.join(outDir, 'app.js'));

@@ -30,14 +30,9 @@ export function loadConfig({ lanesFile = process.env.LANES_FILE || 'lanes.json' 
     port: Number(process.env.PORT || 8787),
     dataDir: process.env.DATA_DIR || path.join(ROOT, 'data'),
     dreamDir: process.env.DREAM_DIR || path.join(ROOT, 'dream'),
-    joinToken: process.env.NODE_JOIN_TOKEN || '',
-    verifyRate: Number(process.env.VERIFY_RATE ?? 0.5),
-    leaseMs: Number(process.env.LEASE_MS || 10 * 60_000),
-    nodeOfflineMs: Number(process.env.NODE_OFFLINE_MS || 90_000),
     providerTimeoutMs: Number(process.env.PROVIDER_TIMEOUT_MS || 180_000),
     providers: lanes.providers,
     lanes: lanes.lanes,
-    credits: lanes.credits,
     presets,
   };
 }

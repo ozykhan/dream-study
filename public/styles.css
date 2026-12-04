@@ -63,17 +63,8 @@ button#go:disabled { opacity: 0.6; cursor: wait; }
 dl.facts { margin: 0; padding: 10px 14px 14px; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; }
 dl.facts dt { color: var(--muted); }
 dl.facts dd { margin: 0; overflow-wrap: anywhere; }
-.badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--chip); }
-.badge.ok { color: var(--ok); } .badge.warn { color: var(--warn); } .badge.bad { color: var(--bad); }
 .error { color: var(--bad); }
 
-.network { margin-top: 8px; }
-.net-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
-.net-grid > div { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; overflow-x: auto; }
-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-th, td { text-align: left; padding: 6px 8px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
-th { color: var(--muted); font-weight: 600; }
-td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 
 .history ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
 .history a { color: var(--text); text-decoration: none; display: block; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
