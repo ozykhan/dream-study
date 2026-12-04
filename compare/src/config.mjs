@@ -4,9 +4,10 @@ import path from 'node:path';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-/** Minimal .env reader: KEY=value lines, no expansion. Existing env wins. */
-export function loadDotEnv(file = path.join(ROOT, '.env')) {
-  if (!existsSync(file)) return;
+/** Minimal .env reader: KEY=value lines, no expansion. Existing env wins.
+ * Reads the repo root's .env (one level up from compare/), or compare/.env if that is where it is. */
+export function loadDotEnv(file = [path.join(ROOT, '..', '.env'), path.join(ROOT, '.env')].find((f) => existsSync(f))) {
+  if (!file || !existsSync(file)) return;
   for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
     const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
     if (!m || line.trim().startsWith('#')) continue;

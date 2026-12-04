@@ -1,0 +1,71 @@
+import { NextRequest } from 'next/server';
+import { accessToken } from '@/lib/access';
+import { closeDb, getDb } from '@/lib/db';
+import { waitForJobs } from '@/lib/jobs';
+import { startMockSingular, TEST_KEY, type MockSingular } from './mock-singular';
+
+export const CODE = 'open-sesame';
+export const VISITOR = '11111111-1111-4111-8111-111111111111';
+export const OTHER = '22222222-2222-4222-8222-222222222222';
+
+export const unlocked = (visitor = VISITOR) => ({ ds_vid: visitor, ds_access: accessToken(CODE) });
+export const locked = (visitor = VISITOR) => ({ ds_vid: visitor });
+
+/** A fresh in-memory database and a mock Singular for one test file. */
+export async function setupApp(env: Record<string, string> = {}): Promise<{ mock: MockSingular; close: () => Promise<void> }> {
+  const mock = await startMockSingular();
+  Object.assign(process.env, {
+    SINGULAR_BASE_URL: mock.url,
+    SINGULAR_API_KEY: TEST_KEY,
+    ACCESS_CODES: `${CODE},second-code`,
+    PGLITE_DIR: 'memory://',
+    DAILY_SPEND_CAP_USD: '2',
+    HOURLY_IMAGE_LIMIT: '30',
+    MAX_IN_FLIGHT: '6',
+    ...env,
+  });
+  delete process.env.DATABASE_URL;
+  await closeDb();
+  await getDb();
+  return {
+    mock,
+    close: async () => {
+      await waitForJobs();
+      await closeDb();
+      await mock.close();
+    },
+  };
+}
+
+type Init = { method?: string; body?: unknown; cookies?: Record<string, string>; form?: FormData; headers?: Record<string, string> };
+
+export function request(path: string, init: Init = {}): NextRequest {
+  const headers = new Headers(init.headers);
+  const cookie = Object.entries(init.cookies ?? {})
+    .map(([k, v]) => `${k}=${v}`)
+    .join('; ');
+  if (cookie) headers.set('cookie', cookie);
+  let body: BodyInit | undefined;
+  if (init.form) body = init.form;
+  else if (init.body !== undefined) {
+    headers.set('content-type', 'application/json');
+    body = JSON.stringify(init.body);
+  }
+  return new NextRequest(new URL(path, 'http://localhost:3000'), { method: init.method ?? (body ? 'POST' : 'GET'), headers, body });
+}
+
+type Handler = (req: NextRequest, ctx: { params: Promise<Record<string, string>> }) => Promise<Response> | Response;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function call(handler: any, req: NextRequest, params: Record<string, string> = {}) {
+  const res: Response = await (handler as Handler)(req, { params: Promise.resolve(params) });
+  const text = res.headers.get('content-type')?.includes('json') ? await res.text() : '';
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let json: any = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    /* not JSON */
+  }
+  return { status: res.status, json, res };
+}

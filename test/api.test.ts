@@ -1,0 +1,367 @@
+import assert from 'node:assert/strict';
+import { after, before, beforeEach, describe, it } from 'node:test';
+import sharp from 'sharp';
+import * as albumItemsRoute from '@/app/api/albums/[id]/items/route';
+import * as albumRoute from '@/app/api/albums/[id]/route';
+import * as albumsRoute from '@/app/api/albums/route';
+import * as budgetRoute from '@/app/api/budget/route';
+import * as creationRoute from '@/app/api/creations/[id]/route';
+import * as creationsRoute from '@/app/api/creations/route';
+import * as enhanceRoute from '@/app/api/enhance/route';
+import * as imageRoute from '@/app/api/images/[id]/route';
+import * as labRunRoute from '@/app/api/lab/[id]/route';
+import * as labRoute from '@/app/api/lab/route';
+import * as reimagineRoute from '@/app/api/reimagine/route';
+import * as unlockRoute from '@/app/api/unlock/route';
+import { getDb } from '@/lib/db';
+import { creations, llmCalls } from '@/lib/db/schema';
+import { waitForJobs } from '@/lib/jobs';
+import { call, CODE, locked, OTHER, request, setupApp, unlocked, VISITOR } from './helpers/app';
+import type { MockSingular } from './helpers/mock-singular';
+
+let app: Awaited<ReturnType<typeof setupApp>>;
+let mock: MockSingular;
+
+before(async () => {
+  app = await setupApp();
+  mock = app.mock;
+});
+after(() => app.close());
+
+async function clearTables() {
+  const db = await getDb();
+  await waitForJobs();
+  await db.delete(creations);
+  await db.delete(llmCalls);
+}
+
+beforeEach(async () => {
+  mock.reset();
+  await clearTables();
+});
+
+async function create(body: Record<string, unknown>, cookies: Record<string, string> = unlocked()) {
+  return call(creationsRoute.POST, request('/api/creations', { body, cookies }));
+}
+
+async function finished(id: string, cookies: Record<string, string> = unlocked()) {
+  await waitForJobs();
+  const r = await call(creationRoute.GET, request(`/api/creations/${id}`, { cookies }), { id });
+  assert.equal(r.status, 200);
+  return r.json.creation;
+}
+
+describe('access', () => {
+  it('refuses to create without the code, and unlocks with it', async () => {
+    const r = await create({ prompt: 'A lighthouse in a storm' }, locked());
+    assert.equal(r.status, 403);
+    assert.equal(r.json.error, 'locked');
+    assert.equal(mock.requests.length, 0);
+
+    const wrong = await call(unlockRoute.POST, request('/api/unlock', { body: { code: 'nope' } }));
+    assert.equal(wrong.status, 401);
+    const right = await call(unlockRoute.POST, request('/api/unlock', { body: { code: ` ${CODE} ` } }));
+    assert.equal(right.status, 200);
+    const cookie = right.res.headers.get('set-cookie') ?? '';
+    assert.match(cookie, /ds_access=/);
+    assert.match(cookie, /HttpOnly/i);
+    const token = cookie.match(/ds_access=([^;]+)/)![1];
+    const made = await create({ prompt: 'A lighthouse in a storm' }, { ds_vid: VISITOR, ds_access: token });
+    assert.equal(made.status, 202);
+  });
+
+  it('rejects a cookie for a code that was removed', async () => {
+    const before = process.env.ACCESS_CODES;
+    process.env.ACCESS_CODES = 'second-code';
+    try {
+      const r = await create({ prompt: 'A lighthouse in a storm' });
+      assert.equal(r.status, 403);
+    } finally {
+      process.env.ACCESS_CODES = before;
+    }
+  });
+});
+
+describe('create', () => {
+  it('routes a plain prompt to FLUX.2 and saves the image', async () => {
+    const r = await create({ prompt: 'A lighthouse on a cliff in a thunderstorm', styleId: 'golden-hour', aspect: '16:9' });
+    assert.equal(r.status, 202);
+    assert.equal(r.json.creation.status, 'routing');
+    const c = await finished(r.json.id);
+    assert.equal(c.status, 'done');
+    assert.equal(c.model.id, 'flux-2-dev');
+    assert.equal(c.routeSource, 'classifier');
+    assert.match(c.routeReason, /fast model is enough/);
+    assert.equal(c.costUsd, 0.0215333424);
+    assert.equal(c.aspect, '16:9');
+    assert.equal(c.image.width / c.image.height, 16 / 9);
+    assert.match(c.finalPrompt, /golden-hour sunlight/);
+
+    const sent = mock.images()[0].body;
+    assert.equal(sent.model, 'flux-2-dev');
+    assert.equal(sent.size, '1280x720');
+    assert.equal(sent.prompt, c.finalPrompt);
+    const routerCall = mock.chats()[0].body;
+    assert.equal(routerCall.model, 'anthropic/claude-haiku-5.5');
+
+    const img = await call(imageRoute.GET, request(c.image.url), { id: c.image.url.split('/').pop() });
+    assert.equal(img.status, 200);
+    assert.equal(img.res.headers.get('content-type'), 'image/jpeg');
+    const thumbId = c.image.url.split('/').pop();
+    const thumb = await call(imageRoute.GET, request(`${c.image.url}?v=thumb`), { id: thumbId });
+    assert.equal(thumb.res.headers.get('content-type'), 'image/webp');
+  });
+
+  it('routes readable text to GPT Image 2 with the reason, and crops 9:16 from 2:3', async () => {
+    const r = await create({ prompt: 'A neon sign in a rainy alley that says NOODLES TONIGHT', aspect: '9:16' });
+    const c = await finished(r.json.id);
+    assert.equal(c.model.id, 'gpt-image-2');
+    assert.match(c.routeReason, /Readable text: “NOODLES TONIGHT”/);
+    assert.equal(mock.images()[0].body.size, '1024x1536');
+    assert.equal(c.image.width / c.image.height, 9 / 16);
+    assert.ok(c.notes.some((n: string) => /Cropped to 9:16 from/.test(n)));
+    assert.equal(c.costUsd, 0.06914947356);
+  });
+
+  it('lets the classifier add what rules miss', async () => {
+    const r = await create({ prompt: 'An old banjo leaning on a porch chair' });
+    const c = await finished(r.json.id);
+    assert.equal(c.model.id, 'gpt-image-2');
+    assert.match(c.routeReason, /Specific object: banjo/);
+  });
+
+  it('falls back to rules when the classifier is down', async () => {
+    const r = await create({ prompt: 'Close-up of hands playing an oud [router-down]' });
+    const c = await finished(r.json.id);
+    assert.equal(c.status, 'done');
+    assert.equal(c.routeSource, 'rules');
+    assert.match(c.routeReason, /classifier did not answer/);
+    assert.equal(c.model.id, 'gpt-image-2');
+  });
+
+  it('respects a manual pick and says what auto would do', async () => {
+    const r = await create({ prompt: 'A neon sign that says OPEN ALL NIGHT', model: 'fast' });
+    const c = await finished(r.json.id);
+    assert.equal(c.model.id, 'flux-2-dev');
+    assert.equal(c.routeSource, 'user');
+    assert.match(c.routeReason, /Auto would use GPT Image 2/);
+  });
+
+  it('blocks unsafe prompts before spending, by rules and by classifier', async () => {
+    const r = await create({ prompt: 'a naked person on a beach' });
+    assert.equal(r.status, 422);
+    assert.equal(r.json.error, 'blocked');
+    assert.equal(mock.requests.length, 0);
+
+    const r2 = await create({ prompt: 'A portrait [unsafe]' });
+    assert.equal(r2.status, 202);
+    const c = await finished(r2.json.id);
+    assert.equal(c.status, 'blocked');
+    assert.equal(c.costUsd, 0);
+    assert.equal(mock.images().length, 0);
+  });
+
+  it('reports a Singular balance error and charges nothing', async () => {
+    const r = await create({ prompt: 'A quiet harbour at dawn [402]' });
+    const c = await finished(r.json.id);
+    assert.equal(c.status, 'failed');
+    assert.match(c.error, /balance is used up/);
+    assert.equal(c.costUsd, 0);
+  });
+
+  it("treats the image model's safety refusal as blocked", async () => {
+    const r = await create({ prompt: 'A harmless kitten [moderation]' });
+    const c = await finished(r.json.id);
+    assert.equal(c.status, 'blocked');
+    assert.match(c.error, /safety filter/);
+  });
+
+  it('renders square and crops when Singular turns down a wide size', async () => {
+    const r = await create({ prompt: 'A wide mountain valley [no-wide]', aspect: '16:9' });
+    const c = await finished(r.json.id);
+    assert.equal(c.status, 'done');
+    assert.deepEqual(mock.images().map((x) => x.body.size), ['1280x720', '1024x1024']);
+    assert.equal(c.image.width / c.image.height, 16 / 9);
+    assert.ok(c.notes.some((n: string) => /turned down 16:9/.test(n)));
+  });
+
+  it('validates input', async () => {
+    assert.equal((await create({ prompt: 'hi' })).status, 400);
+    assert.equal((await create({ prompt: 'A cat on a mat', aspect: '5:1' })).status, 400);
+    assert.equal((await create({ prompt: 'A cat on a mat', styleId: 'vaporwave' })).status, 400);
+    assert.equal((await create({ prompt: 'A cat on a mat', model: 'gpt-image-2' })).status, 400);
+  });
+
+  it("hides one visitor's creations from another", async () => {
+    const r = await create({ prompt: 'A private garden at night' });
+    await waitForJobs();
+    const other = await call(creationRoute.GET, request(`/api/creations/${r.json.id}`, { cookies: unlocked(OTHER) }), { id: r.json.id });
+    assert.equal(other.status, 404);
+    const mine = await call(creationsRoute.GET, request('/api/creations', { cookies: locked() }));
+    assert.equal(mine.json.creations.length, 1);
+    const theirs = await call(creationsRoute.GET, request('/api/creations', { cookies: locked(OTHER) }));
+    assert.equal(theirs.json.creations.length, 0);
+  });
+
+  it('deletes a creation and its image', async () => {
+    const r = await create({ prompt: 'A paper boat in a puddle' });
+    const c = await finished(r.json.id);
+    const del = await call(creationRoute.DELETE, request(`/api/creations/${c.id}`, { method: 'DELETE', cookies: locked() }), { id: c.id });
+    assert.equal(del.status, 200);
+    const img = await call(imageRoute.GET, request(c.image.url), { id: c.image.url.split('/').pop() });
+    assert.equal(img.status, 404);
+  });
+});
+
+describe('spending guardrails', () => {
+  it('stops at the daily cap, counting renders in flight at the dearer price', async () => {
+    process.env.DAILY_SPEND_CAP_USD = '0.1';
+    try {
+      const first = await create({ prompt: 'A red bicycle against a blue wall [slow:200]' });
+      assert.equal(first.status, 202);
+      const second = await create({ prompt: 'A green door in a stone wall' });
+      assert.equal(second.status, 429);
+      assert.equal(second.json.error, 'budget');
+      await waitForJobs();
+      const b = await call(budgetRoute.GET, request('/api/budget', { cookies: unlocked() }));
+      assert.ok(b.json.spentUsd > 0.069 && b.json.spentUsd < 0.071, String(b.json.spentUsd));
+      assert.equal(b.json.capUsd, 0.1);
+      assert.equal(b.json.unlocked, true);
+    } finally {
+      process.env.DAILY_SPEND_CAP_USD = '2';
+    }
+  });
+
+  it('limits images per visitor per hour', async () => {
+    process.env.HOURLY_IMAGE_LIMIT = '2';
+    try {
+      assert.equal((await create({ prompt: 'A cup of tea on a windowsill' })).status, 202);
+      assert.equal((await create({ prompt: 'A cup of coffee on a windowsill' })).status, 202);
+      const third = await create({ prompt: 'A glass of water on a windowsill' });
+      assert.equal(third.status, 429);
+      assert.equal(third.json.error, 'rate_limited');
+    } finally {
+      process.env.HOURLY_IMAGE_LIMIT = '30';
+    }
+  });
+
+  it('counts chat calls toward spend', async () => {
+    const r = await create({ prompt: 'A fox in the snow' });
+    await finished(r.json.id);
+    const db = await getDb();
+    const calls = await db.select().from(llmCalls);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].purpose, 'route');
+    assert.ok(calls[0].costUsd > 0);
+  });
+});
+
+describe('enhance', () => {
+  it('returns a richer prompt and needs the code', async () => {
+    const r = await call(enhanceRoute.POST, request('/api/enhance', { body: { prompt: 'a fox in the snow' }, cookies: unlocked() }));
+    assert.equal(r.status, 200);
+    assert.match(r.json.prompt, /^a fox in the snow, golden light/);
+    const lockedOut = await call(enhanceRoute.POST, request('/api/enhance', { body: { prompt: 'a fox in the snow' }, cookies: locked() }));
+    assert.equal(lockedOut.status, 403);
+  });
+});
+
+describe('albums', () => {
+  it('creates an album, adds and removes a creation, renames and deletes it', async () => {
+    const made = await create({ prompt: 'A yellow kite over a beach' });
+    const c = await finished(made.json.id);
+    const a = await call(albumsRoute.POST, request('/api/albums', { body: { name: 'Beach days' }, cookies: locked() }));
+    assert.equal(a.status, 201);
+    const albumId = a.json.album.id;
+
+    const add = await call(albumItemsRoute.POST, request(`/api/albums/${albumId}/items`, { body: { creationId: c.id }, cookies: locked() }), { id: albumId });
+    assert.equal(add.status, 201);
+    const again = await call(albumItemsRoute.POST, request(`/api/albums/${albumId}/items`, { body: { creationId: c.id }, cookies: locked() }), { id: albumId });
+    assert.equal(again.status, 201);
+
+    const list = await call(albumsRoute.GET, request('/api/albums', { cookies: locked() }));
+    assert.equal(list.json.albums[0].count, 1);
+    assert.match(list.json.albums[0].cover, /\?v=thumb$/);
+
+    const notMine = await call(albumRoute.GET, request(`/api/albums/${albumId}`, { cookies: locked(OTHER) }), { id: albumId });
+    assert.equal(notMine.status, 404);
+
+    const renamed = await call(albumRoute.PATCH, request(`/api/albums/${albumId}`, { method: 'PATCH', body: { name: 'Seaside' }, cookies: locked() }), { id: albumId });
+    assert.equal(renamed.status, 200);
+    const got = await call(albumRoute.GET, request(`/api/albums/${albumId}`, { cookies: locked() }), { id: albumId });
+    assert.equal(got.json.album.name, 'Seaside');
+    assert.equal(got.json.album.items.length, 1);
+
+    const removed = await call(albumItemsRoute.DELETE, request(`/api/albums/${albumId}/items?creationId=${c.id}`, { method: 'DELETE', cookies: locked() }), { id: albumId });
+    assert.equal(removed.status, 200);
+    const del = await call(albumRoute.DELETE, request(`/api/albums/${albumId}`, { method: 'DELETE', cookies: locked() }), { id: albumId });
+    assert.equal(del.status, 200);
+    const gone = await call(albumsRoute.GET, request('/api/albums', { cookies: locked() }));
+    assert.equal(gone.json.albums.length, 0);
+  });
+
+  it("won't add someone else's creation", async () => {
+    const made = await create({ prompt: 'A snowy owl on a branch' }, unlocked(OTHER));
+    await waitForJobs();
+    const a = await call(albumsRoute.POST, request('/api/albums', { body: { name: 'Birds' }, cookies: locked() }));
+    const add = await call(albumItemsRoute.POST, request(`/api/albums/${a.json.album.id}/items`, { body: { creationId: made.json.id }, cookies: locked() }), { id: a.json.album.id });
+    assert.equal(add.status, 404);
+  });
+});
+
+describe('lab', () => {
+  it('renders one prompt on both models and records what auto would pick', async () => {
+    const r = await call(labRoute.POST, request('/api/lab', { body: { prompt: 'A chalkboard menu that says SOUP OF THE DAY' }, cookies: unlocked() }));
+    assert.equal(r.status, 202);
+    assert.equal(r.json.run.autoPick.model, 'gpt-image-2');
+    await waitForJobs();
+    const run = await call(labRunRoute.GET, request(`/api/lab/${r.json.id}`, { cookies: unlocked() }), { id: r.json.id });
+    const lanes = run.json.run.lanes;
+    assert.deepEqual(lanes.map((l: { model: { id: string } }) => l.model.id), ['flux-2-dev', 'gpt-image-2']);
+    assert.ok(lanes.every((l: { status: string }) => l.status === 'done'));
+    assert.equal(mock.images().length, 2);
+    assert.equal(run.json.run.dream, null);
+  });
+
+  it('keeps the Dream image for an unedited preset', async () => {
+    const prompt = 'A red-haired woman in a yellow raincoat handing a blue umbrella to a bald man in a grey suit, both smiling, street photo';
+    const r = await call(labRoute.POST, request('/api/lab', { body: { prompt, presetId: 'two-people' }, cookies: unlocked() }));
+    assert.equal(r.json.run.presetId, 'two-people');
+    assert.match(r.json.run.dream.url, /seed-dream-two-people/);
+    const edited = await call(labRoute.POST, request('/api/lab', { body: { prompt: `${prompt}, at night`, presetId: 'two-people' }, cookies: unlocked() }));
+    assert.equal(edited.json.run.presetId, null);
+  });
+});
+
+describe('reimagine', () => {
+  it('stores the upload without metadata and re-renders it with the routed model', async () => {
+    const old = await sharp({ create: { width: 600, height: 800, channels: 3, background: '#884422' } })
+      .withMetadata({ exif: { IFD0: { Copyright: 'secret-camera' } } })
+      .jpeg()
+      .toBuffer();
+    const form = new FormData();
+    form.set('image', new File([new Uint8Array(old)], 'old.jpg', { type: 'image/jpeg' }));
+    form.set('prompt', 'An old man playing an oud by a window');
+    form.set('note', 'Made in Dream in 2022');
+    const r = await call(reimagineRoute.POST, request('/api/reimagine', { form, cookies: unlocked() }));
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    await waitForJobs();
+    const list = await call(reimagineRoute.GET, request('/api/reimagine', { cookies: unlocked() }));
+    const mine = list.json.reimaginings.find((x: { id: string }) => x.id === r.json.id);
+    assert.equal(mine.after.status, 'done');
+    assert.equal(mine.after.model.id, 'gpt-image-2');
+    assert.equal(mine.after.aspect, '3:4');
+    assert.equal(mine.original.note, 'Made in Dream in 2022');
+    const orig = await call(imageRoute.GET, request(mine.original.url), { id: mine.original.url.split('/').pop() });
+    const bytes = Buffer.from(await orig.res.arrayBuffer());
+    assert.equal(bytes.includes(Buffer.from('secret-camera')), false);
+  });
+
+  it('refuses files that are not images', async () => {
+    const form = new FormData();
+    form.set('image', new File([new Uint8Array(Buffer.from('not an image at all, just text'))], 'x.jpg', { type: 'image/jpeg' }));
+    form.set('prompt', 'Something nice');
+    const r = await call(reimagineRoute.POST, request('/api/reimagine', { form, cookies: unlocked() }));
+    assert.equal(r.status, 415);
+  });
+});

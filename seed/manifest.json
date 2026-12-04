@@ -1,0 +1,26 @@
+{
+  "about": "The 2026-12-04 comparison, loaded into the app on first start: three prompts, each saved from the Dream app and rendered through Singular on FLUX.2 [dev] and GPT Image 2. Times are wall-clock through Singular; Dream was timed by hand. GPT Image 2 returned PNGs, re-encoded here as JPEG (quality 92) to keep the repo small.",
+  "runs": [
+    {
+      "preset": "shop-sign",
+      "at": "2026-12-04T11:33:10Z",
+      "flux": { "file": "flux-shop-sign.jpg", "ms": 13964 },
+      "gpt": { "file": "gpt-shop-sign.jpg", "ms": 43337 },
+      "note": "Dream spells OPEN LATE but adds a stray mark before it, and the chalkboards and shop signs behind are gibberish. FLUX.2 paints the sign cleanly on a generic street. GPT Image 2 paints it cleanly too, adds real Turkish street signs and a readable menu, and puts minarets and the Bosphorus in the background."
+    },
+    {
+      "preset": "hands",
+      "at": "2026-12-04T11:34:01Z",
+      "flux": { "file": "flux-hands.jpg", "ms": 18556 },
+      "gpt": { "file": "gpt-hands.jpg", "ms": 101695 },
+      "note": "Dream draws a lute and guitar mix, with a guitar bridge and strings that run past it. FLUX.2 comes closer, with an oud's rosettes and fretless neck, but its strings fade out mid-body. GPT Image 2 draws a real oud: staved bowl back, three rosettes and a bent-back pegbox. None of the three adds extra fingers."
+    },
+    {
+      "preset": "two-people",
+      "at": "2026-12-04T11:35:45Z",
+      "flux": { "file": "flux-two-people.jpg", "ms": 14740 },
+      "gpt": { "file": "gpt-two-people.jpg", "ms": 35694 },
+      "note": "All three get every detail in the prompt right. In Dream the two hold an open umbrella together; FLUX.2 and GPT Image 2 show a closed one being handed over. FLUX.2's umbrella is built wrong, and GPT Image 2's is navy rather than bright blue."
+    }
+  ]
+}

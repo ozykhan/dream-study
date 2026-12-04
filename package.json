@@ -2,16 +2,44 @@
   "name": "dream-study",
   "version": "0.1.0",
   "private": true,
-  "description": "One prompt, side by side: the Dream app today next to modern image models through Singular, with time and cost for each.",
+  "description": "An improved Dream: prompt routing across image models through Singular, a gallery with albums, before-and-after re-renders of old creations, and evals with real numbers.",
   "type": "module",
   "engines": {
-    "node": ">=20.10"
+    "node": "22.x"
   },
   "scripts": {
-    "start": "node src/server.mjs",
-    "models": "node src/list-models.mjs",
-    "snapshot": "node src/snapshot.mjs",
-    "test": "node --test test/*.test.mjs",
-    "probe-edits": "node src/probe-edits.mjs"
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test --test-reporter=spec \"test/**/*.test.ts\" \"compare/test/*.test.mjs\"",
+    "test:app": "node --import tsx --test --test-reporter=spec \"test/**/*.test.ts\"",
+    "db:generate": "drizzle-kit generate",
+    "probe": "tsx scripts/probe.ts",
+    "style-thumbs": "tsx scripts/style-thumbs.ts",
+    "eval": "tsx evals/run.ts",
+    "eval:router": "tsx evals/router.ts",
+    "compare": "node compare/src/server.mjs",
+    "compare:models": "node compare/src/list-models.mjs",
+    "compare:snapshot": "node compare/src/snapshot.mjs",
+    "compare:probe-edits": "node compare/src/probe-edits.mjs"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "0.5.17",
+    "drizzle-orm": "0.45.4",
+    "next": "16.4.6",
+    "postgres": "3.4.7",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "sharp": "0.35.5",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "drizzle-kit": "0.31.11",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3"
   }
 }
