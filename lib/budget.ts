@@ -16,38 +16,67 @@ export function nextUtcMidnight(now = new Date()): Date {
 
 const PENDING = ['routing', 'running'] as const;
 
-export async function spentTodayUsd(now = new Date()): Promise<number> {
+/** Singular spend since `since` (all time when null). Unfinished renders count at their estimate. */
+export async function spentSinceUsd(since: Date | null): Promise<number> {
   const db = await getDb();
-  const since = startOfUtcDay(now);
+  const notSeed = sql`${creations.kind} <> 'seed'`;
   const [img] = await db
     .select({
       total: sql<number>`coalesce(sum(case when ${creations.status} in ('routing', 'running') then greatest(${creations.estimateUsd}, ${creations.costUsd}) else ${creations.costUsd} end), 0)`,
     })
     .from(creations)
-    .where(and(gte(creations.createdAt, since), sql`${creations.kind} <> 'seed'`));
+    .where(since ? and(gte(creations.createdAt, since), notSeed) : notSeed);
   const [chat] = await db
     .select({ total: sql<number>`coalesce(sum(${llmCalls.costUsd}), 0)` })
     .from(llmCalls)
-    .where(gte(llmCalls.createdAt, since));
+    .where(since ? gte(llmCalls.createdAt, since) : undefined);
   return Number(img?.total ?? 0) + Number(chat?.total ?? 0);
 }
 
-export type Budget = { spentUsd: number; capUsd: number; leftUsd: number; resetsAt: string };
+export function spentTodayUsd(now = new Date()): Promise<number> {
+  return spentSinceUsd(startOfUtcDay(now));
+}
+
+export type Budget = {
+  spentUsd: number;
+  capUsd: number;
+  leftUsd: number;
+  resetsAt: string;
+  totalSpentUsd: number;
+  totalCapUsd: number;
+};
 
 export async function budget(now = new Date()): Promise<Budget> {
-  const spentUsd = await spentTodayUsd(now);
-  const capUsd = config().dailyCapUsd;
-  return { spentUsd, capUsd, leftUsd: Math.max(0, capUsd - spentUsd), resetsAt: nextUtcMidnight(now).toISOString() };
+  const [spentUsd, totalSpentUsd] = await Promise.all([spentTodayUsd(now), spentSinceUsd(null)]);
+  const { dailyCapUsd: capUsd, totalCapUsd } = config();
+  return {
+    spentUsd,
+    capUsd,
+    // What can still be spent: the daily cap or the total cap, whichever runs out first.
+    leftUsd: Math.max(0, Math.min(capUsd - spentUsd, totalCapUsd - totalSpentUsd)),
+    resetsAt: nextUtcMidnight(now).toISOString(),
+    totalSpentUsd,
+    totalCapUsd,
+  };
 }
 
 export type LimitCheck = { ok: true } | { ok: false; status: number; error: string; message: string };
 
 /** Everything that must pass before a render starts. `estimateUsd` is the worst case for this request. */
 export async function checkLimits(args: { visitorId: string; ip: string | null; estimateUsd: number; images: number }): Promise<LimitCheck> {
-  const { dailyCapUsd, hourlyImageLimit, maxInFlight } = config();
+  const { dailyCapUsd, totalCapUsd, hourlyImageLimit, maxInFlight } = config();
   const db = await getDb();
   const now = new Date();
 
+  const total = await spentSinceUsd(null);
+  if (total + args.estimateUsd > totalCapUsd) {
+    return {
+      ok: false,
+      status: 429,
+      error: 'budget',
+      message: `This demo's total budget is used up ($${total.toFixed(2)} of $${totalCapUsd.toFixed(2)}), so it can't make more images.`,
+    };
+  }
   const spent = await spentTodayUsd(now);
   if (spent + args.estimateUsd > dailyCapUsd) {
     return {

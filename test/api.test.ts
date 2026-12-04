@@ -245,6 +245,30 @@ describe('spending guardrails', () => {
     }
   });
 
+  it('stops at the total cap, counting earlier days', async () => {
+    process.env.TOTAL_SPEND_CAP_USD = '0.05';
+    try {
+      const db = await getDb();
+      await db.insert(creations).values({
+        id: 'three-days-ago',
+        prompt: 'An earlier image',
+        finalPrompt: 'An earlier image',
+        status: 'done',
+        costUsd: 0.04,
+        createdAt: new Date(Date.now() - 3 * 86_400_000),
+      });
+      const r = await create({ prompt: 'A tiny boat on a lake', model: 'fast' });
+      assert.equal(r.status, 429);
+      assert.match(r.json.message, /total budget is used up/);
+      const b = await call(budgetRoute.GET, request('/api/budget', { cookies: locked() }));
+      assert.equal(b.json.totalSpentUsd, 0.04);
+      assert.equal(b.json.spentUsd, 0);
+      assert.ok(Math.abs(b.json.leftUsd - 0.01) < 1e-9);
+    } finally {
+      process.env.TOTAL_SPEND_CAP_USD = '5';
+    }
+  });
+
   it('counts chat calls toward spend', async () => {
     const r = await create({ prompt: 'A fox in the snow' });
     await finished(r.json.id);

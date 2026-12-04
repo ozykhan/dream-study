@@ -1,0 +1,138 @@
+// Shapes and maths for the evals (evals/run.ts writes them, the /evals page reads them).
+// Every prompt is rendered once on each model; the routed modes reuse those renders, picking the
+// model the router chose, so the comparison is like for like.
+
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import type { ImageModelId } from './models';
+
+export type EvalRender = {
+  ms: number | null;
+  costUsd: number;
+  thumb: string | null;
+  read: string | null;
+  exact: boolean | null;
+  cer: number | null;
+  error: string | null;
+};
+
+export type EvalItem = {
+  id: string;
+  kind: 'text' | 'object' | 'plain';
+  prompt: string;
+  expected: string | null;
+  route: { classifier: { model: ImageModelId; reason: string } | null; rules: { model: ImageModelId; reason: string } };
+  renders: Record<ImageModelId, EvalRender>;
+};
+
+export type ModeId = 'fast' | 'best' | 'routed' | 'rules';
+
+export type ModeSummary = {
+  mode: ModeId;
+  label: string;
+  /** Share of text prompts whose text came out exactly right. */
+  textExact: number | null;
+  /** Mean character error rate on text prompts (0 is perfect). */
+  textCer: number | null;
+  meanSeconds: number | null;
+  totalUsd: number;
+  perImageUsd: number;
+  /** Share of prompts sent to GPT Image 2. */
+  bestShare: number;
+};
+
+export type RouterScore = { accuracy: number; missedBest: number; needlessBest: number };
+
+export type EvalReport = {
+  ranAt: string;
+  judgeModel: string;
+  routerModel: string;
+  note: string;
+  items: EvalItem[];
+  modes: ModeSummary[];
+  router: { labeled: number; rules: RouterScore; classifier: RouterScore | null; misses: Array<{ prompt: string; label: string; rules: string; classifier: string | null }> } | null;
+  spendUsd: number;
+};
+
+/** Upper case, letters and digits only, single spaces: the judge's reading vs the prompt's text. */
+export function normalizeText(s: string): string {
+  return s
+    .normalize('NFKC')
+    .toUpperCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+export function levenshtein(a: string, b: string): number {
+  const dp = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = dp[j];
+      dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = tmp;
+    }
+  }
+  return dp[b.length];
+}
+
+/** Exact match and character error rate of the expected text against what the judge read. */
+export function scoreText(expected: string, read: string | null): { exact: boolean; cer: number } {
+  const want = normalizeText(expected);
+  const got = normalizeText(read ?? '');
+  // The judge reads all text in the image; the expected words must appear as a run.
+  if (got.includes(want)) return { exact: true, cer: 0 };
+  let best = levenshtein(want, got);
+  const words = got.split(' ');
+  const n = want.split(' ').length;
+  for (let i = 0; i < words.length; i++) {
+    for (let len = Math.max(1, n - 1); len <= n + 1 && i + len <= words.length; len++) {
+      best = Math.min(best, levenshtein(want, words.slice(i, i + len).join(' ')));
+    }
+  }
+  return { exact: false, cer: Math.min(1, best / Math.max(1, want.length)) };
+}
+
+const LABELS: Record<ModeId, string> = {
+  fast: 'Always FLUX.2 [dev]',
+  best: 'Always GPT Image 2',
+  routed: 'Routed: rules and classifier',
+  rules: 'Routed: rules only',
+};
+
+function pick(item: EvalItem, mode: ModeId): ImageModelId {
+  if (mode === 'fast') return 'flux-2-dev';
+  if (mode === 'best') return 'gpt-image-2';
+  if (mode === 'rules') return item.route.rules.model;
+  return item.route.classifier?.model ?? item.route.rules.model;
+}
+
+const mean = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null);
+
+export function summarize(items: EvalItem[]): ModeSummary[] {
+  return (['fast', 'best', 'routed', 'rules'] as ModeId[]).map((mode) => {
+    const chosen = items.map((it) => ({ it, r: it.renders[pick(it, mode)], model: pick(it, mode) }));
+    const text = chosen.filter((c) => c.it.kind === 'text' && c.r.exact !== null);
+    const done = chosen.filter((c) => c.r.ms !== null);
+    const totalUsd = chosen.reduce((s, c) => s + c.r.costUsd, 0);
+    return {
+      mode,
+      label: LABELS[mode],
+      textExact: text.length ? text.filter((c) => c.r.exact).length / text.length : null,
+      textCer: mean(text.map((c) => c.r.cer ?? 1)),
+      meanSeconds: mean(done.map((c) => c.r.ms! / 1000)),
+      totalUsd,
+      perImageUsd: chosen.length ? totalUsd / chosen.length : 0,
+      bestShare: chosen.length ? chosen.filter((c) => c.model === 'gpt-image-2').length / chosen.length : 0,
+    };
+  });
+}
+
+export async function readLatestReport(root = process.cwd()): Promise<EvalReport | null> {
+  try {
+    return JSON.parse(await readFile(path.join(root, 'evals', 'results', 'latest.json'), 'utf8')) as EvalReport;
+  } catch {
+    return null;
+  }
+}

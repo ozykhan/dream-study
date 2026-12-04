@@ -18,6 +18,8 @@ export function config() {
       .filter(Boolean),
     /** Hard stop on Singular spend per UTC day, images and chat calls together. */
     dailyCapUsd: num('DAILY_SPEND_CAP_USD', 2),
+    /** Hard stop on all Singular spend by this app, ever, so it can't drain the balance. */
+    totalCapUsd: num('TOTAL_SPEND_CAP_USD', 5),
     /** Images one visitor (or one IP) can start per rolling hour. */
     hourlyImageLimit: num('HOURLY_IMAGE_LIMIT', 30),
     /** Renders in flight across the whole app. */

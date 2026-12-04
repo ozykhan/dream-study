@@ -22,7 +22,8 @@
     "compare": "node compare/src/server.mjs",
     "compare:models": "node compare/src/list-models.mjs",
     "compare:snapshot": "node compare/src/snapshot.mjs",
-    "compare:probe-edits": "node compare/src/probe-edits.mjs"
+    "compare:probe-edits": "node compare/src/probe-edits.mjs",
+    "mock-singular": "tsx scripts/mock-singular.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.5.17",
