@@ -1,0 +1,10 @@
+.env
+node_modules/
+data/
+out/
+worker/.venv/
+__pycache__/
+dream/*.png
+dream/*.jpg
+dream/*.jpeg
+!dream/README.md

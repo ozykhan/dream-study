@@ -1,0 +1,65 @@
+{
+  "providers": {
+    "singular": {
+      "baseUrl": "https://api.impossi.build/v1",
+      "keyEnv": "SINGULAR_API_KEY",
+      "label": "Singular"
+    },
+    "wai": {
+      "baseUrl": "https://api.w.ai/v1",
+      "keyEnv": "WAI_API_KEY",
+      "label": "W.AI"
+    }
+  },
+  "lanes": [
+    {
+      "id": "dream",
+      "kind": "dream-screenshot",
+      "title": "Dream today",
+      "subtitle": "Screenshot from the Dream app, same prompt"
+    },
+    {
+      "id": "singular",
+      "kind": "openai-images",
+      "provider": "singular",
+      "title": "Open model via Singular",
+      "model": "SET_ME",
+      "size": "1024x1024",
+      "pricePerImageUsd": null,
+      "subtitle": "A current open image model (Flux class) through IMPOSSIBLE’s gateway"
+    },
+    {
+      "id": "singular-frontier",
+      "kind": "openai-images",
+      "provider": "singular",
+      "title": "Frontier model via Singular",
+      "subtitle": "A premium-tier model through the same gateway and the same code",
+      "model": "SET_ME",
+      "size": "1024x1024",
+      "pricePerImageUsd": null
+    },
+    {
+      "id": "wai",
+      "kind": "openai-images",
+      "provider": "wai",
+      "title": "W.AI network",
+      "model": "flux2-klein-4b",
+      "size": "1024x1024",
+      "costUnit": "points",
+      "subtitle": "The real W.AI developer API (api.w.ai/v1), paid in W.AI points"
+    },
+    {
+      "id": "node",
+      "kind": "contributor-node",
+      "title": "W.AI-style contributor node",
+      "subtitle": "Simulated: my own machine pulling jobs over an outbound connection. Not the W.AI network.",
+      "model": "sdxl-turbo",
+      "size": "512x512",
+      "steps": 2
+    }
+  ],
+  "credits": {
+    "perUsd": 100,
+    "note": "1 credit = $0.01 of Singular spend. Earned by contributor nodes, spendable on modern models."
+  }
+}

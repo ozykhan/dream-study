@@ -1,0 +1,20 @@
+[
+  {
+    "id": "shop-sign",
+    "label": "Readable text",
+    "prompt": "A small coffee shop on a rainy Istanbul street at dusk, a hand-painted wooden sign above the door that says OPEN LATE, warm light from the window",
+    "why": "Older diffusion models scramble letters."
+  },
+  {
+    "id": "hands",
+    "label": "Hands",
+    "prompt": "Close-up of an old man's hands playing a wooden oud, five fingers on each hand clearly visible, soft window light",
+    "why": "Hands and finger counts were the classic failure."
+  },
+  {
+    "id": "two-people",
+    "label": "Two subjects",
+    "prompt": "A red-haired woman in a yellow raincoat handing a blue umbrella to a bald man in a grey suit, both smiling, street photo",
+    "why": "Older models blend attributes between two people."
+  }
+]
