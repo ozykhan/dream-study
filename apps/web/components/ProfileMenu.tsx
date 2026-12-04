@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { BudgetLines } from './BudgetPill';
 import { Icon } from './Icon';
@@ -18,6 +18,15 @@ export function ProfileMenu({ unlocked, repoUrl }: { unlocked: boolean; repoUrl:
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const path = usePathname();
+  const router = useRouter();
+
+  /** Starts a new conversation on Create; the old images stay in the gallery. */
+  async function newChat() {
+    setOpen(false);
+    await fetch('/api/chat', { method: 'DELETE' }).catch(() => null);
+    if (path !== '/') router.push('/');
+    router.refresh();
+  }
 
   useEffect(() => setOpen(false), [path]);
   useEffect(() => {
@@ -43,6 +52,9 @@ export function ProfileMenu({ unlocked, repoUrl }: { unlocked: boolean; repoUrl:
               Unlock with a code
             </Link>
           )}
+          <button type="button" role="menuitem" className="profile-item profile-button" onClick={newChat}>
+            New chat
+          </button>
           {PAGES.map((p) => (
             <Link key={p.href} role="menuitem" href={p.href} className="profile-item" aria-current={path.startsWith(p.href) ? 'page' : undefined}>
               {p.label}

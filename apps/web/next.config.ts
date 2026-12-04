@@ -8,6 +8,10 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // The contract package is TypeScript source; Next compiles it with the app.
   transpilePackages: ['@dream-study/contract'],
+  // Edit is part of the chat now (attach a photo with +). The Edit page stays in the code, unlinked.
+  async redirects() {
+    return [{ source: '/edit', destination: '/', permanent: false }];
+  },
   async rewrites() {
     return [{ source: '/api/:path*', destination: `${API_URL}/api/:path*` }];
   },

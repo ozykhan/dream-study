@@ -9,8 +9,8 @@ export const BUDGET_EVENT = 'budget:refresh';
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
-/** What is left to spend today, on Singular and (for photo edits) fal, as lines for the profile menu. Pages fire BUDGET_EVENT after anything that spends. */
-export function BudgetLines() {
+/** The budget, loaded once and again whenever a page fires BUDGET_EVENT after something that spends. */
+export function useBudget(): Budget | null {
   const [b, setB] = useState<Budget | null>(null);
   useEffect(() => {
     let alive = true;
@@ -26,6 +26,12 @@ export function BudgetLines() {
       window.removeEventListener(BUDGET_EVENT, load);
     };
   }, []);
+  return b;
+}
+
+/** What is left to spend today, on Singular and (for photo edits) fal, as lines for the profile menu. */
+export function BudgetLines() {
+  const b = useBudget();
   if (!b) return null;
   return (
     <div className="menu-budget">

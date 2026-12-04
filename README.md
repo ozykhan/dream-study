@@ -6,9 +6,9 @@ Live demo: https://dream-study-vercel-proxy.vercel.app. Anyone can browse; makin
 
 ## What it does
 
-- **Create.** A prompt, a style, any aspect ratio, and Enhance (a small model adds detail to a short prompt). While an image renders, its card in Your Creations shows the model, the reason it was picked, and elapsed time against that model's typical time. Each finished image shows its time and cost. The layout follows the Dream app's web Create screen (a settings panel on the left, your images on the right), with its own name, text, icons and style thumbnails (rendered on fal by `npm run style-thumbs`, about $0.17).
+- **Create, as a chat.** One conversation with an image agent: describe an image, ask for a change to the last one, name a setting ("make it 16:9"), or ask why a model was picked. For each message a small model (Claude Haiku 5.5, about $0.0005 a call) picks one of four actions (a new image, an edit, a change of chips, or an answer in words), writes the prompt and replies in a sentence. It acts on its best guess and offers the other reading as one tap ("Edit the lighthouse instead"). Under the input sit + (attach a photo), the Style, Aspect and Model chips and Send; clicking an earlier image makes it the one to change. Each image turn shows the model, the reason routing picked it, the time and cost, and the prompt that was sent. "New chat" in the profile menu starts over; the images stay in the Gallery. The look follows the Dream app's web screens, with its own name, text, icons and style thumbnails (rendered on fal by `npm run style-thumbs`, about $0.17).
 - **Routing.** Most prompts go to FLUX.2 [dev] (about 10-22 s, 2.2 cents), text included. Prompts with an object whose structure is easy to get wrong (an instrument, a bicycle, a clock showing a time, a chess position, a named landmark) or with three or more people go to GPT Image 2 (about 33-42 s, 6.9 cents). Readable text used to send a prompt there too, until the evals below showed FLUX.2 [dev] spelling it right. Rules run first and cost nothing; a classifier (Claude Haiku 5.5) adds what rules can't see and is also the safety check. If the classifier fails, the rules decide. Auto, Fast and Best can be picked by hand, and the reason then says what Auto would have done.
-- **Edit, or start from a photo on Create.** Edits a photo instead of rendering from nothing: FLUX.2 [dev] edit by default (2.4 cents), Nano Banana 2 (8 cents) when the edit needs text, a fiddly object or three or more people. Text still counts here, because the evals measured rendering from a prompt, not editing a photo. The classifier looks at a small copy of the photo too.
+- **Edits.** A photo attached with +, or an earlier image clicked or named in the chat, is edited instead of rendering from nothing. An edit keeps the shape of what it edits unless the message names a ratio: FLUX.2 [dev] edit by default (2.4 cents), Nano Banana 2 (8 cents) when the edit needs text, a fiddly object or three or more people. Text still counts here, because the evals measured rendering from a prompt, not editing a photo. The classifier looks at a small copy of the photo too.
 - **Reimagine.** Remakes an old creation with today's models, with a before-and-after wipe. A small vision model first lists what the old image got wrong (garbled lettering, a malformed instrument, tangled hands), and the edit model is asked to fix exactly those things while keeping the composition.
 - **Gallery with albums.** There are no accounts: a browser's creations and albums belong to that browser.
 - **Lab.** One prompt on both models side by side, with what Auto would have picked.
@@ -32,7 +32,8 @@ The demo is public, so a stranger finding it must not cost money.
 
 - Making images needs an access code (`ACCESS_CODES`). Without one the app is browse-only.
 - Hard caps on spend, per provider, per UTC day and in total. Renders in flight count at their price before they finish, so a burst can't slip past a cap.
-- A limit on images per visitor and per IP per rolling hour, and on renders in flight app-wide.
+- A limit on images per visitor and per IP per rolling hour, on chat messages per visitor per hour (`HOURLY_MESSAGE_LIMIT`), and on renders in flight app-wide.
+- A chat message is checked against the caps and limits before the agent is called, and starts at most one image. The agent call is logged and counts toward the Singular caps. The agent's rewritten prompt goes through the same routing and safety check as a typed one, and a message the word check turns down never reaches the agent.
 - A word check and the classifier turn down unsafe prompts before anything is spent, and the image models have their own filters. Edits that ask to remove a watermark or credit are turned down.
 - Uploads are re-encoded, which drops location and camera metadata. Photos go to fal inline, with fal's payload storage turned off.
 
@@ -61,6 +62,8 @@ SINGULAR_BASE_URL=http://127.0.0.1:4010/v1 SINGULAR_API_KEY=test-key \
 FAL_QUEUE_URL=http://127.0.0.1:4011 FAL_KEY=test-fal-key ACCESS_CODES=demo-code npm run dev
 ```
 
+The mock agent answers by simple word rules, enough to try every action. `MOCK_DELAY_MS=7000 npm run mock-singular` holds each image that long, so render times and progress look real.
+
 ## Scripts that make real calls
 
 Each reads keys from `.env` and prints what it spent.
@@ -82,14 +85,14 @@ npm run lint         # Effect's diagnostics (@effect/language-service), in every
 npm run build:web    # next build of the frontend
 ```
 
-The API tests call the backend over HTTP, as the frontend does, and run against mock Singular and fal servers that answer the way the real ones did on 2026-12-04: routing and its fallback, safety, the spend caps and rate limits, photo edits and fal's failure modes, Reimagine with and without the critic, the seed data, albums and the Lab. The comparison tool's tests run too.
+The API tests call the backend over HTTP, as the frontend does, and run against mock Singular and fal servers that answer the way the real ones did on 2026-12-04: routing and its fallback, safety, the spend caps and rate limits, photo edits and fal's failure modes, the chat (each action, targets, the one-tap alternative, the fallback when the agent fails, and every limit refusing before the agent is called), Reimagine with and without the critic, the seed data, albums and the Lab. The comparison tool's tests run too.
 
 ## Layout
 
 An npm workspace with three parts that deploy apart, and the contract between them.
 
 - `packages/contract/`: the API as one [Effect](https://effect.website) `HttpApi` definition (`src/api.ts`): every endpoint, what it takes, what it answers and how it fails. Also the shapes it sends (`views.ts`, `evals.ts`) and the data both sides show (models, styles, aspect ratios, presets). Both apps import it, so a change to an endpoint is a type error on whichever side has not caught up.
-- `apps/api/`: the backend, an Effect HTTP server. It holds the keys, the database, the access codes, the spend caps and the rate limits. `src/http/` implements the contract, one file per group; `src/router.ts` has the rules, the classifier and the model choice; `src/render.ts` the render and edit jobs; `src/critic.ts` what Reimagine asks to fix; `src/budget.ts` the caps and limits; `src/singular.ts` and `src/fal.ts` the provider clients. Also `evals/` (prompts, the labelled router set and the scripts), `seed/` (the comparison images and the remakes) and `scripts/`. The API's reference page is at `/api/docs`, from the contract's OpenAPI description.
+- `apps/api/`: the backend, an Effect HTTP server. It holds the keys, the database, the access codes, the spend caps and the rate limits. `src/http/` implements the contract, one file per group; `src/router.ts` has the rules, the classifier and the model choice; `src/render.ts` the render and edit jobs; `src/critic.ts` what Reimagine asks to fix; `src/agent.ts` the chat agent's prompt and how its answer becomes one action; `src/budget.ts` the caps and limits; `src/singular.ts` and `src/fal.ts` the provider clients. Also `evals/` (prompts, the labelled router set and the scripts), `seed/` (the comparison images and the remakes) and `scripts/`. The API's reference page is at `/api/docs`, from the contract's OpenAPI description.
 - `apps/web/`: the frontend, Next.js 16 and React 19. It holds no keys and no database. Pages render on the server and call the backend through the typed client the contract gives (`lib/api.ts`), passing on the browser's cookies; the browser's own calls go to `/api/*`, which Next forwards to the backend, so cookies stay on one domain.
 - `compare/`: the first step of this study, below.
 

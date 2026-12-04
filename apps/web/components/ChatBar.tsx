@@ -1,0 +1,348 @@
+'use client';
+
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { ASPECTS, type AspectId } from '@dream-study/contract/aspect';
+import { EDIT_MODELS, formatUsd, IMAGE_MODELS } from '@dream-study/contract/models';
+import { STYLES } from '@dream-study/contract/styles';
+import { Icon } from './Icon';
+
+export type Choice = 'auto' | 'fast' | 'best';
+export type Chips = { styleId: string; aspect: AspectId; model: Choice };
+export type Photo = { file: File; url: string };
+
+const fast = IMAGE_MODELS['flux-2-dev'];
+const best = IMAGE_MODELS['gpt-image-2'];
+const fastEdit = EDIT_MODELS['flux-2-edit'];
+const bestEdit = EDIT_MODELS['nano-banana-2-edit'];
+
+/** The styles shown before "more styles". */
+const FIRST_STYLES = 8;
+
+export const MODEL_OPTIONS: Array<{ id: Choice; label: string; chip: string; hint: string }> = [
+  { id: 'auto', label: 'Auto', chip: 'Auto model', hint: `Routing picks: ${fast.label} for most images, ${best.label} for fiddly objects or groups` },
+  { id: 'fast', label: 'Fast', chip: 'Fast', hint: `Always ${fast.label}, about ${fast.measuredSeconds[0]} to ${fast.measuredSeconds[1]} s, ${formatUsd(fast.pricePerImageUsd)}` },
+  { id: 'best', label: 'Best', chip: 'Best', hint: `Always ${best.label}, about ${best.measuredSeconds[0]} to ${best.measuredSeconds[1]} s, ${formatUsd(best.pricePerImageUsd)}` },
+];
+
+/** The spend line under the bar: what the next image costs on each model, for a new image or an edit. */
+export function priceLine(model: Choice, edit: boolean): string {
+  const [f, b] = edit ? [fastEdit, bestEdit] : [fast, best];
+  if (model === 'fast') return `${formatUsd(f.pricePerImageUsd)} and about ${f.measuredSeconds[1]} s on ${f.label}`;
+  if (model === 'best') return `${formatUsd(b.pricePerImageUsd)} and up to ${b.measuredSeconds[1]} s on ${b.label}`;
+  return `${formatUsd(f.pricePerImageUsd)} on ${f.label}, ${formatUsd(b.pricePerImageUsd)} on ${b.label} for ${edit ? 'text, fiddly objects or groups' : 'fiddly objects or groups'}`;
+}
+
+function RatioIcon({ w, h, size = 14 }: { w: number; h: number; size?: number }) {
+  const scale = size / Math.max(w, h);
+  return <span className="ratio-shape" style={{ width: Math.round(w * scale), height: Math.round(h * scale) }} aria-hidden />;
+}
+
+function StyleThumb({ id, thumbs, className }: { id: string; thumbs: Set<string>; className?: string }) {
+  const style = STYLES.find((s) => s.id === id) ?? STYLES[0];
+  return thumbs.has(style.id) ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img className={className} src={`/styles/${style.id}.webp`} alt="" loading="lazy" />
+  ) : (
+    <span className={className} style={{ background: style.swatch }} aria-hidden />
+  );
+}
+
+type Menu = 'style' | 'aspect' | 'model' | null;
+
+/**
+ * The chat bar: the text input on top, and under it + (attach a photo), the Style, Aspect and
+ * Model chips and Send. Locked visitors get the access code field in place of the input.
+ */
+export function ChatBar(props: {
+  unlocked: boolean;
+  photos: boolean;
+  text: string;
+  setText: (t: string) => void;
+  chips: Chips;
+  setChips: (c: Chips) => void;
+  photo: Photo | null;
+  onPickPhoto: (file: File | null) => void;
+  onClearPhoto: () => void;
+  target: { id: string; subject: string } | null;
+  onClearTarget: () => void;
+  thumbs: Set<string>;
+  busy: boolean;
+  onSend: () => void;
+  onUnlock: (code: string) => void;
+  inputRef: React.RefObject<HTMLTextAreaElement | null>;
+}) {
+  const [menu, setMenu] = useState<Menu>(null);
+  const [anchor, setAnchor] = useState(0);
+  const [moreStyles, setMoreStyles] = useState(() => STYLES.findIndex((s) => s.id === props.chips.styleId) >= FIRST_STYLES);
+  const [code, setCode] = useState('');
+  const box = useRef<HTMLFormElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  // Close menus on a click outside or Escape.
+  useEffect(() => {
+    if (!menu) return;
+    const away = (e: MouseEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) setMenu(null);
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setMenu(null);
+    document.addEventListener('mousedown', away);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', away);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [menu]);
+
+  // The input grows with its text, up to about six lines.
+  useLayoutEffect(() => {
+    const el = props.inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [props.text, props.inputRef]);
+
+  const toggle = (which: Exclude<Menu, null>) => (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (menu === which) return setMenu(null);
+    const b = e.currentTarget.getBoundingClientRect();
+    const f = box.current!.getBoundingClientRect();
+    setAnchor(Math.max(0, b.left - f.left));
+    setMenu(which);
+  };
+
+  const style = STYLES.find((s) => s.id === props.chips.styleId) ?? STYLES[0];
+  const aspect = ASPECTS.find((a) => a.id === props.chips.aspect) ?? ASPECTS[0];
+  const model = MODEL_OPTIONS.find((m) => m.id === props.chips.model) ?? MODEL_OPTIONS[0];
+  const set = (patch: Partial<Chips>) => props.setChips({ ...props.chips, ...patch });
+  const placeholder = props.photo
+    ? 'Say what to change in the photo'
+    : props.target
+      ? `Say what to change in the ${props.target.subject}`
+      : 'Describe an image, or ask for a change to the last one';
+  const shown = moreStyles ? STYLES : STYLES.slice(0, FIRST_STYLES);
+  const menuLeft = (width: number) => ({ left: Math.max(0, Math.min(anchor, (box.current?.clientWidth ?? width) - width)) });
+
+  const chip = (which: Exclude<Menu, null>, label: string, content: ReactNode, extra = '') => (
+    <button type="button" className={`bar-chip ${extra}`} aria-expanded={menu === which} aria-haspopup="dialog" aria-label={label} onClick={toggle(which)}>
+      {content}
+      <Icon name="chevron" size={12} strokeWidth={2.2} />
+    </button>
+  );
+
+  return (
+    <form
+      ref={box}
+      className="chat-bar"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setMenu(null);
+        if (props.unlocked) props.onSend();
+        else if (code.trim()) props.onUnlock(code.trim());
+      }}
+    >
+      {props.photo && (
+        <div className="bar-attach">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={props.photo.url} alt="The photo to edit" />
+          <button type="button" aria-label="Remove the photo" onClick={props.onClearPhoto}>
+            <Icon name="x" size={12} />
+          </button>
+        </div>
+      )}
+      {props.target && !props.photo && (
+        <div className="bar-target">
+          <span>
+            Changing: <b>{props.target.subject}</b>
+          </span>
+          <button type="button" aria-label="Stop changing this image" onClick={props.onClearTarget}>
+            <Icon name="x" size={12} />
+          </button>
+        </div>
+      )}
+
+      {props.unlocked ? (
+        <>
+          <label htmlFor="chat-input" className="sr-only">
+            Message
+          </label>
+          <textarea
+            id="chat-input"
+            ref={props.inputRef}
+            className="bar-input"
+            rows={1}
+            maxLength={1000}
+            placeholder={placeholder}
+            value={props.text}
+            onChange={(e) => props.setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                setMenu(null);
+                props.onSend();
+              }
+            }}
+          />
+        </>
+      ) : (
+        <>
+          <label htmlFor="chat-code" className="sr-only">
+            Access code
+          </label>
+          <input
+            id="chat-code"
+            className="bar-input"
+            type="password"
+            autoComplete="off"
+            placeholder="Enter the access code to start"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+          />
+        </>
+      )}
+
+      <div className="bar-controls">
+        <div className="bar-chips">
+          <button
+            type="button"
+            className="bar-plus"
+            aria-label={props.photos ? 'Attach a photo to edit' : 'Photo edits are off on this server'}
+            title={props.photos ? 'Attach a photo to edit' : 'Photo edits are off on this server'}
+            disabled={!props.unlocked || !props.photos}
+            onClick={() => fileInput.current?.click()}
+          >
+            <Icon name="plus" size={16} />
+          </button>
+          <input
+            ref={fileInput}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            className="sr-only"
+            tabIndex={-1}
+            aria-hidden
+            onChange={(e) => {
+              props.onPickPhoto(e.target.files?.[0] ?? null);
+              e.target.value = '';
+            }}
+          />
+          {chip(
+            'style',
+            `Style: ${style.name}`,
+            <>
+              <StyleThumb id={style.id} thumbs={props.thumbs} className="bar-chip-thumb" />
+              {style.name}
+            </>,
+            'bar-chip-style',
+          )}
+          {chip(
+            'aspect',
+            `Aspect ratio: ${aspect.id}`,
+            <>
+              <RatioIcon w={aspect.w} h={aspect.h} />
+              {aspect.id}
+            </>,
+          )}
+          {chip(
+            'model',
+            `Model: ${model.chip}`,
+            // "Auto model" on wide screens, "Auto" on phones, where the row is short of room.
+            <span>
+              {model.label}
+              {model.chip !== model.label && <span className="bar-chip-more">{model.chip.slice(model.label.length)}</span>}
+            </span>,
+          )}
+        </div>
+        <button type="submit" className="bar-send" aria-label={props.unlocked ? 'Send' : 'Unlock'} disabled={props.busy || (props.unlocked ? !props.text.trim() : !code.trim())}>
+          <Icon name="arrowUp" size={18} />
+        </button>
+      </div>
+
+      {menu === 'style' && (
+        <>
+          <div className="sheet-backdrop" onClick={() => setMenu(null)} aria-hidden />
+          <div className="bar-pop style-pop" role="dialog" aria-label="Choose a style" style={{ left: 44 }}>
+            <div className="style-pop-head">
+              <span>Style</span>
+              <button
+                type="button"
+                className="mini-btn"
+                onClick={() => {
+                  const pool = STYLES.filter((s) => s.id !== 'none' && s.id !== props.chips.styleId);
+                  set({ styleId: pool[Math.floor(Math.random() * pool.length)].id });
+                  setMenu(null);
+                }}
+              >
+                <Icon name="shuffle" size={12} />
+                Surprise me
+              </button>
+            </div>
+            <div className="style-pop-grid" role="group" aria-label="Styles">
+              {shown.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className="style-pop-tile"
+                  aria-pressed={s.id === props.chips.styleId}
+                  title={s.suffix || 'Your words as written'}
+                  onClick={() => {
+                    set({ styleId: s.id });
+                    setMenu(null);
+                  }}
+                >
+                  <StyleThumb id={s.id} thumbs={props.thumbs} className="style-pop-img" />
+                  <span>{s.name}</span>
+                </button>
+              ))}
+            </div>
+            {!moreStyles && (
+              <button type="button" className="style-pop-more" onClick={() => setMoreStyles(true)}>
+                + {STYLES.length - FIRST_STYLES} more styles
+              </button>
+            )}
+          </div>
+        </>
+      )}
+
+      {menu === 'aspect' && (
+        <div className="bar-pop bar-menu" role="dialog" aria-label="Choose an aspect ratio" style={menuLeft(200)}>
+          {ASPECTS.map((a) => (
+            <button
+              key={a.id}
+              type="button"
+              className="bar-menu-item"
+              aria-pressed={a.id === props.chips.aspect}
+              onClick={() => {
+                set({ aspect: a.id });
+                setMenu(null);
+              }}
+            >
+              <span className="bar-menu-icon">
+                <RatioIcon w={a.w} h={a.h} size={16} />
+              </span>
+              <span className="bar-menu-label">{a.id}</span>
+              <span className="bar-menu-hint">{a.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {menu === 'model' && (
+        <div className="bar-pop bar-menu bar-menu-wide" role="dialog" aria-label="Choose a model" style={menuLeft(300)}>
+          {MODEL_OPTIONS.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className="bar-menu-item"
+              aria-pressed={m.id === props.chips.model}
+              onClick={() => {
+                set({ model: m.id });
+                setMenu(null);
+              }}
+            >
+              <span className="bar-menu-label">{m.label}</span>
+              <span className="bar-menu-hint">{m.hint}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </form>
+  );
+}

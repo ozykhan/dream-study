@@ -42,6 +42,14 @@ const PATHS = {
     </>
   ),
   chevron: <path d="m6 9 6 6 6-6" />,
+  plus: <path d="M12 5v14M5 12h14" />,
+  arrowUp: <path d="M12 19V5M5 12l7-7 7 7" />,
+  open: (
+    <>
+      <path d="M7 17 17 7" />
+      <path d="M7 7h10v10" />
+    </>
+  ),
   shuffle: (
     <>
       <path d="m18 14 4 4-4 4" />
