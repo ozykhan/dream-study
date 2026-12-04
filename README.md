@@ -96,7 +96,9 @@ The server code is TypeScript on [Effect](https://effect.website) 4. The databas
 
 It runs as one Node service with Postgres. On Railway: a Postgres database, this repo as the service (`npm run build`, then `npm start`), `DATABASE_URL` from the database, and the variables in `.env.example`. Set the keys and `ACCESS_CODES` last, in the service's variables.
 
-On Vercel: import the repo as a Next.js project. `vercel.json` runs the functions in Frankfurt (`fra1`); put the database near there. Add `DATABASE_URL` (a Postgres the internet can reach; the app asks for TLS unless the URL sets `sslmode`) and the variables in `.env.example`, for Production only, so preview deploys can't spend. A preview without `DATABASE_URL` runs on an in-memory database. What differs from a long-running server:
+The live demo is served from Vercel in front of Railway: a Vercel project with its root directory set to `vercel-proxy/` forwards every request to the Railway service, so Vercel holds no keys and the app, its keys and the database stay on Railway. Vercel's CDN keeps the responses the app marks cacheable (images and built assets).
+
+The whole app can also run on Vercel itself: import the repo as a Next.js project. `vercel.json` runs the functions in Frankfurt (`fra1`); put the database near there. Add `DATABASE_URL` (a Postgres the internet can reach; the app asks for TLS unless the URL sets `sslmode`) and the variables in `.env.example`, for Production only, so preview deploys can't spend. A preview without `DATABASE_URL` runs on an in-memory database. What differs from a long-running server:
 
 - Renders run after the response through Next's `after()`, so each one has the function's max duration (300 s on Hobby). A render still pending after 6 minutes was cut off and is marked failed.
 - Vercel takes request bodies up to 4.5 MB, so the browser re-encodes photos over 4 MB as a 2048 px JPEG before sending them.
