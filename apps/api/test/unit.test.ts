@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { Effect } from 'effect';
 import sharp from 'sharp';
 import { accessToken } from '../src/access';
+import { agentMessages, cleanSubject, fallbackPlan, parseAgentAnswer, planFromAnswer, type AgentContext, type AgentImage } from '../src/agent';
 import { cropBox, planSize } from '@dream-study/contract/aspect';
 import { CritiqueUnreadable, parseCritique } from '../src/critic';
 import { scoreText } from '../src/evals';
@@ -272,5 +273,96 @@ describe('eval text scoring', () => {
     assert.equal(s.exact, false);
     assert.equal(s.cer, 3 / 16);
     assert.deepEqual(scoreText('MONDAY', null), { exact: false, cer: 1 });
+  });
+});
+
+describe('chat agent answers', () => {
+  const image = (id: string, ready = true): AgentImage => ({
+    id,
+    subject: id,
+    prompt: `A ${id}`,
+    styleId: 'none',
+    aspect: '1:1',
+    model: 'FLUX.2 [dev]',
+    status: ready ? 'done' : 'running',
+    ready,
+  });
+  const ctx = (over: Partial<AgentContext> = {}): AgentContext => ({
+    text: 'a dog on the beach',
+    chips: { styleId: 'none', aspect: '1:1', model: 'auto' },
+    photo: false,
+    clicked: null,
+    images: [image('fox'), image('lighthouse')],
+    history: [],
+    edits: 'open',
+    forced: null,
+    leftUsd: 0.41,
+    ...over,
+  });
+  const answer = (json: Record<string, unknown>) => parseAgentAnswer(JSON.stringify(json));
+
+  it('reads the JSON even inside a code fence, and refuses prose', () => {
+    const a = parseAgentAnswer('Sure:\n```json\n{"action":"answer","reply":"Hi","settings":"oops"}\n```');
+    assert.equal(a.action, 'answer');
+    assert.deepEqual(a.settings, { styleId: null, aspect: null, model: null });
+    assert.throws(() => parseAgentAnswer('I made you a dog!'), /unreadable agent answer/);
+    assert.throws(() => parseAgentAnswer('{"action":"paint"}'), /unreadable agent answer/);
+  });
+
+  it('drops unknown settings and keeps the rest of the chips as they are', () => {
+    const p = planFromAnswer(answer({ action: 'settings', settings: { styleId: 'vaporwave', aspect: '16:9', model: 'turbo' } }), ctx());
+    assert.deepEqual(p.named, { aspect: '16:9' });
+    assert.equal(p.reply, 'Done: aspect 16:9 from now on.');
+  });
+
+  it('edits the clicked image over the one the agent named, and never an image that is not listed', () => {
+    const clicked = image('fox');
+    assert.equal(planFromAnswer(answer({ action: 'edit', target: 'lighthouse', prompt: 'Make it night' }), ctx({ clicked })).targetId, 'fox');
+    assert.equal(planFromAnswer(answer({ action: 'edit', target: 'not-mine', prompt: 'Make it night' }), ctx()).targetId, 'lighthouse');
+  });
+
+  it('makes a new image when there is nothing to edit, and waits for one still rendering', () => {
+    assert.equal(planFromAnswer(answer({ action: 'edit', prompt: 'Make it night' }), ctx({ images: [] })).action, 'create');
+    const p = planFromAnswer(answer({ action: 'edit', prompt: 'Make it night' }), ctx({ images: [image('fox', false)] }));
+    assert.equal(p.action, 'answer');
+    assert.match(p.reply, /still rendering/);
+  });
+
+  it('treats a photo as an edit, whatever the agent says', () => {
+    const p = planFromAnswer(answer({ action: 'answer', reply: 'Nice photo' }), ctx({ photo: true, text: 'make it night' }));
+    assert.equal(p.action, 'edit');
+    assert.equal(p.targetId, null);
+    assert.equal(p.prompt, 'make it night');
+  });
+
+  it('says so when edits are off or used up', () => {
+    assert.match(planFromAnswer(answer({ action: 'edit', prompt: 'x y z' }), ctx({ edits: 'used_up' })).reply, /photo edit budget is used up/);
+    assert.equal(planFromAnswer(answer({ action: 'create', alternative: 'edit' }), ctx({ edits: 'off' })).alternative, null);
+  });
+
+  it('cleans follow-ups and the subject, and only keeps them for images', () => {
+    const p = planFromAnswer(answer({ action: 'create', prompt: 'A dog on the beach', suggestions: ['Make it night', 'make it night', '', 'x'.repeat(60), 'Add a ship', 'Try 16:9', 'More'], subject: 'The dog.' }), ctx());
+    assert.deepEqual(p.suggestions, ['Make it night', 'Add a ship', 'Try 16:9']);
+    assert.equal(p.subject, 'dog');
+    assert.equal(cleanSubject('a red lighthouse'), 'red lighthouse');
+    assert.deepEqual(planFromAnswer(answer({ action: 'answer', suggestions: ['Make it night'] }), ctx()).suggestions, []);
+  });
+
+  it("falls back to the visitor's words: a new image, or an edit of the photo or clicked image", () => {
+    assert.equal(fallbackPlan(ctx()).action, 'create');
+    assert.equal(fallbackPlan(ctx()).prompt, 'a dog on the beach');
+    assert.equal(fallbackPlan(ctx({ clicked: image('fox') })).targetId, 'fox');
+    assert.equal(fallbackPlan(ctx({ clicked: image('fox'), forced: 'create' })).action, 'create');
+    assert.equal(fallbackPlan(ctx({ photo: true })).action, 'edit');
+  });
+
+  it('shows the agent the chips, the images and the message, and no keys or other budgets', () => {
+    const [system, user] = agentMessages(ctx({ history: [{ role: 'user', text: 'A fox', photo: false }] }));
+    assert.match(String(system.content), /Left to spend today across the app: \$0\.41/);
+    assert.match(String(system.content), /\$0\.0215/);
+    assert.match(String(user.content), /^Chips: style none, aspect 1:1, model auto$/m);
+    assert.match(String(user.content), /^Latest image: image lighthouse/m);
+    assert.match(String(user.content), /<<<\na dog on the beach\n>>>$/);
+    assert.doesNotMatch(JSON.stringify([system, user]), /test-key|SINGULAR|FAL_KEY/);
   });
 });

@@ -146,3 +146,55 @@ export const Settings = Schema.Struct({
 export type Settings = typeof Settings.Type;
 
 export const Ok = Schema.Struct({ ok: Schema.Boolean });
+
+// ---------- chat ----------
+
+/** The three chips under the chat bar. */
+export const ChatChips = Schema.Struct({ styleId: Schema.String, aspect: Schema.String, model: ModelChoice });
+export type ChatChips = typeof ChatChips.Type;
+
+/** The one-tap button on an image turn that takes the other reading of the message. */
+export const ChatAlternative = Schema.Struct({
+  action: Schema.Literals(['create', 'edit']),
+  /** "Edit the lighthouse instead" or "Make a new image instead". */
+  label: Schema.String,
+  /** The visitor's message, sent again. */
+  text: Schema.String,
+  /** The image to edit, for an edit. */
+  targetId: Schema.NullOr(Schema.String),
+});
+export type ChatAlternative = typeof ChatAlternative.Type;
+
+/** One message in the visitor's conversation with the image agent. */
+export const ChatMessageView = Schema.Struct({
+  id: Schema.String,
+  role: Schema.Literals(['user', 'agent']),
+  text: Schema.String,
+  createdAt: Schema.String,
+  /** Agent messages: what the agent did. */
+  action: Schema.NullOr(Schema.Literals(['create', 'edit', 'settings', 'answer'])),
+  /** User messages: the settings the message used, as a short line ("Realistic · 1:1 · Auto"). */
+  note: Schema.NullOr(Schema.String),
+  /** User messages: the photo sent with it. */
+  photo: Schema.NullOr(ImageUrls),
+  /** Agent messages: the image it started. */
+  creation: Schema.NullOr(CreationView),
+  /** Agent messages with an image: one to three words for what it shows ("lighthouse"). */
+  subject: Schema.NullOr(Schema.String),
+  alternative: Schema.NullOr(ChatAlternative),
+});
+export type ChatMessageView = typeof ChatMessageView.Type;
+
+/** The visitor's conversation, oldest first, and the follow-ups for the latest image (empty before the first). */
+export const ChatView = Schema.Struct({ messages: Schema.Array(ChatMessageView), suggestions: Schema.Array(Schema.String) });
+export type ChatView = typeof ChatView.Type;
+
+/** What sending a message returns: both new messages, the chips to show from now on, and the follow-ups. */
+export const ChatSent = Schema.Struct({
+  user: ChatMessageView,
+  agent: ChatMessageView,
+  creationId: Schema.NullOr(Schema.String),
+  chips: ChatChips,
+  suggestions: Schema.Array(Schema.String),
+});
+export type ChatSent = typeof ChatSent.Type;

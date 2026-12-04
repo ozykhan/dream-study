@@ -40,6 +40,76 @@ export function fakeClassifier(prompt: string) {
   };
 }
 
+const STYLE_WORDS: Record<string, string> = { anime: 'anime', watercolour: 'watercolor', watercolor: 'watercolor', realistic: 'realistic', 'pixel art': 'pixel', 'oil painting': 'oil', comic: 'comic', neon: 'neon' };
+
+/** Short names for the images the mock makes, so tests and local clicking read naturally. */
+function mockSubject(text: string): string {
+  const known = text.match(/\b(fox|lighthouse|cat|dog|ship|castle|robot|teapot|bicycle|city|forest|garden|mountain|portrait|photo)\b/i);
+  if (known) return known[1].toLowerCase();
+  return text.replace(/^(?:now|make|draw|a|an|the)\s+/gi, '').split(/\s+/).slice(0, 2).join(' ').toLowerCase() || 'image';
+}
+
+/**
+ * Canned answers for the chat agent, chosen by keywords in the new message and the state lines
+ * the server sends (apps/api/src/agent.ts, agentMessages). Markers pick the failure cases:
+ * [agent-down] (a 503), [agent-garbage] (no JSON), [agent-many] (asks for four images),
+ * [agent-stranger] (names a target that is not the visitor's), [agent-unsafe] (a prompt the word rules block).
+ */
+export function fakeAgent(content: string): string {
+  const text = content.match(/New message:\n<<<\n([\s\S]*)\n>>>/)?.[1] ?? content;
+  const latest = content.match(/^Latest image: image (\S+)/m)?.[1] ?? null;
+  const clicked = content.match(/^Clicked image: image (\S+)/m)?.[1] ?? null;
+  const photo = /^Photo attached: yes/m.test(content);
+  const lower = text.toLowerCase();
+  if (text.includes('[agent-garbage]')) return 'Sure! I will make a lovely picture of that for you.';
+
+  const settings: Record<string, string> = {};
+  const ratio = text.match(/\b(1:1|3:4|4:3|9:16|16:9|2:3|3:2)\b/);
+  if (ratio) settings.aspect = ratio[1];
+  for (const [word, id] of Object.entries(STYLE_WORDS)) if (lower.includes(word)) settings.styleId = id;
+  if (/\buse (?:the )?best\b|\bbest model\b/.test(lower)) settings.model = 'best';
+  if (/\buse (?:the )?fast\b|\bfast model\b/.test(lower)) settings.model = 'fast';
+
+  const answer = (action: string, extra: Record<string, unknown>) =>
+    'Here is my answer:\n```json\n' +
+    JSON.stringify({ action, prompt: '', target: null, settings, reply: '', alternative: null, suggestions: [], subject: '', ...extra }) +
+    '\n```';
+
+  if (/\?\s*$/.test(text) || /^(why|what|how|which|who)\b/i.test(text)) {
+    return answer('answer', {
+      reply: 'GPT Image 2 is for fiddly objects such as instruments, or three or more people. This one comes out well on FLUX.2 [dev], at a third of the price and less than half the wait.',
+    });
+  }
+  // Only settings when nothing is left once the named values and filler words are taken out ("make it 16:9").
+  const rest = lower
+    .replace(/\b(1:1|3:4|4:3|9:16|16:9|2:3|3:2)\b/g, ' ')
+    .replace(new RegExp(`\\b(${Object.keys(STYLE_WORDS).join('|')}|best|fast)\\b`, 'g'), ' ')
+    .replace(/\b(make|it|switch|to|use|try|at|in|style|the|model|please|now|set|change|aspect|ratio|instead|a)\b/g, ' ')
+    .replace(/[^a-z0-9]+/g, '');
+  if (Object.keys(settings).length > 0 && !photo && rest === '') return answer('settings', { reply: '' });
+  const suggestions = ['Make it night', 'Try it at 16:9', 'Add a ship'];
+  const editWords = /^(make|add|turn|change|give|remove|put|now make|zoom|swap)\b/i;
+  if (photo || ((clicked || latest) && editWords.test(text.trim()))) {
+    return answer('edit', {
+      prompt: `${text.replace(/\[[^\]]+\]/g, '').trim()}, keep everything else the same${text.match(/\[[^\]]+\]/g)?.join(' ') ?? ''}`,
+      target: text.includes('[agent-stranger]') ? 'someone-elses-image' : (clicked ?? latest),
+      alternative: 'create',
+      suggestions,
+      subject: photo ? 'photo' : '',
+    });
+  }
+  const markers = text.match(/\[[^\]]+\]/g)?.filter((m) => !m.startsWith('[agent-')).join(' ') ?? '';
+  const words = text.replace(/\[[^\]]+\]/g, '').replace(/^now\s+/i, '').trim();
+  return answer('create', {
+    prompt: text.includes('[agent-unsafe]') ? `${words}, nude figure study` : `${words}, soft natural light, rich detail${markers ? ` ${markers}` : ''}`,
+    alternative: latest ? 'edit' : null,
+    reply: latest ? `A new image rather than an edit, since this isn't a change to the ${content.match(/^Latest image: image \S+ \("([^"]+)"/m)?.[1] ?? 'last image'}.` : '',
+    suggestions,
+    subject: mockSubject(words),
+    ...(text.includes('[agent-many]') ? { count: 4, prompts: [words, words, words, words] } : {}),
+  });
+}
+
 async function solidImage(width: number, height: number, format: 'jpeg' | 'png'): Promise<Buffer> {
   const img = sharp({ create: { width, height, channels: 3, background: { r: 210, g: 120, b: 60 } } });
   return format === 'png' ? img.png().toBuffer() : img.jpeg({ quality: 80 }).toBuffer();
@@ -77,11 +147,16 @@ function defaultChat(body: Record<string, unknown>): Reply {
   if (prompt.includes('[router-down]') && system.includes('You check prompts')) {
     return { status: 503, body: { status: 'failure', message: 'upstream unavailable' } };
   }
+  if (prompt.includes('[agent-down]') && system.includes('You are the image agent')) {
+    return { status: 503, body: { status: 'failure', message: 'upstream unavailable' } };
+  }
   if (prompt.includes('[critic-down]') && system.includes('You check an AI-made picture')) {
     return { status: 503, body: { status: 'failure', message: 'upstream unavailable' } };
   }
   let content: string;
-  if (system.includes('You read the writing in images')) {
+  if (system.includes('You are the image agent')) {
+    content = fakeAgent(prompt);
+  } else if (system.includes('You read the writing in images')) {
     content = JSON.stringify({ text: ['MOCK TEXT'] });
   } else if (system.includes('You check an AI-made picture')) {
     content = JSON.stringify({ fixes: ['Remove the stray red swirl before the word on the sign', 'Give the instrument a proper neck'], watermark: 'app' });

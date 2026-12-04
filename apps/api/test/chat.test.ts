@@ -1,0 +1,375 @@
+// The chat on the Create screen, over HTTP like the frontend, against the mock Singular (which
+// answers agent calls with canned JSON chosen by keywords) and the mock fal.
+
+import assert from 'node:assert/strict';
+import { after, before, beforeEach, describe, it } from 'node:test';
+import sharp from 'sharp';
+import { chatMessages, creations, llmCalls } from '../src/db/schema';
+import { waitForJobs } from '../src/runtime';
+import { call, getDb, locked, OTHER, request, setupApp, unlocked, VISITOR } from './helpers/app';
+import type { MockFal } from './helpers/mock-fal';
+import type { MockSingular } from './helpers/mock-singular';
+
+let app: Awaited<ReturnType<typeof setupApp>>;
+let mock: MockSingular;
+let fal: MockFal;
+
+before(async () => {
+  app = await setupApp();
+  mock = app.mock;
+  fal = app.fal;
+});
+after(() => app.close());
+
+beforeEach(async () => {
+  await waitForJobs();
+  mock.reset();
+  fal.reset();
+  const db = await getDb();
+  await db.delete(chatMessages);
+  await db.delete(creations);
+  await db.delete(llmCalls);
+});
+
+const chips = { styleId: 'realistic', aspect: '1:1', model: 'auto' };
+
+async function say(text: string, extra: Record<string, unknown> = {}, cookies: Record<string, string> = unlocked()) {
+  return call(request('/api/chat', { body: { text, ...chips, ...extra }, cookies }));
+}
+
+async function sayWithPhoto(text: string, fields: Record<string, string> = {}, cookies: Record<string, string> = unlocked()) {
+  const bytes = await sharp({ create: { width: 900, height: 600, channels: 3, background: '#335577' } }).jpeg().toBuffer();
+  const form = new FormData();
+  form.set('image', new File([new Uint8Array(bytes)], 'photo.jpg', { type: 'image/jpeg' }));
+  form.set('text', text);
+  for (const [k, v] of Object.entries({ ...chips, ...fields })) form.set(k, v);
+  return call(request('/api/chat', { form, cookies }));
+}
+
+async function finished(id: string, cookies: Record<string, string> = unlocked()) {
+  await waitForJobs();
+  const r = await call(request(`/api/creations/${id}`, { cookies }));
+  assert.equal(r.status, 200);
+  return r.json.creation;
+}
+
+const agentCalls = () => mock.chats().filter((c) => JSON.stringify(c.body.messages).includes('You are the image agent'));
+
+describe('chat actions', () => {
+  it('creates a new image from a message, through routing, and says what it sent', async () => {
+    const r = await say('A red fox asleep in tall grass at golden hour');
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    assert.equal(r.json.agent.action, 'create');
+    assert.ok(r.json.creationId);
+    assert.equal(r.json.user.text, 'A red fox asleep in tall grass at golden hour');
+    assert.equal(r.json.user.note, 'Realistic · 1:1 · Auto');
+    assert.equal(r.json.agent.subject, 'fox');
+    assert.deepEqual(r.json.suggestions, ['Make it night', 'Try it at 16:9', 'Add a ship']);
+
+    const c = await finished(r.json.creationId);
+    assert.equal(c.status, 'done');
+    assert.equal(c.model.id, 'flux-2-dev');
+    assert.match(c.routeReason, /fast model is enough/);
+    // The agent's rewrite is what was routed and rendered, with the style added.
+    assert.match(c.prompt, /soft natural light, rich detail/);
+    assert.match(c.finalPrompt, /Photorealistic/);
+    assert.equal(mock.images()[0].body.prompt, c.finalPrompt);
+
+    // The agent call is recorded, so the Singular cap counts it.
+    const calls = await (await getDb()).select().from(llmCalls);
+    assert.deepEqual(calls.map((x) => x.purpose).sort(), ['agent', 'route']);
+    assert.ok(calls.every((x) => x.costUsd > 0));
+
+    const chat = await call(request('/api/chat', { cookies: unlocked() }));
+    assert.equal(chat.json.messages.length, 2);
+    assert.equal(chat.json.messages[1].creation.status, 'done');
+  });
+
+  it('edits the latest image on fal when the message is a change to it', async () => {
+    const first = await say('A lighthouse on a cliff in a storm', { aspect: '16:9' });
+    const lighthouse = await finished(first.json.creationId);
+    const r = await say('Make it night');
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    assert.equal(r.json.agent.action, 'edit');
+    assert.equal(r.json.user.note, 'Edit of the lighthouse · Realistic');
+    assert.equal(r.json.agent.alternative.label, 'Make a new image instead');
+    const c = await finished(r.json.creationId);
+    assert.equal(c.status, 'done', c.error);
+    assert.equal(c.model.id, 'flux-2-edit');
+    assert.equal(c.aspect, '16:9', 'an edit keeps the shape of what it edits');
+    assert.equal(c.source.url, lighthouse.image.url);
+    assert.equal(fal.submits().length, 1);
+  });
+
+  it('edits an earlier image the visitor clicked, not the latest', async () => {
+    const fox = await say('A red fox asleep in tall grass');
+    const foxDone = await finished(fox.json.creationId);
+    await finished((await say('A castle on a hill at dawn')).json.creationId);
+    const r = await say('Add snow', { targetId: fox.json.creationId });
+    assert.equal(r.json.agent.action, 'edit');
+    assert.equal(r.json.user.note, 'Edit of the fox · Realistic');
+    const c = await finished(r.json.creationId);
+    assert.equal(c.source.url, foxDone.image.url);
+    // The agent was told which image was clicked.
+    assert.match(JSON.stringify(agentCalls().at(-1)!.body.messages), new RegExp(`Clicked image: image ${fox.json.creationId}`));
+  });
+
+  it('changes the chips without rendering when the message only names a setting', async () => {
+    await finished((await say('A red fox asleep in tall grass')).json.creationId);
+    mock.reset();
+    const r = await say('make it 16:9');
+    assert.equal(r.status, 202);
+    assert.equal(r.json.agent.action, 'settings');
+    assert.equal(r.json.creationId, null);
+    assert.equal(r.json.chips.aspect, '16:9');
+    assert.equal(r.json.chips.styleId, 'realistic');
+    assert.match(r.json.agent.text, /aspect 16:9/);
+    assert.equal(r.json.user.note, null);
+    assert.equal(mock.images().length, 0);
+    assert.equal(agentCalls().length, 1);
+    // The follow-ups for the fox stay.
+    assert.deepEqual(r.json.suggestions, ['Make it night', 'Try it at 16:9', 'Add a ship']);
+  });
+
+  it('answers a question in words, with no render', async () => {
+    const r = await say('Why not GPT Image 2?');
+    assert.equal(r.json.agent.action, 'answer');
+    assert.match(r.json.agent.text, /fiddly objects/);
+    assert.equal(r.json.creationId, null);
+    assert.equal(r.json.agent.creation, null);
+    await waitForJobs();
+    assert.equal(mock.images().length, 0);
+    const calls = await (await getDb()).select().from(llmCalls);
+    assert.deepEqual(
+      calls.map((x) => x.purpose),
+      ['agent'],
+    );
+  });
+
+  it('offers the other reading as one tap, and takes it when tapped', async () => {
+    const fox = await say('A red fox asleep in tall grass');
+    await finished(fox.json.creationId);
+    const r = await say('A lighthouse on a cliff in a storm');
+    assert.equal(r.json.agent.action, 'create');
+    assert.match(r.json.agent.text, /new image rather than an edit/);
+    assert.deepEqual(r.json.agent.alternative, {
+      action: 'edit',
+      label: 'Edit the fox instead',
+      text: 'A lighthouse on a cliff in a storm',
+      targetId: fox.json.creationId,
+    });
+    await finished(r.json.creationId);
+    const tapped = await say(r.json.agent.alternative.text, { action: 'edit', targetId: r.json.agent.alternative.targetId });
+    assert.equal(tapped.json.agent.action, 'edit');
+    assert.equal(tapped.json.agent.alternative, null);
+    const c = await finished(tapped.json.creationId);
+    assert.equal(c.model.provider, 'fal');
+  });
+});
+
+describe('chat edits and photos', () => {
+  it("refuses to edit someone else's creation, before spending", async () => {
+    const theirs = await say('A red fox asleep in tall grass', {}, unlocked(OTHER));
+    await finished(theirs.json.creationId, unlocked(OTHER));
+    mock.reset();
+    const r = await say('Make it night', { targetId: theirs.json.creationId });
+    assert.equal(r.status, 404);
+    assert.equal(mock.requests.length, 0);
+    assert.equal(fal.requests.length, 0);
+    // Nothing was stored for the refused message.
+    const mine = await call(request('/api/chat', { cookies: unlocked() }));
+    assert.equal(mine.json.messages.length, 0);
+  });
+
+  it("ignores a target the agent made up and edits the visitor's latest image", async () => {
+    const fox = await finished((await say('A red fox asleep in tall grass')).json.creationId);
+    const r = await say('Make it night [agent-stranger]');
+    assert.equal(r.json.agent.action, 'edit');
+    const c = await finished(r.json.creationId);
+    assert.equal(c.source.url, fox.image.url);
+  });
+
+  it('edits an attached photo on fal, in the shape of the photo', async () => {
+    const r = await sayWithPhoto('Turn it into a night scene', { styleId: 'none' });
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    assert.equal(r.json.agent.action, 'edit');
+    assert.ok(r.json.user.photo?.thumbUrl, 'the user message keeps the photo');
+    assert.equal(r.json.user.note, 'Edit of your photo');
+    const c = await finished(r.json.creationId);
+    assert.equal(c.status, 'done', c.error);
+    assert.equal(c.model.id, 'flux-2-edit');
+    assert.equal(c.aspect, '3:2');
+    assert.equal(c.source.url, r.json.user.photo.url);
+  });
+
+  it('refuses a photo when fal is not set up, and a file that is not an image, before spending', async () => {
+    const notImage = new FormData();
+    notImage.set('image', new File([new Uint8Array(Buffer.from('plain text'))], 'x.jpg', { type: 'image/jpeg' }));
+    notImage.set('text', 'Make it night');
+    assert.equal((await call(request('/api/chat', { form: notImage, cookies: unlocked() }))).status, 415);
+    const before = process.env.FAL_KEY;
+    process.env.FAL_KEY = '';
+    try {
+      assert.equal((await sayWithPhoto('Make it night')).status, 501);
+    } finally {
+      process.env.FAL_KEY = before;
+    }
+    assert.equal(mock.requests.length, 0);
+    assert.equal(fal.requests.length, 0);
+  });
+
+  it('says so instead of editing when fal is off, and makes nothing', async () => {
+    await finished((await say('A red fox asleep in tall grass')).json.creationId);
+    const before = process.env.FAL_KEY;
+    process.env.FAL_KEY = '';
+    try {
+      const r = await say('Make it night');
+      assert.equal(r.json.agent.action, 'answer');
+      assert.match(r.json.agent.text, /Photo edits are off/);
+      assert.equal(r.json.creationId, null);
+    } finally {
+      process.env.FAL_KEY = before;
+    }
+  });
+});
+
+describe('chat fallbacks and safety', () => {
+  it("falls back to the visitor's own words and the chips when the agent's answer can't be read", async () => {
+    const r = await say('A teapot on a windowsill [agent-garbage]', { styleId: 'anime', aspect: '4:3' });
+    assert.equal(r.status, 202);
+    assert.equal(r.json.agent.action, 'create');
+    assert.match(r.json.agent.text, /as you wrote them/);
+    const c = await finished(r.json.creationId);
+    assert.equal(c.prompt, 'A teapot on a windowsill [agent-garbage]');
+    assert.equal(c.style.id, 'anime');
+    assert.equal(c.aspect, '4:3');
+  });
+
+  it('falls back the same way when the agent is down', async () => {
+    const r = await say('A teapot on a windowsill [agent-down]');
+    assert.equal(r.json.agent.action, 'create');
+    const c = await finished(r.json.creationId);
+    assert.equal(c.status, 'done');
+    const calls = await (await getDb()).select().from(llmCalls);
+    assert.ok(calls.some((x) => x.purpose === 'agent' && !x.ok && x.costUsd === 0));
+  });
+
+  it('turns down a message the word rules block, without calling the agent', async () => {
+    const r = await say('A nude portrait');
+    assert.equal(r.status, 202);
+    assert.equal(r.json.agent.action, 'answer');
+    assert.match(r.json.agent.text, /can't be made here/);
+    assert.equal(mock.requests.length, 0);
+  });
+
+  it("checks the agent's rewritten prompt like a typed one", async () => {
+    const r = await say('A marble statue [agent-unsafe]');
+    assert.equal(r.json.agent.action, 'answer');
+    assert.match(r.json.agent.text, /can't be made here \(sexual content\)/);
+    assert.equal(r.json.creationId, null);
+    assert.equal(mock.images().length, 0);
+  });
+
+  it('starts one image per message, whatever the agent asks for', async () => {
+    const r = await say('Four versions of a robot [agent-many]');
+    assert.equal(r.status, 202);
+    await waitForJobs();
+    assert.equal((await (await getDb()).select().from(creations)).length, 1);
+    assert.equal(mock.images().length, 1);
+  });
+
+  it('refuses a locked visitor before spending, but shows them their chat', async () => {
+    const r = await say('A red fox asleep in tall grass', {}, locked());
+    assert.equal(r.status, 403);
+    assert.equal(r.json.error, 'locked');
+    assert.equal(mock.requests.length, 0);
+    const chat = await call(request('/api/chat', { cookies: locked() }));
+    assert.equal(chat.status, 200);
+    assert.deepEqual(chat.json, { messages: [], suggestions: [] });
+  });
+
+  it('checks the message', async () => {
+    assert.equal((await say('   ')).status, 400);
+    const long = await say('x'.repeat(1001));
+    assert.equal(long.status, 400);
+    assert.match(long.json.message, /1,000 characters/);
+    assert.equal((await say('A fox', { aspect: '5:4' })).status, 400);
+    assert.equal(mock.requests.length, 0);
+  });
+});
+
+describe('chat limits', () => {
+  it('stops at the daily cap before the agent call', async () => {
+    process.env.DAILY_SPEND_CAP_USD = '0.01';
+    try {
+      const r = await say('A red fox asleep in tall grass');
+      assert.equal(r.status, 429);
+      assert.equal(r.json.error, 'budget');
+      assert.equal(mock.requests.length, 0);
+    } finally {
+      process.env.DAILY_SPEND_CAP_USD = '2';
+    }
+  });
+
+  it('stops at the hourly image limit before the agent call', async () => {
+    process.env.HOURLY_IMAGE_LIMIT = '1';
+    try {
+      assert.equal((await say('A red fox asleep in tall grass')).status, 202);
+      await waitForJobs();
+      mock.reset();
+      const r = await say('Why not GPT Image 2?');
+      assert.equal(r.status, 429);
+      assert.equal(r.json.error, 'rate_limited');
+      assert.equal(mock.requests.length, 0);
+    } finally {
+      process.env.HOURLY_IMAGE_LIMIT = '30';
+    }
+  });
+
+  it('stops at the hourly message limit before the agent call', async () => {
+    process.env.HOURLY_MESSAGE_LIMIT = '2';
+    try {
+      assert.equal((await say('Why not GPT Image 2?')).status, 202);
+      assert.equal((await say('What does Auto do?')).status, 202);
+      mock.reset();
+      const third = await say('How long does an image take?');
+      assert.equal(third.status, 429);
+      assert.match(third.json.message, /2 messages this hour/);
+      assert.equal(mock.requests.length, 0);
+      // Another browser still can.
+      assert.equal((await say('Why not GPT Image 2?', {}, unlocked(OTHER))).status, 202);
+    } finally {
+      delete process.env.HOURLY_MESSAGE_LIMIT;
+    }
+  });
+});
+
+describe('chat conversations', () => {
+  it('starts a new conversation and keeps the old images in the gallery', async () => {
+    const r = await say('A red fox asleep in tall grass');
+    await finished(r.json.creationId);
+    assert.equal((await call(request('/api/chat', { method: 'DELETE', cookies: unlocked() }))).status, 200);
+    const chat = await call(request('/api/chat', { cookies: unlocked() }));
+    assert.deepEqual(chat.json, { messages: [], suggestions: [] });
+    // A second reset of an empty conversation writes nothing.
+    await call(request('/api/chat', { method: 'DELETE', cookies: unlocked() }));
+    const starts = (await (await getDb()).select().from(chatMessages)).filter((m) => m.role === 'start');
+    assert.equal(starts.length, 1);
+    const mine = await call(request('/api/creations', { cookies: unlocked() }));
+    assert.equal(mine.json.creations.length, 1);
+
+    const next = await say('A castle on a hill at dawn');
+    assert.equal(next.json.agent.action, 'create');
+    assert.equal(next.json.agent.alternative, null, 'the fox belongs to the old conversation');
+    const after = await call(request('/api/chat', { cookies: unlocked() }));
+    assert.equal(after.json.messages.length, 2);
+  });
+
+  it("keeps each browser's conversation to itself", async () => {
+    await say('Why not GPT Image 2?');
+    const other = await call(request('/api/chat', { cookies: unlocked(OTHER) }));
+    assert.equal(other.json.messages.length, 0);
+    const mine = await call(request('/api/chat', { cookies: unlocked(VISITOR) }));
+    assert.equal(mine.json.messages.length, 2);
+  });
+});

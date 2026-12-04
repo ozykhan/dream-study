@@ -1,0 +1,345 @@
+// The chat on the Create screen: one conversation per browser with the image agent. A message is
+// checked against every limit before anything is spent, stored, read by the agent (one call), and
+// then makes at most one image through the same path as the Create button: createCreation, so
+// routing, the classifier's safety check, the caps and Jobs all apply as before.
+
+import { randomUUID } from 'node:crypto';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { Effect } from 'effect';
+import { HttpApiBuilder } from 'effect/http-api';
+import { Api, CurrentVisitor, type ChatForm } from '@dream-study/contract/api';
+import { isAspect, type AspectId } from '@dream-study/contract/aspect';
+import { anyModel } from '@dream-study/contract/models';
+import { getStyle } from '@dream-study/contract/styles';
+import type { ChatChips as ChipsView, ChatMessageView } from '@dream-study/contract/views';
+import { createCreation, estimateFor, photosEnabled, spendFor, type Who } from '../actions';
+import {
+  AGENT_ESTIMATE_USD,
+  AGENT_HISTORY,
+  fallbackPlan,
+  refusedPlan,
+  runAgent,
+  subjectFromPrompt,
+  type AgentContext,
+  type AgentImage,
+  type AgentPlan,
+  type AgentTurn,
+  type ChatChips,
+  type EditsState,
+} from '../agent';
+import { budget, checkLimits, checkMessageLimit } from '../budget';
+import { query } from '../db';
+import { chatMessages, creations, type ChatMessage, type ChatMeta, type ChatSettings, type Creation } from '../db/schema';
+import { refuse, type Refusal } from '../errors';
+import { imageUrls } from '../images';
+import { getCreation } from '../queries';
+import { blockedMessage, checkPromptRules } from '../safety';
+import { ChatBody, decodeBody } from '../schemas';
+import { readUpload, storeUpload } from '../uploads';
+import { creationView } from '../views';
+import { appHandlers } from './answer';
+import { knownVisitorId, whoAsking } from './visitor';
+
+/** A form field, with an empty one counted as missing. */
+const field = (v: string | undefined) => (v === undefined || v === '' ? undefined : v);
+
+const MODEL_WORD = { auto: 'Auto', fast: 'Fast', best: 'Best' } as const;
+
+// ---------- reading the conversation ----------
+
+/** The visitor's current conversation: the highest number among their rows, 1 before the first. */
+const currentConversation = (visitorId: string) =>
+  query((db) =>
+    db
+      .select({ n: sql<number>`coalesce(max(${chatMessages.conversation}), 1)` })
+      .from(chatMessages)
+      .where(eq(chatMessages.visitorId, visitorId)),
+  ).pipe(Effect.map(([row]) => Number(row?.n ?? 1)));
+
+/** The messages of one conversation, oldest first, a user message before the reply to it. */
+const conversationRows = (visitorId: string, conversation: number) =>
+  query((db) =>
+    db
+      .select()
+      .from(chatMessages)
+      .where(and(eq(chatMessages.visitorId, visitorId), eq(chatMessages.conversation, conversation), inArray(chatMessages.role, ['user', 'agent'])))
+      .orderBy(asc(chatMessages.createdAt))
+      .limit(400),
+  ).pipe(Effect.map((rows) => rows.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.role === 'user' ? -1 : 1) - (b.role === 'user' ? -1 : 1))));
+
+const creationsById = (ids: string[]) =>
+  ids.length === 0
+    ? Effect.succeed(new Map<string, Creation>())
+    : query((db) => db.select().from(creations).where(inArray(creations.id, ids))).pipe(Effect.map((rows) => new Map(rows.map((c) => [c.id, c]))));
+
+/** What the agent knows about an image. */
+function agentImage(c: Creation, subject: string | undefined): AgentImage {
+  return {
+    id: c.id,
+    subject: subject || subjectFromPrompt(c.prompt),
+    prompt: c.finalPrompt,
+    styleId: c.styleId ?? 'none',
+    aspect: c.aspect,
+    model: anyModel(c.model)?.label ?? null,
+    status: c.status,
+    ready: c.status === 'done' && !!c.imageId,
+  };
+}
+
+/** The settings line under a user message, from the reply to it. */
+function noteFor(reply: ChatMessage | undefined, subjects: Map<string, string>): string | null {
+  if (!reply?.creationId || !reply.settings) return null;
+  const style = getStyle(reply.settings.styleId);
+  if (reply.action === 'edit') {
+    const target = reply.meta?.targetId ? `the ${subjects.get(reply.meta.targetId) || 'earlier image'}` : 'your photo';
+    return style.id === 'none' ? `Edit of ${target}` : `Edit of ${target} · ${style.name}`;
+  }
+  return `${style.name} · ${reply.settings.aspect} · ${MODEL_WORD[reply.settings.model] ?? 'Auto'}`;
+}
+
+/** The pages' view of a conversation. */
+const chatViews = Effect.fn('chatViews')(function* (rows: ChatMessage[], visitorId: string) {
+  const byId = yield* creationsById(rows.flatMap((r) => (r.creationId ? [r.creationId] : [])));
+  const subjects = new Map<string, string>();
+  for (const r of rows) if (r.creationId) subjects.set(r.creationId, r.meta?.subject || subjectFromPrompt(byId.get(r.creationId)?.prompt ?? ''));
+  const replies = new Map(rows.filter((r) => r.role === 'agent' && r.meta?.replyTo).map((r) => [r.meta!.replyTo!, r]));
+  const texts = new Map(rows.filter((r) => r.role === 'user').map((r) => [r.id, r.text]));
+
+  return yield* Effect.forEach(rows, (r) =>
+    Effect.gen(function* () {
+      const c = r.creationId ? byId.get(r.creationId) : undefined;
+      const alt = r.role === 'agent' ? r.meta?.alternative : null;
+      const altTarget = r.meta?.alternativeTargetId ?? null;
+      return {
+        id: r.id,
+        role: r.role === 'user' ? 'user' : 'agent',
+        text: r.text,
+        createdAt: r.createdAt.toISOString(),
+        action: r.role === 'agent' ? (r.action ?? null) : null,
+        note: r.role === 'user' ? noteFor(replies.get(r.id), subjects) : null,
+        photo: r.role === 'user' ? imageUrls(r.meta?.photoImageId ?? null) : null,
+        creation: c ? yield* creationView(c, visitorId) : null,
+        subject: c ? (subjects.get(c.id) ?? null) : null,
+        alternative:
+          alt && r.meta?.replyTo && texts.has(r.meta.replyTo)
+            ? {
+                action: alt,
+                label: alt === 'edit' ? `Edit the ${(altTarget && subjects.get(altTarget)) || 'last image'} instead` : 'Make a new image instead',
+                text: texts.get(r.meta.replyTo)!,
+                targetId: alt === 'edit' ? altTarget : null,
+              }
+            : null,
+      } satisfies ChatMessageView;
+    }),
+  );
+});
+
+/** The follow-ups for the latest image that has some; empty before the first image. */
+function currentSuggestions(rows: ChatMessage[]): string[] {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i];
+    if (r.role === 'agent' && r.creationId && r.suggestions && r.suggestions.length > 0) return r.suggestions;
+  }
+  return [];
+}
+
+// ---------- checks ----------
+
+/** An earlier image the visitor clicked: theirs, and finished. Anything else is refused before spending. */
+const clickedImage = Effect.fn('clickedImage')(function* (id: string, visitorId: string) {
+  const c = yield* getCreation(id);
+  if (!c || c.visitorId !== visitorId) return yield* refuse(404, 'not_found', 'No such image to change.');
+  if (c.status === 'routing' || c.status === 'running') return yield* refuse(409, 'busy', 'Wait for that image to finish first.');
+  if (c.status !== 'done' || !c.imageId) return yield* refuse(409, 'invalid', 'That image has nothing to change. Pick one that finished.');
+  return c;
+});
+
+/** Whether an edit could go ahead now: fal set up, and its budget and the limits leave room for one. */
+const editsState = Effect.fn('editsState')(function* (who: Who, model: ChatChips['model']) {
+  if (!(yield* photosEnabled)) return 'off' satisfies EditsState;
+  return yield* checkLimits({ ...who, spend: { fal: estimateFor(model, true) }, images: 1 }).pipe(
+    Effect.as<EditsState>('open'),
+    Effect.catchTag('Refusal', () => Effect.succeed<EditsState>('used_up')),
+  );
+});
+
+/** What a message can spend at most before the agent has picked: the agent call and the image it may start. */
+function messageSpend(model: ChatChips['model'], photo: boolean) {
+  const image = spendFor(model, photo);
+  return { ...image, singular: (image.singular ?? 0) + AGENT_ESTIMATE_USD };
+}
+
+// ---------- handlers ----------
+
+export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
+  Effect.map(appHandlers, ({ answer, orDie }) =>
+    handlers
+      .handle('get', () =>
+        orDie(
+          Effect.gen(function* () {
+            const visitorId = yield* knownVisitorId;
+            if (!visitorId) return { messages: [], suggestions: [] };
+            const rows = yield* conversationRows(visitorId, yield* currentConversation(visitorId));
+            return { messages: yield* chatViews(rows, visitorId), suggestions: currentSuggestions(rows) };
+          }),
+        ),
+      )
+      .handle('reset', () =>
+        orDie(
+          Effect.gen(function* () {
+            const visitor = yield* CurrentVisitor;
+            if (visitor.isNew) return { ok: true };
+            const n = yield* currentConversation(visitor.id);
+            const rows = yield* conversationRows(visitor.id, n);
+            // An empty conversation is already new; a start row keeps the next number before its first message.
+            if (rows.length > 0) {
+              yield* query((db) => db.insert(chatMessages).values({ id: randomUUID(), visitorId: visitor.id, conversation: n + 1, role: 'start' }));
+            }
+            return { ok: true };
+          }),
+        ),
+      )
+      /** JSON for a message; a multipart form with an `image` edits that photo (through fal). */
+      .handle('send', ({ payload, request }) =>
+        answer(
+          Effect.gen(function* () {
+            const who = yield* whoAsking;
+            const form = (request.headers['content-type'] ?? '').includes('multipart/form-data') ? (payload as typeof ChatForm.Type) : null;
+            const body = form
+              ? yield* decodeBody(ChatBody)({
+                  text: field(form.text) ?? '',
+                  styleId: field(form.styleId),
+                  aspect: field(form.aspect),
+                  model: field(form.model),
+                  targetId: field(form.targetId) ?? null,
+                  action: field(form.action) ?? null,
+                })
+              : (payload as typeof ChatBody.Type);
+            const chips: ChatChips = { styleId: body.styleId, aspect: body.aspect, model: body.model };
+            const photoBytes = form ? yield* readUpload(form.image) : null;
+            const photo = !!photoBytes && photoBytes.length > 0;
+            if (photo && !(yield* photosEnabled)) return yield* refuse(501, 'not_offered', 'Photo input is off on this server.');
+
+            // 1. Every limit first, counting the image the message might start, so a refused message spends nothing.
+            yield* checkMessageLimit(who.visitorId);
+            const clicked = body.targetId && !photo ? yield* clickedImage(body.targetId, who.visitorId) : null;
+            yield* checkLimits({ ...who, spend: messageSpend(chips.model, photo), images: 1 });
+            const stored = photo ? yield* storeUpload(photoBytes, 'photo') : null;
+
+            // 2. The user message.
+            const conversation = yield* currentConversation(who.visitorId);
+            const userRow = {
+              id: randomUUID(),
+              visitorId: who.visitorId,
+              conversation,
+              role: 'user' as const,
+              text: body.text,
+              settings: chips satisfies ChatSettings,
+              meta: (stored ? { photoImageId: stored.imageId } : {}) satisfies ChatMeta,
+            };
+            yield* query((db) => db.insert(chatMessages).values(userRow));
+
+            // 3. The agent, unless the word rules turn the message down first (then nothing is spent).
+            const rows = yield* conversationRows(who.visitorId, conversation);
+            const byId = yield* creationsById([...rows.flatMap((r) => (r.creationId ? [r.creationId] : [])), ...(clicked ? [clicked.id] : [])]);
+            const images = rows.flatMap((r) => {
+              const c = r.creationId ? byId.get(r.creationId) : undefined;
+              return c && c.visitorId === who.visitorId ? [agentImage(c, r.meta?.subject)] : [];
+            });
+            const imageFor = new Map(images.map((i) => [i.id, i]));
+            const clickedView = clicked ? (imageFor.get(clicked.id) ?? agentImage(clicked, undefined)) : null;
+
+            let plan: AgentPlan;
+            const rules = checkPromptRules(body.text);
+            if (rules.blocked) {
+              plan = refusedPlan(blockedMessage(rules.reason));
+            } else {
+              const history: AgentTurn[] = rows
+                .filter((r) => r.id !== userRow.id)
+                .slice(-AGENT_HISTORY)
+                .map((r) =>
+                  r.role === 'user'
+                    ? { role: 'user', text: r.text, photo: !!r.meta?.photoImageId }
+                    : { role: 'agent', text: r.text, action: r.action ?? null, image: r.creationId ? (imageFor.get(r.creationId) ?? null) : null },
+                );
+              const hasEditable = images.some((i) => i.ready) || !!clickedView;
+              const ctx: AgentContext = {
+                text: body.text,
+                chips,
+                photo,
+                clicked: clickedView,
+                images,
+                history,
+                edits: photo ? 'open' : hasEditable ? yield* editsState(who, chips.model) : 'open',
+                forced: body.action ?? null,
+                leftUsd: (yield* budget()).leftUsd,
+              };
+              plan = yield* runAgent(ctx).pipe(
+                Effect.catchTags({
+                  SingularError: (err) => Effect.logWarning('agent call failed', err.code, err.detail.slice(0, 300)).pipe(Effect.as(fallbackPlan(ctx))),
+                  UnreadableAnswer: (err) => Effect.logWarning('agent answer unreadable', err.finishReason, err.head).pipe(Effect.as(fallbackPlan(ctx))),
+                }),
+              );
+            }
+
+            // 4. At most one image, through the same path as the Create button.
+            let action = plan.action;
+            let reply = plan.reply;
+            let creationId: string | null = null;
+            const used: ChatSettings = { ...chips, ...plan.named };
+            const target = plan.targetId ? (byId.get(plan.targetId) ?? null) : null;
+            if (action === 'create' || action === 'edit') {
+              const sourceImageId = action === 'edit' ? (stored?.imageId ?? target?.imageId ?? null) : null;
+              if (action === 'edit' && !sourceImageId) action = 'create';
+              // An edit keeps the shape of what it edits unless the message names a ratio.
+              const aspect: AspectId =
+                action === 'edit' ? (plan.named.aspect ?? stored?.aspect ?? (target && isAspect(target.aspect) ? target.aspect : chips.aspect)) : (used.aspect as AspectId);
+              used.aspect = aspect;
+              const started = yield* createCreation({ prompt: plan.prompt, styleId: used.styleId, aspect, choice: used.model, sourceImageId: action === 'edit' ? sourceImageId : null }, who).pipe(
+                Effect.map((id): string | Refusal => id),
+                // A refusal now (the rewritten prompt hit the word rules, or a limit ran out meanwhile) becomes the reply.
+                Effect.catchTag('Refusal', (r) => (r.status === 400 ? Effect.fail(r) : Effect.succeed(r))),
+              );
+              if (typeof started === 'string') creationId = started;
+              else {
+                action = 'answer';
+                reply = started.message;
+              }
+            }
+
+            // 5. The agent message.
+            const renders = !!creationId;
+            const agentRow = {
+              id: randomUUID(),
+              visitorId: who.visitorId,
+              conversation,
+              role: 'agent' as const,
+              text: reply,
+              action,
+              creationId,
+              settings: used,
+              suggestions: renders ? plan.suggestions : [],
+              meta: {
+                replyTo: userRow.id,
+                ...(renders ? { subject: plan.subject, targetId: action === 'edit' ? (target?.id ?? null) : null } : {}),
+                ...(renders && plan.alternative ? { alternative: plan.alternative.action, alternativeTargetId: plan.alternative.targetId } : {}),
+                ...(plan.fallback ? { fallback: true } : {}),
+              } satisfies ChatMeta,
+            };
+            yield* query((db) => db.insert(chatMessages).values(agentRow));
+
+            const all = yield* conversationRows(who.visitorId, conversation);
+            const views = yield* chatViews(all, who.visitorId);
+            const chipsAfter: ChipsView = { ...chips, ...plan.named };
+            return {
+              user: views.find((v) => v.id === userRow.id)!,
+              agent: views.find((v) => v.id === agentRow.id)!,
+              creationId,
+              chips: chipsAfter,
+              suggestions: currentSuggestions(all),
+            };
+          }),
+        ),
+      ),
+  ),
+);

@@ -3,7 +3,7 @@
 import { Effect, Option, Schema, SchemaIssue } from 'effect';
 import { refuse, type Refusal } from './errors';
 
-export { AlbumBody, AlbumItemBody, CreateBody, EnhanceBody, LabBody, UnlockBody } from '@dream-study/contract/bodies';
+export { AlbumBody, AlbumItemBody, ChatBody, CreateBody, EnhanceBody, LabBody, UnlockBody } from '@dream-study/contract/bodies';
 
 /** A field that falls back to `fallback` when it is missing or not what was asked for (for model answers). */
 export const orElse = <S extends Schema.Top>(schema: S, fallback: S['Type']) => {

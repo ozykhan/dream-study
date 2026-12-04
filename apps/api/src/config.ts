@@ -34,6 +34,8 @@ export const AppConfig = Config.all({
   totalCapUsd: num('TOTAL_SPEND_CAP_USD', 5),
   /** Images one visitor (or one IP) can start per rolling hour. */
   hourlyImageLimit: num('HOURLY_IMAGE_LIMIT', 30),
+  /** Chat messages one visitor can send per rolling hour. Each one is an agent call, even when it makes no image. */
+  hourlyMessageLimit: num('HOURLY_MESSAGE_LIMIT', 60),
   /** Renders in flight across the whole app. */
   maxInFlight: num('MAX_IN_FLIGHT', 6),
   /** fal runs the photo edits (Singular has no image input). With no key, photo input is off. */

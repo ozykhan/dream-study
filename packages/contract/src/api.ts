@@ -6,11 +6,11 @@
 import { Context, Schema } from 'effect';
 import { Multipart } from 'effect/http';
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware, HttpApiSchema, HttpApiSecurity, OpenApi } from 'effect/http-api';
-import { AlbumBody, AlbumItemBody, CreateBody, EnhanceBody, LabBody, UnlockBody } from './bodies';
+import { AlbumBody, AlbumItemBody, ChatBody, CreateBody, EnhanceBody, LabBody, UnlockBody } from './bodies';
 import { ACCESS_COOKIE, VISITOR_COOKIE } from './cookies';
 import { ApiErrors, BadRequest, Forbidden, PayloadTooLarge } from './errors';
 import { EvalReport } from './evals';
-import { AlbumSummary, AlbumView, Budget, CreationView, LabRunView, Ok, ReimagineView, Session, Settings } from './views';
+import { AlbumSummary, AlbumView, Budget, ChatSent, ChatView, CreationView, LabRunView, Ok, ReimagineView, Session, Settings } from './views';
 
 export { ACCESS_COOKIE, VISITOR_COOKIE };
 
@@ -45,6 +45,15 @@ const upload = HttpApiSchema.asMultipart({ maxFileSize: MAX_UPLOAD_BYTES });
 
 export const PhotoEditForm = Schema.Struct({ image: uploadField, prompt: formField, styleId: formField, aspect: formField, model: formField }).pipe(upload);
 export const ReimagineForm = Schema.Struct({ image: uploadField, prompt: formField, note: formField }).pipe(upload);
+export const ChatForm = Schema.Struct({
+  image: uploadField,
+  text: formField,
+  styleId: formField,
+  aspect: formField,
+  model: formField,
+  targetId: formField,
+  action: formField,
+}).pipe(upload);
 
 const Creations = Schema.Struct({ creations: Schema.Array(CreationView) });
 
@@ -75,6 +84,24 @@ export class CreationsApi extends HttpApiGroup.make('creations')
     HttpApiEndpoint.post('enhance', '/enhance', { payload: EnhanceBody, success: Schema.Struct({ prompt: Schema.String }), error: ApiErrors }).middleware(Access),
   )
   .annotateMerge(OpenApi.annotations({ title: 'Creations', description: 'Render from a prompt or edit a photo, then poll the creation until it is done.' })) {}
+
+export class ChatApi extends HttpApiGroup.make('chat')
+  .add(
+    HttpApiEndpoint.get('get', '/chat', { success: ChatView }),
+    HttpApiEndpoint.post('send', '/chat', {
+      payload: [ChatBody, ChatForm],
+      success: ChatSent.pipe(HttpApiSchema.status(202)),
+      error: ApiErrors,
+    }).middleware(Access),
+    HttpApiEndpoint.delete('reset', '/chat', { success: Ok }),
+  )
+  .annotateMerge(
+    OpenApi.annotations({
+      title: 'Chat',
+      description:
+        'One conversation per browser with the image agent. Each message makes at most one image (a new one or an edit), changes the chips, or gets an answer. A multipart form with an `image` edits that photo.',
+    }),
+  ) {}
 
 export class AlbumsApi extends HttpApiGroup.make('albums')
   .add(
@@ -130,6 +157,7 @@ export class EvalsApi extends HttpApiGroup.make('evals')
 export class Api extends HttpApi.make('dream-study')
   .add(SessionApi)
   .add(CreationsApi)
+  .add(ChatApi)
   .add(AlbumsApi)
   .add(LabApi)
   .add(ReimagineApi)

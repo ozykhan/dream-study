@@ -1,12 +1,13 @@
 // Spending guardrails: hard caps on spend per provider (Singular for prompts and chat calls,
 // fal for photo edits), per UTC day and in total; an hourly image limit per visitor and per IP;
-// and a cap on renders in flight. Unfinished renders count at their estimate.
+// an hourly chat message limit per visitor; and a cap on renders in flight. Unfinished renders
+// count at their estimate.
 
 import { and, eq, gte, inArray, or, sql } from 'drizzle-orm';
 import { Effect } from 'effect';
 import { AppConfig } from './config';
 import { query } from './db';
-import { creations, llmCalls } from './db/schema';
+import { chatMessages, creations, llmCalls } from './db/schema';
 import { refuse } from './errors';
 import type { Budget, ProviderBudget } from '@dream-study/contract/views';
 import type { Provider } from '@dream-study/contract/models';
@@ -113,5 +114,20 @@ export const checkLimits = Effect.fn('checkLimits')(function* (args: { visitorId
   );
   if (Number(inFlight?.n ?? 0) + args.images > c.maxInFlight) {
     return yield* refuse(503, 'busy', 'Lots of renders are running right now. Try again in a minute.');
+  }
+});
+
+/** Chat messages a visitor sent in the last hour. Each is an agent call, so answers can't run up spend either. */
+export const checkMessageLimit = Effect.fn('checkMessageLimit')(function* (visitorId: string) {
+  const c = yield* AppConfig.pipe(Effect.orDie);
+  const hourAgo = new Date(Date.now() - 3_600_000);
+  const [recent] = yield* query((db) =>
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(chatMessages)
+      .where(and(eq(chatMessages.visitorId, visitorId), eq(chatMessages.role, 'user'), gte(chatMessages.createdAt, hourAgo))),
+  );
+  if (Number(recent?.n ?? 0) + 1 > c.hourlyMessageLimit) {
+    return yield* refuse(429, 'rate_limited', `That's ${c.hourlyMessageLimit} messages this hour, the limit here. Try again later.`);
   }
 });

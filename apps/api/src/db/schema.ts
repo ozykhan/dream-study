@@ -1,4 +1,5 @@
 import type { Provider } from '@dream-study/contract/models';
+import type { ChatAction } from '@dream-study/contract/bodies';
 import type { CreationKind, CreationStatus, ModelChoice, RouteSource } from '@dream-study/contract/views';
 import {
   boolean,
@@ -147,6 +148,53 @@ export const labRuns = pgTable(
   (t) => [index('lab_runs_visitor_idx').on(t.visitorId)],
 );
 
+/**
+ * The chat on the Create screen: one conversation per browser at a time. A visitor's current
+ * conversation is the highest number among their rows; DELETE /chat starts the next one with a
+ * `start` row, so the new number holds before the first message.
+ */
+export const chatMessages = pgTable(
+  'chat_messages',
+  {
+    id: text('id').primaryKey(),
+    visitorId: text('visitor_id').notNull(),
+    conversation: integer('conversation').notNull().default(1),
+    role: text('role').$type<ChatRole>().notNull(),
+    /** The visitor's message, or the agent's reply. */
+    text: text('text').notNull().default(''),
+    /** Agent rows: create, edit, settings or answer. */
+    action: text('action').$type<ChatAction>(),
+    /** Agent rows: the image it started. */
+    creationId: text('creation_id'),
+    /** Agent rows: styleId, aspect and model as used. */
+    settings: jsonb('settings').$type<ChatSettings>(),
+    /** Agent rows with an image: three follow-ups for the idea chips. */
+    suggestions: jsonb('suggestions').$type<string[]>(),
+    meta: jsonb('meta').$type<ChatMeta>(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('chat_messages_visitor_idx').on(t.visitorId, t.createdAt)],
+);
+
+export type ChatRole = 'user' | 'agent' | 'start';
+export type ChatSettings = { styleId: string; aspect: string; model: ModelChoice };
+export type ChatMeta = {
+  /** User rows: the photo sent with the message (an image id). */
+  photoImageId?: string;
+  /** Agent rows: the user row it answers. */
+  replyTo?: string;
+  /** Agent rows: the image that was edited (a creation id), when it was one of the visitor's. */
+  targetId?: string | null;
+  /** Agent rows with an image: one to three words for what it shows. */
+  subject?: string;
+  /** Agent rows: the other reading of the message, offered as one tap. */
+  alternative?: 'create' | 'edit' | null;
+  /** For an alternative edit: the image it would change. */
+  alternativeTargetId?: string | null;
+  /** Agent rows: the agent's answer could not be used, so the server fell back to the visitor's own words. */
+  fallback?: boolean;
+};
+
 // The contract names these, since the API sends them; the tables store them as text.
 export type { CreationKind, CreationStatus, ModelChoice, RouteSource };
 export type CreationMeta = {
@@ -165,3 +213,4 @@ export type CreationMeta = {
 
 export type Creation = typeof creations.$inferSelect;
 export type ImageRow = typeof images.$inferSelect;
+export type ChatMessage = typeof chatMessages.$inferSelect;

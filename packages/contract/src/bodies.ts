@@ -39,6 +39,29 @@ export const LabBody = Schema.Struct({
 });
 
 export const EnhanceBody = Schema.Struct({ prompt });
+
+/** What a chat message can do on its own. `settings` and `answer` render nothing. */
+export const ChatAction = Schema.Literals(['create', 'edit', 'settings', 'answer']);
+export type ChatAction = typeof ChatAction.Type;
+
+const message = Trimmed.pipe(
+  Schema.annotate({ message: 'Write a message first.' }),
+  Schema.check(Schema.isMinLength(1, { message: 'Write a message first.' }), Schema.isMaxLength(1000, { message: 'Keep the message under 1,000 characters.' })),
+  Schema.annotateKey({ messageMissingKey: 'Write a message first.' }),
+);
+
+/**
+ * One chat message with the chips as they are. `targetId` is an earlier image the visitor
+ * clicked; `action` is set by the one-tap "instead" button, to make the agent take the other reading.
+ */
+export const ChatBody = Schema.Struct({
+  text: message,
+  styleId,
+  aspect,
+  model: Schema.Literals(['auto', 'fast', 'best']).pipe(Schema.withDecodingDefault(Effect.succeed('auto' as const))),
+  targetId: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(80)))),
+  action: Schema.optional(Schema.NullOr(Schema.Literals(['create', 'edit']))),
+});
 export const UnlockBody = Schema.Struct({ code: Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(200)) });
 export const AlbumBody = Schema.Struct({
   name: Trimmed.check(Schema.isMinLength(1, { message: 'Name the album.' }), Schema.isMaxLength(60, { message: 'Keep the name under 60 characters.' })),
