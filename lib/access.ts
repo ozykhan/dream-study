@@ -1,5 +1,6 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
-import { config } from './config';
+import { Effect } from 'effect';
+import { AppConfig } from './config';
 
 export const VISITOR_COOKIE = 'ds_vid';
 export const ACCESS_COOKIE = 'ds_access';
@@ -18,23 +19,20 @@ export function accessToken(code: string): string {
   return createHmac('sha256', code).update('dream-study access v1').digest('base64url');
 }
 
-export function codeIsValid(code: string): boolean {
-  const codes = config().accessCodes;
-  const given = Buffer.from(code.trim());
-  return codes.some((c) => {
-    const want = Buffer.from(c);
-    return want.length === given.length && timingSafeEqual(want, given);
-  });
-}
+const accessCodes = AppConfig.pipe(
+  Effect.orDie,
+  Effect.map((c) => c.accessCodes),
+);
 
-export function tokenIsValid(token: string | undefined | null): boolean {
-  if (!token) return false;
-  const given = Buffer.from(token);
-  return config().accessCodes.some((c) => {
-    const want = Buffer.from(accessToken(c));
-    return want.length === given.length && timingSafeEqual(want, given);
-  });
-}
+const sameBytes = (a: Buffer, b: Buffer) => a.length === b.length && timingSafeEqual(a, b);
+
+/** Whether `code` is one of ACCESS_CODES, compared in constant time. */
+export const codeIsValid = (code: string) =>
+  accessCodes.pipe(Effect.map((codes) => codes.some((c) => sameBytes(Buffer.from(c), Buffer.from(code.trim())))));
+
+/** Whether a cookie token was made from a code that is still in ACCESS_CODES. */
+export const tokenIsValid = (token: string | undefined | null) =>
+  accessCodes.pipe(Effect.map((codes) => !!token && codes.some((c) => sameBytes(Buffer.from(accessToken(c)), Buffer.from(token)))));
 
 export const cookieOptions = (maxAge = YEAR) => ({
   httpOnly: true,

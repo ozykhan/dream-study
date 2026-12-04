@@ -1,13 +1,14 @@
-import type { NextRequest } from 'next/server';
-import { type Ctx, fail, json, visitorOf } from '@/lib/http';
+import { Effect } from 'effect';
+import { refuse } from '@/lib/errors';
+import { json, visitorRoute } from '@/lib/http';
 import { getLabRun } from '@/lib/queries';
 import { sweepStaleRendersSometimes } from '@/lib/startup';
 
-export async function GET(req: NextRequest, ctx: Ctx<{ id: string }>) {
-  const { id } = await ctx.params;
-  const visitor = visitorOf(req);
-  await sweepStaleRendersSometimes();
-  const run = await getLabRun(id, visitor.id);
-  if (!run) return fail(404, 'not_found', 'No such Lab run.', visitor);
-  return json({ run }, 200, visitor);
-}
+export const GET = visitorRoute<{ id: string }>((_req, visitor, { id }) =>
+  Effect.gen(function* () {
+    yield* sweepStaleRendersSometimes();
+    const run = yield* getLabRun(id, visitor.id);
+    if (!run) return yield* refuse(404, 'not_found', 'No such Lab run.');
+    return json({ run });
+  }),
+);

@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
+import { Effect } from 'effect';
 import sharp from 'sharp';
-import { getDb } from './db';
+import { query } from './db';
 import { images } from './db/schema';
+import { ImageError } from './errors';
 
 export type ImageType = 'image/jpeg' | 'image/png' | 'image/webp';
 
@@ -24,15 +26,20 @@ export type Prepared = {
   croppedFrom?: string;
 };
 
+/** One sharp pipeline as an Effect; whatever sharp throws becomes an ImageError. */
+const withSharp = <A>(message: string, f: () => Promise<A>) => Effect.tryPromise({ try: f, catch: (cause) => new ImageError({ message, cause }) });
+
+const notAnImage = () => new ImageError({ message: 'not a JPEG, PNG or WebP image' });
+
 /**
  * Checks the bytes are an image, centre-crops it to `targetRatio` (width / height) when it is
  * more than 1% off, and makes a 512 px WebP thumbnail. Uncropped renders keep their bytes.
  */
-export async function prepareImage(input: Buffer, targetRatio?: number | null): Promise<Prepared> {
+export const prepareImage = Effect.fn('prepareImage')(function* (input: Buffer, targetRatio?: number | null) {
   const type = sniffImageType(input);
-  if (!type) throw new Error('not a JPEG, PNG or WebP image');
-  const meta = await sharp(input).metadata();
-  if (!meta.width || !meta.height) throw new Error('image has no size');
+  if (!type) return yield* notAnImage();
+  const meta = yield* withSharp('could not read the image', () => sharp(input).metadata());
+  if (!meta.width || !meta.height) return yield* new ImageError({ message: 'image has no size' });
   let bytes = input;
   let mime: ImageType = type;
   let width = meta.width;
@@ -45,41 +52,48 @@ export async function prepareImage(input: Buffer, targetRatio?: number | null): 
         ? { width: Math.round(height * targetRatio), height }
         : { width, height: Math.round(width / targetRatio) };
     croppedFrom = `${width}x${height}`;
-    bytes = await sharp(input)
-      .extract({ left: Math.floor((width - box.width) / 2), top: Math.floor((height - box.height) / 2), width: box.width, height: box.height })
-      .jpeg({ quality: 92, mozjpeg: true })
-      .toBuffer();
+    bytes = yield* withSharp('could not crop the image', () =>
+      sharp(input)
+        .extract({ left: Math.floor((width - box.width) / 2), top: Math.floor((height - box.height) / 2), width: box.width, height: box.height })
+        .jpeg({ quality: 92, mozjpeg: true })
+        .toBuffer(),
+    );
     mime = 'image/jpeg';
     width = box.width;
     height = box.height;
   }
 
-  const thumbBytes = await sharp(bytes).resize({ width: 512, height: 512, fit: 'inside', withoutEnlargement: true }).webp({ quality: 78 }).toBuffer();
-  return { bytes, mime, width, height, thumbBytes, thumbMime: 'image/webp', croppedFrom };
-}
+  const thumbBytes = yield* withSharp('could not make the thumbnail', () =>
+    sharp(bytes).resize({ width: 512, height: 512, fit: 'inside', withoutEnlargement: true }).webp({ quality: 78 }).toBuffer(),
+  );
+  return { bytes, mime, width, height, thumbBytes, thumbMime: 'image/webp', croppedFrom } satisfies Prepared;
+});
 
 /** Re-encodes an upload so no metadata (location, camera) is kept, capped at 2048 px. */
-export async function sanitizeUpload(input: Buffer): Promise<Buffer> {
-  if (!sniffImageType(input)) throw new Error('not a JPEG, PNG or WebP image');
-  return sharp(input).rotate().resize({ width: 2048, height: 2048, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 92, mozjpeg: true }).toBuffer();
-}
+export const sanitizeUpload = (input: Buffer) =>
+  sniffImageType(input)
+    ? withSharp('could not re-encode the upload', () =>
+        sharp(input).rotate().resize({ width: 2048, height: 2048, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 92, mozjpeg: true }).toBuffer(),
+      )
+    : Effect.fail(notAnImage());
 
-export async function saveImage(prepared: Prepared, id: string = randomUUID()): Promise<string> {
-  const db = await getDb();
-  await db
-    .insert(images)
-    .values({
-      id,
-      mime: prepared.mime,
-      width: prepared.width,
-      height: prepared.height,
-      bytes: prepared.bytes,
-      thumbMime: prepared.thumbMime,
-      thumbBytes: prepared.thumbBytes,
-    })
-    .onConflictDoNothing();
+export const saveImage = Effect.fn('saveImage')(function* (prepared: Prepared, id: string = randomUUID()) {
+  yield* query((db) =>
+    db
+      .insert(images)
+      .values({
+        id,
+        mime: prepared.mime,
+        width: prepared.width,
+        height: prepared.height,
+        bytes: prepared.bytes,
+        thumbMime: prepared.thumbMime,
+        thumbBytes: prepared.thumbBytes,
+      })
+      .onConflictDoNothing(),
+  );
   return id;
-}
+});
 
 export function imageUrls(imageId: string | null | undefined) {
   if (!imageId) return null;
@@ -87,29 +101,28 @@ export function imageUrls(imageId: string | null | undefined) {
 }
 
 /** The bytes of a stored image, or null. */
-export async function loadImageBytes(id: string): Promise<Buffer | null> {
-  const db = await getDb();
-  const [row] = await db.select({ bytes: images.bytes }).from(images).where(eq(images.id, id));
-  return row?.bytes ?? null;
-}
+export const loadImageBytes = (id: string) =>
+  query((db) => db.select({ bytes: images.bytes }).from(images).where(eq(images.id, id))).pipe(Effect.map(([row]) => row?.bytes ?? null));
 
 /**
  * A photo ready to send for an edit: at most one megapixel (fal resizes FLUX.2 inputs to that and
  * bills per megapixel), as a JPEG data URI.
  */
-export async function editSourceUri(bytes: Buffer): Promise<string> {
-  const meta = await sharp(bytes).metadata();
-  const pixels = (meta.width ?? 1024) * (meta.height ?? 1024);
-  const scale = Math.min(1, Math.sqrt(1_000_000 / pixels));
-  const out = await sharp(bytes)
-    .resize({ width: Math.max(1, Math.floor((meta.width ?? 1024) * scale)), height: Math.max(1, Math.floor((meta.height ?? 1024) * scale)), fit: 'inside' })
-    .jpeg({ quality: 90, mozjpeg: true })
-    .toBuffer();
-  return `data:image/jpeg;base64,${out.toString('base64')}`;
-}
+export const editSourceUri = (bytes: Buffer) =>
+  withSharp('could not prepare the photo for the edit', async () => {
+    const meta = await sharp(bytes).metadata();
+    const pixels = (meta.width ?? 1024) * (meta.height ?? 1024);
+    const scale = Math.min(1, Math.sqrt(1_000_000 / pixels));
+    const out = await sharp(bytes)
+      .resize({ width: Math.max(1, Math.floor((meta.width ?? 1024) * scale)), height: Math.max(1, Math.floor((meta.height ?? 1024) * scale)), fit: 'inside' })
+      .jpeg({ quality: 90, mozjpeg: true })
+      .toBuffer();
+    return `data:image/jpeg;base64,${out.toString('base64')}`;
+  });
 
 /** A small JPEG of a photo for the classifier to look at. */
-export async function previewUri(bytes: Buffer): Promise<string> {
-  const out = await sharp(bytes).resize({ width: 512, height: 512, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer();
-  return `data:image/jpeg;base64,${out.toString('base64')}`;
-}
+export const previewUri = (bytes: Buffer) =>
+  withSharp('could not make a preview of the photo', async () => {
+    const out = await sharp(bytes).resize({ width: 512, height: 512, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer();
+    return `data:image/jpeg;base64,${out.toString('base64')}`;
+  });

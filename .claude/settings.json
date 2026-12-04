@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(npm test *)",
+      "Bash(npm run test *)",
+      "Bash(npm run test:app *)",
+      "Bash(npm run test:compare *)",
+      "Bash(npm run typecheck *)",
+      "Bash(npm run lint *)",
+      "Bash(npm run build *)",
+      "Bash(npm run mock-singular *)",
+      "Bash(node --import tsx --test *)"
+    ],
+    "ask": [
+      "Bash(npm run probe *)",
+      "Bash(npm run eval *)",
+      "Bash(npm run eval:router *)",
+      "Bash(npm run reimagine-seeds *)",
+      "Bash(npm run compare:probe-edits *)",
+      "Bash(npx tsx scripts/probe.ts *)",
+      "Bash(npx tsx scripts/reimagine-seeds.ts *)",
+      "Bash(npx tsx evals/*)",
+      "Bash(git push *improved-dream*)",
+      "Bash(git push *main*)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(!./.env.example)",
+      "Read(./compare/.env)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}\"/.claude/hooks/typecheck-on-stop.sh"
+          }
+        ]
+      }
+    ]
+  }
+}

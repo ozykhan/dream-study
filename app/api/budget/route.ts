@@ -1,7 +1,10 @@
-import type { NextRequest } from 'next/server';
+import { Effect } from 'effect';
 import { budget } from '@/lib/budget';
-import { hasAccess, json } from '@/lib/http';
+import { hasAccess, json, route } from '@/lib/http';
 
-export async function GET(req: NextRequest) {
-  return json({ ...(await budget()), unlocked: hasAccess(req) });
-}
+export const GET = route((req) =>
+  Effect.gen(function* () {
+    const [b, unlocked] = yield* Effect.all([budget(), hasAccess(req)]);
+    return json({ ...b, unlocked });
+  }),
+);

@@ -7,11 +7,11 @@ import sharp from 'sharp';
 import * as reimagineRoute from '@/app/api/reimagine/route';
 import { eq } from 'drizzle-orm';
 import { budget } from '@/lib/budget';
-import { getDb } from '@/lib/db';
+import { runApp } from '@/lib/runtime';
 import { labRuns, reimaginings } from '@/lib/db/schema';
 import { PRESETS } from '@/lib/presets';
 import { seed } from '@/lib/seed';
-import { call, locked, request, setupApp } from './helpers/app';
+import { call, getDb, locked, request, setupApp } from './helpers/app';
 
 let app: Awaited<ReturnType<typeof setupApp>>;
 let root: string;
@@ -44,8 +44,8 @@ after(async () => {
 
 describe('Dream images remade from the image', () => {
   it('stay out of the showcase until checked, and load once', async () => {
-    assert.deepEqual(await seed(root), { loaded: true });
-    assert.deepEqual(await seed(root), { loaded: false });
+    assert.deepEqual(await runApp(seed(root)), { loaded: true });
+    assert.deepEqual(await runApp(seed(root)), { loaded: false });
 
     const re = await call(reimagineRoute.GET, request('/api/reimagine', { cookies: locked() }));
     const picks = Object.fromEntries(re.json.reimaginings.map((r: { id: string; after: { model: { id: string } } }) => [r.id, r.after.model.id]));
@@ -55,7 +55,7 @@ describe('Dream images remade from the image', () => {
       'seed-reimagine-two-people': 'flux-2-dev',
     });
     // Seed renders are not spend, on either provider.
-    const b = await budget();
+    const b = await runApp(budget());
     assert.equal(b.spentUsd, 0);
     assert.equal(b.photos?.spentUsd, 0);
   });
@@ -77,8 +77,8 @@ describe('Dream images remade from the image', () => {
       'two-people': { better: null },
     };
     await writeFile(file, JSON.stringify({ version: '2026-12-04T14:00', critiques, checked, runs }));
-    assert.deepEqual(await seed(root), { loaded: true });
-    assert.deepEqual(await seed(root), { loaded: false });
+    assert.deepEqual(await runApp(seed(root)), { loaded: true });
+    assert.deepEqual(await runApp(seed(root)), { loaded: false });
 
     const re = await call(reimagineRoute.GET, request('/api/reimagine', { cookies: locked() }));
     const picks = Object.fromEntries(re.json.reimaginings.map((r: { id: string; after: { model: { id: string } } }) => [r.id, r.after.model.id]));
@@ -98,7 +98,7 @@ describe('Dream images remade from the image', () => {
       assert.equal(r.after.finalPrompt, 'Make this picture again, fixed');
       assert.equal(r.after.fixes.length, 1);
     }
-    const b = await budget();
+    const b = await runApp(budget());
     assert.equal(b.spentUsd, 0);
     assert.equal(b.photos?.spentUsd, 0);
   });
@@ -108,7 +108,7 @@ describe('Dream images remade from the image', () => {
     const db = await getDb();
     await db.update(labRuns).set({ autoPick: { model: 'gpt-image-2', reason: 'Readable text: “OPEN LATE”', source: 'rules' } }).where(eq(labRuns.id, 'seed-lab-shop-sign'));
     await db.update(reimaginings).set({ creationId: 'seed-gpt-shop-sign' }).where(eq(reimaginings.id, 'seed-reimagine-shop-sign'));
-    assert.deepEqual(await seed(root), { loaded: false });
+    assert.deepEqual(await runApp(seed(root)), { loaded: false });
     const [lab] = await db.select().from(labRuns).where(eq(labRuns.id, 'seed-lab-shop-sign'));
     assert.equal(lab.autoPick?.model, 'flux-2-dev');
     assert.match(lab.autoPick?.reason ?? '', /in the evals the fast model spelled every word right/);

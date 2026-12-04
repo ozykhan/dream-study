@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';
 import { BudgetPill } from '@/components/BudgetPill';
 import { Nav } from '@/components/Nav';
-import { config } from '@/lib/config';
+import { readConfig } from '@/lib/config';
 import { getSession } from '@/lib/session';
 import './globals.css';
 
@@ -15,6 +15,7 @@ export const viewport: Viewport = { themeColor: '#0c0d11', width: 'device-width'
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const { unlocked } = await getSession();
+  const { repoUrl } = readConfig();
   return (
     <html lang="en">
       <body>
@@ -41,7 +42,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           {children}
           <footer className="footer">
             <span>An independent study of the Dream app, not an official Dream product. Images are made through Singular, and photo edits through fal.</span>
-            <a href={config().repoUrl}>Source code</a>
+            <a href={repoUrl}>Source code</a>
           </footer>
         </div>
       </body>

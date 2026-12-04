@@ -2,8 +2,9 @@
 // Every prompt is rendered once on each model; the routed modes reuse those renders, picking the
 // model the router chose, so the comparison is like for like.
 
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { Effect } from 'effect';
+import { readJsonFile } from './files';
 import type { ImageModelId } from './models';
 import type { Signals } from './router';
 
@@ -174,10 +175,6 @@ export function summarize(items: EvalItem[]): ModeSummary[] {
   });
 }
 
-export async function readLatestReport(root = process.cwd()): Promise<EvalReport | null> {
-  try {
-    return JSON.parse(await readFile(path.join(root, 'evals', 'results', 'latest.json'), 'utf8')) as EvalReport;
-  } catch {
-    return null;
-  }
-}
+/** The last eval report, or null if there is none yet. */
+export const readLatestReport = (root = process.cwd()) =>
+  readJsonFile<EvalReport>(path.join(root, 'evals', 'results', 'latest.json')).pipe(Effect.orElseSucceed(() => null));

@@ -1,37 +1,38 @@
 import { and, eq } from 'drizzle-orm';
-import type { NextRequest } from 'next/server';
-import { getDb } from '@/lib/db';
+import { Effect } from 'effect';
+import { query } from '@/lib/db';
 import { albumItems, albums } from '@/lib/db/schema';
-import { type Ctx, fail, json, readJson, visitorOf } from '@/lib/http';
+import { refuse } from '@/lib/errors';
+import { json, readJson, visitorRoute } from '@/lib/http';
 import { getCreation } from '@/lib/queries';
-import { AlbumItemBody, firstIssue } from '@/lib/schemas';
+import { AlbumItemBody, decodeBody } from '@/lib/schemas';
 import { canSee } from '@/lib/views';
 
-async function ownAlbum(id: string, visitorId: string) {
-  const db = await getDb();
-  const [a] = await db.select({ id: albums.id }).from(albums).where(and(eq(albums.id, id), eq(albums.visitorId, visitorId)));
-  return a ?? null;
-}
+/** Refuses unless the album is the visitor's own. */
+const requireOwnAlbum = (id: string, visitorId: string) =>
+  query((db) =>
+    db
+      .select({ id: albums.id })
+      .from(albums)
+      .where(and(eq(albums.id, id), eq(albums.visitorId, visitorId))),
+  ).pipe(Effect.flatMap(([a]) => (a ? Effect.void : Effect.fail(refuse(404, 'not_found', 'No such album.')))));
 
-export async function POST(req: NextRequest, ctx: Ctx<{ id: string }>) {
-  const { id } = await ctx.params;
-  const visitor = visitorOf(req);
-  const body = AlbumItemBody.safeParse(await readJson(req));
-  if (!body.success) return fail(400, 'invalid', firstIssue(body.error), visitor);
-  if (!(await ownAlbum(id, visitor.id))) return fail(404, 'not_found', 'No such album.', visitor);
-  const c = await getCreation(body.data.creationId);
-  if (!c || !canSee(c, visitor.id) || c.status !== 'done') return fail(404, 'not_found', 'No such image.', visitor);
-  const db = await getDb();
-  await db.insert(albumItems).values({ albumId: id, creationId: c.id }).onConflictDoNothing();
-  return json({ ok: true }, 201, visitor);
-}
+export const POST = visitorRoute<{ id: string }>((req, visitor, { id }) =>
+  Effect.gen(function* () {
+    const body = yield* readJson(req).pipe(Effect.flatMap(decodeBody(AlbumItemBody)));
+    yield* requireOwnAlbum(id, visitor.id);
+    const c = yield* getCreation(body.creationId);
+    if (!c || !canSee(c, visitor.id) || c.status !== 'done') return yield* refuse(404, 'not_found', 'No such image.');
+    yield* query((db) => db.insert(albumItems).values({ albumId: id, creationId: c.id }).onConflictDoNothing());
+    return json({ ok: true }, 201);
+  }),
+);
 
-export async function DELETE(req: NextRequest, ctx: Ctx<{ id: string }>) {
-  const { id } = await ctx.params;
-  const visitor = visitorOf(req);
-  const creationId = req.nextUrl.searchParams.get('creationId') ?? '';
-  if (!(await ownAlbum(id, visitor.id))) return fail(404, 'not_found', 'No such album.', visitor);
-  const db = await getDb();
-  await db.delete(albumItems).where(and(eq(albumItems.albumId, id), eq(albumItems.creationId, creationId)));
-  return json({ ok: true }, 200, visitor);
-}
+export const DELETE = visitorRoute<{ id: string }>((req, visitor, { id }) =>
+  Effect.gen(function* () {
+    const creationId = req.nextUrl.searchParams.get('creationId') ?? '';
+    yield* requireOwnAlbum(id, visitor.id);
+    yield* query((db) => db.delete(albumItems).where(and(eq(albumItems.albumId, id), eq(albumItems.creationId, creationId))));
+    return json({ ok: true });
+  }),
+);

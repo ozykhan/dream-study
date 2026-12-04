@@ -9,37 +9,39 @@
 //   npm run eval -- --only mug,fox   (just those prompts, for a first look; leaves latest.json alone)
 // It stops before going over EVAL_MAX_USD (default 2.10) for the run.
 
-import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { Config, Effect, Ref, Schema } from 'effect';
 import sharp from 'sharp';
-import { z } from 'zod';
-import { config } from '../lib/config';
+import { AppConfig } from '../lib/config';
+import { isModelError } from '../lib/errors';
 import { isTextKind, scoreText, summarize, type EvalItem, type EvalRender, type EvalReport } from '../lib/evals';
+import { makeDir, readJsonFile, readJsonIfExists, writeJsonFile } from '../lib/files';
 import { chatCostUsd, formatUsd, IMAGE_MODELS, type ImageModelId } from '../lib/models';
-import { chat, extractJson, generateImage, SingularError } from '../lib/singular';
-import { isSet, loadEnv } from '../scripts/env';
-import { pool, routeBoth, runRouterEval, type Routed } from './router';
-
-loadEnv();
+import { orElse } from '../lib/schemas';
+import { extractJson, Singular } from '../lib/singular';
+import { requireSet, runScript, ScriptError, SomeFailed } from '../scripts/runtime';
+import { FATAL, routeBoth, runRouterEval, type Routed } from './router';
 
 const MODELS: ImageModelId[] = ['flux-2-dev', 'gpt-image-2'];
 const SIZE = '1024x1024';
-const FATAL = ['no_key', 'auth', 'balance'];
 
 export const JUDGE_SYSTEM_PROMPT = `You read the writing in images for an evaluation. Transcribe every piece of writing you can see, exactly as it appears, letter by letter: keep misspellings, missing, extra or swapped letters, accents and dots on letters, and odd characters. Do not correct, complete or guess words, and leave out writing you cannot make out. Reply with one JSON object and nothing else: {"text": ["each separate piece of writing, in reading order"]}. Use {"text": []} if there is no writing.`;
 
-const PromptFile = z.object({
-  prompts: z.array(
-    z.object({
-      id: z.string().regex(/^[a-z0-9-]+$/),
-      kind: z.enum(['text', 'long-text', 'object', 'plain']),
-      prompt: z.string(),
-      expected: z.string().nullable(),
+const PromptFile = Schema.Struct({
+  prompts: Schema.Array(
+    Schema.Struct({
+      id: Schema.String.check(Schema.isPattern(/^[a-z0-9-]+$/)),
+      kind: Schema.Literals(['text', 'long-text', 'object', 'plain']),
+      prompt: Schema.String,
+      expected: Schema.NullOr(Schema.String),
     }),
   ),
 });
-type Prompt = z.infer<typeof PromptFile>['prompts'][number];
+type Prompt = (typeof PromptFile.Type)['prompts'][number];
+
+const JudgeAnswer = Schema.Struct({ text: orElse(Schema.Array(Schema.String), []) });
+const decodeJudgeAnswer = Schema.decodeUnknownSync(JudgeAnswer);
 
 /** One render as saved on disk. `read` is undefined until the judge has read it. */
 type Saved = { ok: boolean; ms: number | null; costUsd: number; error: string | null; read?: string; judgeError?: string | null; judgeUsd?: number };
@@ -56,102 +58,46 @@ const only = value('--only')
   ?.split(',')
   .map((s) => s.trim())
   .filter(Boolean);
-const maxUsd = Number(process.env.EVAL_MAX_USD || 2.1);
-const judgeModel = process.env.EVAL_JUDGE_MODEL || config().routerModel;
 const workDir = path.join('.data', 'evals', runId);
 const thumbDir = path.join('public', 'evals', runId);
 const recordPath = (id: string, model: ImageModelId) => path.join(workDir, `${id}.${model}.json`);
 const imagePath = (id: string, model: ImageModelId) => path.join(workDir, `${id}.${model}.jpg`);
 const thumbName = (id: string, model: ImageModelId) => `${id}.${model}.webp`;
 
-let spent = 0;
-let stop: string | null = null;
+const errText = (err: unknown) => (isModelError(err) ? `${err.code}: ${err.detail || err.message}` : String((err as Error)?.message ?? err)).slice(0, 300);
+const isFatal = (err: unknown) => isModelError(err) && FATAL.includes(err.code);
 
-const errText = (err: unknown) => (err instanceof SingularError ? `${err.code}: ${err.detail || err.message}` : String((err as Error)?.message ?? err)).slice(0, 300);
-const isFatal = (err: unknown) => err instanceof SingularError && FATAL.includes(err.code);
+/** Saves a render's full JPEG and its 512 px thumbnail. */
+const saveRender = (p: Prompt, model: ImageModelId, bytes: Buffer) =>
+  Effect.tryPromise(async () => {
+    await writeFile(imagePath(p.id, model), await sharp(bytes).jpeg({ quality: 92, mozjpeg: true }).toBuffer());
+    await sharp(bytes).resize({ width: 512, height: 512, fit: 'inside' }).webp({ quality: 80 }).toFile(path.join(thumbDir, thumbName(p.id, model)));
+  });
 
-async function readJson<T>(file: string): Promise<T | null> {
-  return existsSync(file) ? (JSON.parse(await readFile(file, 'utf8')) as T) : null;
-}
+const main = Effect.gen(function* () {
+  const { routerModel } = yield* AppConfig;
+  const maxUsd = yield* Config.Finite('EVAL_MAX_USD').pipe(Config.withDefault(2.1));
+  const judgeModel = yield* Config.String('EVAL_JUDGE_MODEL').pipe(Config.withDefault(routerModel));
+  const singular = yield* Singular;
 
-async function render(p: Prompt, model: ImageModelId): Promise<Saved> {
-  const file = recordPath(p.id, model);
-  let saved = await readJson<Saved>(file);
-  if (saved?.ok) return saved;
-  if (stop) return saved ?? { ok: false, ms: null, costUsd: 0, error: `not run: ${stop}` };
-  const price = IMAGE_MODELS[model].pricePerImageUsd;
-  if (spent + price > maxUsd) return saved ?? { ok: false, ms: null, costUsd: 0, error: `not run: it would go over EVAL_MAX_USD ($${maxUsd})` };
-  spent += price; // reserved now, so the other lane sees it
-  const before = saved?.costUsd ?? 0;
-  try {
-    const out = await generateImage({ model, prompt: p.prompt, size: SIZE });
-    await writeFile(imagePath(p.id, model), await sharp(out.bytes).jpeg({ quality: 92, mozjpeg: true }).toBuffer());
-    await sharp(out.bytes).resize({ width: 512, height: 512, fit: 'inside' }).webp({ quality: 80 }).toFile(path.join(thumbDir, thumbName(p.id, model)));
-    saved = { ok: true, ms: out.ms, costUsd: before + price, error: null };
-  } catch (err) {
-    const billed = err instanceof SingularError && err.maybeBilled;
-    if (!billed) spent -= price;
-    if (isFatal(err)) stop = errText(err);
-    saved = { ok: false, ms: null, costUsd: before + (billed ? price : 0), error: errText(err) };
-  }
-  await writeFile(file, JSON.stringify(saved, null, 2));
-  return saved;
-}
-
-async function judge(p: Prompt, model: ImageModelId, saved: Saved): Promise<Saved> {
-  if (!saved.ok || !isTextKind(p.kind) || (saved.read !== undefined && !saved.judgeError) || stop) return saved;
-  const jpg = await sharp(await readFile(imagePath(p.id, model))).jpeg({ quality: 88 }).toBuffer();
-  try {
-    const out = await chat({
-      model: judgeModel,
-      // Busy images (a protest, a street of signs) need room; 300 tokens cut three readings off.
-      maxTokens: 1500,
-      messages: [
-        { role: 'system', content: JUDGE_SYSTEM_PROMPT },
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: 'Transcribe the writing in this image.' },
-            { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${jpg.toString('base64')}` } },
-          ],
-        },
-      ],
-    });
-    const cost = chatCostUsd(judgeModel, out.promptTokens, out.completionTokens);
-    spent += cost;
-    saved.judgeUsd = (saved.judgeUsd ?? 0) + cost;
-    try {
-      const answer = z.object({ text: z.array(z.string()).catch([]) }).parse(extractJson(out.text));
-      saved.read = answer.text.map((t) => t.trim()).filter(Boolean).join(' / ');
-      saved.judgeError = null;
-    } catch {
-      saved.judgeError = `unreadable answer (finish_reason ${out.finishReason ?? 'none'}): ${out.text.slice(0, 200).replace(/\s+/g, ' ')}`;
-    }
-  } catch (err) {
-    if (isFatal(err)) stop = errText(err);
-    saved.judgeError = errText(err);
-  }
-  await writeFile(recordPath(p.id, model), JSON.stringify(saved, null, 2));
-  return saved;
-}
-
-async function main() {
-  const all = PromptFile.parse(JSON.parse(await readFile(path.join('evals', 'prompts.json'), 'utf8'))).prompts;
+  const all = (yield* readJsonFile<unknown>(path.join('evals', 'prompts.json')).pipe(Effect.flatMap(Schema.decodeUnknownEffect(PromptFile)))).prompts;
   const prompts = only ? all.filter((p) => only.includes(p.id)) : all;
-  if (only && prompts.length !== only.length) throw new Error(`unknown prompt id in --only; known: ${all.map((p) => p.id).join(', ')}`);
-  await mkdir(workDir, { recursive: true });
-  await mkdir(thumbDir, { recursive: true });
+  if (only && prompts.length !== only.length) {
+    return yield* new ScriptError({ message: `unknown prompt id in --only; known: ${all.map((p) => p.id).join(', ')}` });
+  }
+  yield* makeDir(workDir);
+  yield* makeDir(thumbDir);
 
   // What this run id has cost so far, from the records an earlier attempt saved.
   const routesFile = path.join(workDir, 'routes.json');
-  const routes: Record<string, Routed> = (await readJson<Record<string, Routed>>(routesFile)) ?? {};
-  spent += Object.values(routes).reduce((s, r) => s + r.costUsd, 0);
+  const routes: Record<string, Routed> = (yield* readJsonIfExists<Record<string, Routed>>(routesFile)) ?? {};
+  let spentBefore = Object.values(routes).reduce((s, r) => s + r.costUsd, 0);
   let pending = 0;
   let pendingUsd = 0;
   for (const p of prompts) {
     for (const m of MODELS) {
-      const s = await readJson<Saved>(recordPath(p.id, m));
-      spent += (s?.costUsd ?? 0) + (s?.judgeUsd ?? 0);
+      const s = yield* readJsonIfExists<Saved>(recordPath(p.id, m));
+      spentBefore += (s?.costUsd ?? 0) + (s?.judgeUsd ?? 0);
       if (!s?.ok) {
         pending++;
         pendingUsd += IMAGE_MODELS[m].pricePerImageUsd;
@@ -161,34 +107,127 @@ async function main() {
   const chatGuess = prompts.length * 0.0003 + prompts.filter((p) => isTextKind(p.kind)).length * 2 * 0.0006 + (only ? 0 : 0.01);
   console.log(
     `run ${runId}: ${prompts.length} prompts, ${pending} renders to make (${formatUsd(pendingUsd)}), about ${formatUsd(chatGuess)} of chat calls; ` +
-      `spent so far ${formatUsd(spent)}, cap ${formatUsd(maxUsd)}; judge ${judgeModel}`,
+      `spent so far ${formatUsd(spentBefore)}, cap ${formatUsd(maxUsd)}; judge ${judgeModel}`,
   );
   if (flag('--dry-run')) return;
-  if (!isSet('SINGULAR_API_KEY')) throw new Error('SINGULAR_API_KEY is not set in .env');
+  yield* requireSet('SINGULAR_API_KEY');
+
+  const spent = yield* Ref.make(spentBefore);
+  /** Why the run stopped calling Singular (a key or balance problem), once it has. */
+  const stop = yield* Ref.make<string | null>(null);
+  const addSpend = (usd: number) => Ref.update(spent, (s) => s + usd);
+
+  const render = (p: Prompt, model: ImageModelId) =>
+    Effect.gen(function* () {
+      const saved = yield* readJsonIfExists<Saved>(recordPath(p.id, model));
+      if (saved?.ok) return saved;
+      const stopped = yield* Ref.get(stop);
+      if (stopped) return saved ?? { ok: false, ms: null, costUsd: 0, error: `not run: ${stopped}` };
+      const price = IMAGE_MODELS[model].pricePerImageUsd;
+      // Reserved before the call, so the other lane sees it.
+      const reserved = yield* Ref.modify(spent, (s): [boolean, number] => (s + price > maxUsd ? [false, s] : [true, s + price]));
+      if (!reserved) return saved ?? { ok: false, ms: null, costUsd: 0, error: `not run: it would go over EVAL_MAX_USD ($${maxUsd})` };
+      const before = saved?.costUsd ?? 0;
+      const next = yield* singular.generateImage({ model, prompt: p.prompt, size: SIZE }).pipe(
+        Effect.matchEffect({
+          onFailure: (err) =>
+            Effect.gen(function* () {
+              if (!err.billed) yield* addSpend(-price);
+              if (isFatal(err)) yield* Ref.set(stop, errText(err));
+              return { ok: false, ms: null, costUsd: before + (err.billed ? price : 0), error: errText(err) } satisfies Saved;
+            }),
+          onSuccess: (out) =>
+            saveRender(p, model, out.bytes).pipe(
+              Effect.as<Saved>({ ok: true, ms: out.ms, costUsd: before + price, error: null }),
+              // Rendered and paid for, but not saved: it is tried again on the next run.
+              Effect.catch((err) => Effect.succeed<Saved>({ ok: false, ms: null, costUsd: before + price, error: errText(err) })),
+            ),
+        }),
+      );
+      yield* writeJsonFile(recordPath(p.id, model), next);
+      return next;
+    });
+
+  const judge = (p: Prompt, model: ImageModelId, saved: Saved) =>
+    Effect.gen(function* () {
+      if (!saved.ok || !isTextKind(p.kind) || (saved.read !== undefined && !saved.judgeError) || (yield* Ref.get(stop))) return saved;
+      const jpg = yield* Effect.tryPromise(async () => sharp(await readFile(imagePath(p.id, model))).jpeg({ quality: 88 }).toBuffer());
+      yield* singular
+        .chat({
+          model: judgeModel,
+          // Busy images (a protest, a street of signs) need room; 300 tokens cut three readings off.
+          maxTokens: 1500,
+          messages: [
+            { role: 'system', content: JUDGE_SYSTEM_PROMPT },
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: 'Transcribe the writing in this image.' },
+                { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${jpg.toString('base64')}` } },
+              ],
+            },
+          ],
+        })
+        .pipe(
+          Effect.flatMap((out) => {
+            const cost = chatCostUsd(judgeModel, out.promptTokens, out.completionTokens);
+            saved.judgeUsd = (saved.judgeUsd ?? 0) + cost;
+            try {
+              const answer = decodeJudgeAnswer(extractJson(out.text));
+              saved.read = answer.text
+                .map((t) => t.trim())
+                .filter(Boolean)
+                .join(' / ');
+              saved.judgeError = null;
+            } catch {
+              saved.judgeError = `unreadable answer (finish_reason ${out.finishReason ?? 'none'}): ${out.text.slice(0, 200).replace(/\s+/g, ' ')}`;
+            }
+            return addSpend(cost);
+          }),
+          Effect.catch((err) =>
+            Effect.gen(function* () {
+              if (isFatal(err)) yield* Ref.set(stop, errText(err));
+              saved.judgeError = errText(err);
+            }),
+          ),
+        );
+      yield* writeJsonFile(recordPath(p.id, model), saved);
+      return saved;
+    });
 
   // Route every prompt both ways (cheap, and kept so a resumed run routes the same way).
-  await pool(
+  yield* Effect.forEach(
     prompts.filter((p) => !routes[p.id]),
-    4,
-    async (p) => {
-      const r = await routeBoth(p.prompt);
-      routes[p.id] = r;
-      spent += r.costUsd;
-    },
+    (p) =>
+      routeBoth(p.prompt).pipe(
+        Effect.tap((r) => {
+          routes[p.id] = r;
+          return addSpend(r.costUsd);
+        }),
+      ),
+    { concurrency: 4, discard: true },
   );
-  await writeFile(routesFile, JSON.stringify(routes, null, 2));
+  yield* writeJsonFile(routesFile, routes);
 
   // One lane per model, so neither model's times include waiting on the other.
   const results: Record<string, Partial<Record<ImageModelId, Saved>>> = {};
-  await Promise.all(
-    MODELS.map(async (model) => {
-      for (const p of prompts) {
-        const saved = await judge(p, model, await render(p, model));
-        (results[p.id] ??= {})[model] = saved;
-        const extra = isTextKind(p.kind) && saved.read !== undefined ? ` read "${saved.read}"` : '';
-        console.log(`${saved.ok ? 'ok  ' : 'FAIL'} ${model.padEnd(11)} ${p.id.padEnd(14)} ${saved.ms ? `${(saved.ms / 1000).toFixed(1)} s` : saved.error}${extra}`);
-      }
-    }),
+  yield* Effect.forEach(
+    MODELS,
+    (model) =>
+      Effect.forEach(
+        prompts,
+        (p) =>
+          render(p, model).pipe(
+            Effect.flatMap((saved) => judge(p, model, saved)),
+            Effect.map((saved) => {
+              (results[p.id] ??= {})[model] = saved;
+              const extra = isTextKind(p.kind) && saved.read !== undefined ? ` read "${saved.read}"` : '';
+              console.log(`${saved.ok ? 'ok  ' : 'FAIL'} ${model.padEnd(11)} ${p.id.padEnd(14)} ${saved.ms ? `${(saved.ms / 1000).toFixed(1)} s` : saved.error}${extra}`);
+            }),
+          ),
+        { discard: true },
+      ),
+    { concurrency: 'unbounded', discard: true },
   );
 
   const items: EvalItem[] = prompts.map((p) => {
@@ -219,30 +258,32 @@ async function main() {
     };
   });
 
+  const stopped = yield* Ref.get(stop);
   let router: EvalReport['router'] = null;
-  if (!only && !stop) {
-    const scored = await runRouterEval();
+  if (!only && !stopped) {
+    const scored = yield* runRouterEval();
     router = scored.router;
-    spent += scored.spendUsd;
+    yield* addSpend(scored.spendUsd);
   }
 
+  const spendUsd = yield* Ref.get(spent);
   const report: EvalReport = {
     ranAt: new Date().toISOString(),
     judgeModel,
-    routerModel: config().routerModel,
+    routerModel,
     note:
       `One render per prompt and model at ${SIZE}, so a single prompt moves a row by several points. ` +
       'The judge is a small vision model and can tidy up a near miss, so the images are below to check by eye.',
     items,
     modes: summarize(items),
     router,
-    spendUsd: Number(spent.toFixed(4)),
+    spendUsd: Number(spendUsd.toFixed(4)),
   };
   const dir = path.join('evals', 'results');
-  await mkdir(dir, { recursive: true });
+  yield* makeDir(dir);
   const out = path.join(dir, only ? `${runId}-only.json` : `${runId}.json`);
-  await writeFile(out, JSON.stringify(report, null, 2) + '\n');
-  if (!only) await writeFile(path.join(dir, 'latest.json'), JSON.stringify(report, null, 2) + '\n');
+  yield* writeJsonFile(out, report);
+  if (!only) yield* writeJsonFile(path.join(dir, 'latest.json'), report);
 
   const pct = (x: number | null) => (x == null ? '-' : `${Math.round(x * 100)}%`);
   for (const m of report.modes) {
@@ -252,12 +293,9 @@ async function main() {
     );
   }
   if (router) console.log(`router on ${router.labeled} labelled prompts: rules ${pct(router.rules.accuracy)}, with classifier ${pct(router.classifier?.accuracy ?? null)}`);
-  if (stop) console.log(`stopped early: ${stop}`);
-  console.log(`spent about ${formatUsd(spent)} on Singular; wrote ${out}${only ? '' : ' and latest.json'}`);
-  if (stop || items.some((it) => MODELS.some((m) => it.renders[m].error))) process.exit(2);
-}
-
-main().catch((err) => {
-  console.error(String((err as Error)?.message ?? err));
-  process.exit(1);
+  if (stopped) console.log(`stopped early: ${stopped}`);
+  console.log(`spent about ${formatUsd(spendUsd)} on Singular; wrote ${out}${only ? '' : ' and latest.json'}`);
+  if (stopped || items.some((it) => MODELS.some((m) => it.renders[m].error))) return yield* new SomeFailed();
 });
+
+runScript(main);

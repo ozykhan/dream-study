@@ -1,14 +1,16 @@
+import { Effect } from 'effect';
 import type { Metadata } from 'next';
 import { ReimagineCard, ReimagineForm } from '@/components/Reimagine';
 import { photosEnabled } from '@/lib/actions';
 import { listReimaginings } from '@/lib/queries';
 import { getSession } from '@/lib/session';
+import { runApp } from '@/lib/runtime';
 
 export const metadata: Metadata = { title: 'Reimagine' };
 
 export default async function ReimaginePage() {
   const { visitorId, unlocked } = await getSession();
-  const items = await listReimaginings(visitorId);
+  const [items, photos] = await runApp(Effect.all([listReimaginings(visitorId), photosEnabled]));
   const mine = items.filter((r) => r.mine);
   const showcase = items.filter((r) => !r.mine);
   return (
@@ -23,7 +25,7 @@ export default async function ReimaginePage() {
         </div>
       </div>
       <div style={{ display: 'grid', gap: 18 }}>
-        <ReimagineForm unlocked={unlocked} photos={photosEnabled()} />
+        <ReimagineForm unlocked={unlocked} photos={photos} />
         {mine.length > 0 && (
           <section className="section" aria-label="Yours">
             <h2>Yours</h2>

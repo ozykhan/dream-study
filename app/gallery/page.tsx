@@ -4,6 +4,7 @@ import { NewAlbumForm } from '@/components/AlbumForms';
 import { Tiles } from '@/components/Tiles';
 import { listAlbums, listFeatured, listMine } from '@/lib/queries';
 import { getSession } from '@/lib/session';
+import { runApp } from '@/lib/runtime';
 
 export const metadata: Metadata = { title: 'Gallery' };
 
@@ -41,7 +42,7 @@ export default async function GalleryPage({ searchParams }: { searchParams: Prom
 }
 
 async function Mine({ visitorId }: { visitorId: string | null }) {
-  const items = visitorId ? await listMine(visitorId, 100) : [];
+  const items = visitorId ? await runApp(listMine(visitorId, 100)) : [];
   if (items.length === 0) {
     return (
       <div className="empty card">
@@ -57,7 +58,7 @@ async function Mine({ visitorId }: { visitorId: string | null }) {
 }
 
 async function Albums({ visitorId }: { visitorId: string | null }) {
-  const albums = visitorId ? await listAlbums(visitorId) : [];
+  const albums = visitorId ? await runApp(listAlbums(visitorId)) : [];
   return (
     <div style={{ display: 'grid', gap: 18 }}>
       <NewAlbumForm />
@@ -90,7 +91,7 @@ async function Albums({ visitorId }: { visitorId: string | null }) {
 }
 
 async function Showcase({ visitorId }: { visitorId: string | null }) {
-  const items = await listFeatured(visitorId, 60);
+  const items = await runApp(listFeatured(visitorId, 60));
   return (
     <div style={{ display: 'grid', gap: 14 }}>
       <p className="hint">Renders from the 2026-12-04 comparison: the same three prompts on FLUX.2 [dev] and GPT Image 2, through Singular.</p>
