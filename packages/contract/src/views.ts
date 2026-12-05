@@ -214,8 +214,18 @@ export const ChatView = Schema.Struct({
   messages: Schema.Array(ChatMessageView),
   suggestions: Schema.Array(Schema.String),
   chips: Schema.optional(Schema.NullOr(ChatChips)),
+  /** Which of the visitor's threads this is. Optional, so a backend from before threads still fits. */
+  thread: Schema.optional(Schema.Number),
 });
 export type ChatView = typeof ChatView.Type;
+
+/** One of the visitor's threads in the list beside the chat: its first message as the title, and when it last moved. */
+export const ChatThread = Schema.Struct({
+  id: Schema.Number,
+  title: Schema.String,
+  updatedAt: Schema.String,
+});
+export type ChatThread = typeof ChatThread.Type;
 
 /** What sending a message returns: both new messages, the chips to show from now on, and the follow-ups. */
 export const ChatSent = Schema.Struct({
@@ -224,5 +234,7 @@ export const ChatSent = Schema.Struct({
   creationId: Schema.NullOr(Schema.String),
   chips: ChatChips,
   suggestions: Schema.Array(Schema.String),
+  /** The thread the message went to. Optional, so a backend from before threads still fits. */
+  thread: Schema.optional(Schema.Number),
 });
 export type ChatSent = typeof ChatSent.Type;

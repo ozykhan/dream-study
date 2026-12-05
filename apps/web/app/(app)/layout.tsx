@@ -1,7 +1,9 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { HeaderBudget } from '@/components/BudgetPill';
 import { Nav } from '@/components/Nav';
 import { ProfileMenu } from '@/components/ProfileMenu';
+import { RailToggle } from '@/components/ThreadRail';
 import { getSession, getSettings } from '@/lib/api';
 
 /**
@@ -16,11 +18,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <>
       <header className="topbar">
         <div className="topbar-inner">
-          <Link href="/" className="brand">
-            Dream Study
-          </Link>
+          <div className="topbar-left">
+            <RailToggle />
+            <Link href="/" className="brand">
+              Dream Study
+            </Link>
+          </div>
           <Nav />
-          <ProfileMenu repoUrl={repoUrl} />
+          <div className="topbar-right">
+            <HeaderBudget />
+            <ProfileMenu repoUrl={repoUrl} />
+          </div>
         </div>
       </header>
       <div className="shell">

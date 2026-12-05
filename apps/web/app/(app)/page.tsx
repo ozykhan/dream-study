@@ -1,13 +1,19 @@
 import { isAspect, type AspectId } from '@dream-study/contract/aspect';
 import { isStyleId } from '@dream-study/contract/styles';
 import { ChatStudio } from '@/components/ChatStudio';
-import { api, getSettings } from '@/lib/api';
+import { api, apiOr, getSettings } from '@/lib/api';
 import { styleThumbs } from '@/lib/thumbs';
 
 export default async function CreatePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   const one = (k: string) => (typeof sp[k] === 'string' ? (sp[k] as string) : '');
-  const [{ photos }, chat] = await Promise.all([getSettings(), api((c) => c.chat.get())]);
+  // ?thread=3 opens an earlier thread from the list; without it, the one the visitor was last in.
+  const thread = one('thread') || undefined;
+  const [{ photos }, chat, list] = await Promise.all([
+    getSettings(),
+    api((c) => c.chat.get({ query: { thread } })),
+    apiOr({ threads: [] }, (c) => c.chat.threads()),
+  ]);
   // "Remix" on a creation page links here with its prompt and settings; otherwise the chips are where the last message left them.
   const last = chat.chips ?? null;
   const pick = (k: string, fallback: string | undefined) => one(k) || fallback || '';
@@ -16,11 +22,12 @@ export default async function CreatePage({ searchParams }: { searchParams: Promi
   const choice = pick('model', last?.model);
   return (
     <ChatStudio
-      // A new conversation (from "New chat") starts the component afresh.
-      key={chat.messages[0]?.id ?? 'new'}
+      // Another thread, or a new one (from "New thread"), starts the component afresh.
+      key={`${chat.thread ?? 0}:${chat.messages[0]?.id ?? 'new'}`}
       photos={photos}
       thumbs={styleThumbs()}
       chat={chat}
+      threads={list.threads}
       initial={{
         text: one('prompt').slice(0, 1000),
         chips: {

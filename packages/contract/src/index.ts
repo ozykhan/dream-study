@@ -13,3 +13,4 @@ export * from './models';
 export * from './presets';
 export * from './styles';
 export * from './views';
+export * from './settings-reply';

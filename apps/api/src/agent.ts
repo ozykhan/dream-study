@@ -12,6 +12,7 @@ import { Effect, Schema } from 'effect';
 import { ASPECTS, isAspect, type AspectId } from '@dream-study/contract/aspect';
 import type { ChatAction } from '@dream-study/contract/bodies';
 import { EDIT_MODELS, FAST_EDIT_MODEL, BEST_EDIT_MODEL, FAST_MODEL, BEST_MODEL, IMAGE_MODELS, formatUsd } from '@dream-study/contract/models';
+import { settingsReply } from '@dream-study/contract/settings-reply';
 import { STYLES, isStyleId } from '@dream-study/contract/styles';
 import type { ModelChoice } from '@dream-study/contract/views';
 import { AppConfig } from './config';
@@ -270,14 +271,6 @@ const cleanSuggestions = (list: ReadonlyArray<string>) => {
 const STILL_RENDERING = 'That image is still rendering. Send the change again once it is done.';
 const EDITS_OFF = 'Photo edits are off on this server, so I can only make new images.';
 const EDITS_USED_UP = "Today's image budget has too little left for an edit, so I can only make new images until it resets at 00:00 UTC.";
-
-function settingsReply(named: Partial<ChatChips>): string {
-  const parts: string[] = [];
-  if (named.styleId) parts.push(`style ${STYLES.find((s) => s.id === named.styleId)?.name ?? named.styleId}`);
-  if (named.aspect) parts.push(`aspect ${named.aspect}`);
-  if (named.model) parts.push(`model ${named.model === 'auto' ? 'Auto' : named.model === 'fast' ? 'Fast' : 'Best'}`);
-  return parts.length > 0 ? `Done: ${parts.join(', ')} from now on.` : "I couldn't tell which setting to change, so the chips stay as they are.";
-}
 
 /** App text has no em dashes; the model writes them anyway ("a fresh image — I leaned on..."). Ranges like 10–22 stay. */
 export function noDashes(text: string): string {

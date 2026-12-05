@@ -4,18 +4,20 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatSeconds, formatUsd } from '@dream-study/contract/models';
 import { IDEAS } from '@dream-study/contract/presets';
-import type { ChatAlternative, ChatMessageView, ChatResearch, ChatSent, ChatView, CreationView } from '@dream-study/contract/views';
+import { settingsChanges } from '@dream-study/contract/settings-reply';
+import type { ChatAlternative, ChatMessageView, ChatResearch, ChatSent, ChatThread, ChatView, CreationView } from '@dream-study/contract/views';
 import { refreshBudget, useBudget } from './BudgetPill';
-import { ChatBar, priceLine, type Chips, type Photo } from './ChatBar';
+import { ChatBar, PriceLine, type Chips, type Photo } from './ChatBar';
 import { ModelPill } from './CreationCard';
-import { Icon } from './Icon';
+import { Icon, type IconName } from './Icon';
 import { shapeOf } from './shape';
 import { shrinkPhoto } from './shrinkPhoto';
+import { ThreadRail } from './ThreadRail';
 import { elapsedMs, isPending, usePolledCreation, useTicker } from './useCreation';
 
 const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 
-type Target = { id: string; subject: string };
+type Target = { id: string; subject: string; thumbUrl: string | null };
 
 /** "6 s of about 16 s" while an image renders; "Choosing a model" before. */
 function progressText(c: CreationView, elapsed: number): string {
@@ -27,14 +29,21 @@ function progressText(c: CreationView, elapsed: number): string {
 }
 
 /** The image of a turn, in its own shape: click to see it full size. */
-function TurnImage({ c, selected, onOpen }: { c: CreationView; selected: boolean; onOpen: (c: CreationView) => void }) {
+function TurnImage({ c, selected, hero, onOpen }: { c: CreationView; selected: boolean; hero: boolean; onOpen: (c: CreationView) => void }) {
   const pending = isPending(c);
   const now = useTicker(pending);
   if (c.status === 'done' && c.image) {
     return (
       <button type="button" className="turn-img" style={shapeOf(c)} data-selected={selected || undefined} aria-label="Show full size" onClick={() => onOpen(c)}>
+        {/* The latest image is shown large, so it gets the full file rather than the thumbnail. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={c.image.thumbUrl} alt={c.prompt} loading="lazy" />
+        <img src={hero ? c.image.url : c.image.thumbUrl} alt={c.prompt} loading="lazy" />
+        {hero && (
+          <span className="turn-img-hint" aria-hidden>
+            <Icon name="expand" size={13} />
+            Full size
+          </span>
+        )}
       </button>
     );
   }
@@ -92,6 +101,8 @@ function ResearchNote({ r }: { r: ChatResearch }) {
 function ImageTurn(props: {
   m: ChatMessageView;
   initial: CreationView;
+  /** The latest image of the thread, shown large. */
+  hero: boolean;
   selected: boolean;
   onSelect?: (t: Target) => void;
   onOpen: (v: Viewing) => void;
@@ -103,21 +114,29 @@ function ImageTurn(props: {
   const c = creation ?? props.initial;
   const subject = props.m.subject ?? 'image';
   const done = c.status === 'done' && !!c.image;
-  const pick = done && c.mine && props.onSelect ? () => props.onSelect!({ id: c.id, subject }) : undefined;
+  const target: Target = { id: c.id, subject, thumbUrl: c.image?.thumbUrl ?? null };
+  const pick = done && c.mine && props.onSelect ? () => props.onSelect!(target) : undefined;
   return (
-    <div className="turn turn-agent">
+    <div className={props.hero ? 'turn turn-agent turn-hero' : 'turn turn-agent'}>
       <div className="turn-row">
-        <TurnImage c={c} selected={props.selected} onOpen={(full) => props.onOpen({ c: full, target: pick ? { id: c.id, subject } : null })} />
+        <TurnImage c={c} selected={props.selected} hero={props.hero} onOpen={(full) => props.onOpen({ c: full, target: pick ? target : null })} />
         <div className="turn-info">
           {props.m.research && <ResearchNote r={props.m.research} />}
           {props.m.text && <p className="turn-say">{props.m.text}</p>}
           <div className="turn-facts">
             <ModelPill c={c} />
             {done && (
-              <span className="turn-numbers">
-                {c.renderMs != null && `${formatSeconds(c.renderMs)} · `}
-                {formatUsd(c.costUsd)}
-              </span>
+              <>
+                {c.renderMs != null && (
+                  <>
+                    <span className="turn-numbers">{formatSeconds(c.renderMs)}</span>
+                    <span className="turn-numbers" aria-hidden>
+                      ·
+                    </span>
+                  </>
+                )}
+                <span className="turn-numbers turn-cost">{formatUsd(c.costUsd)}</span>
+              </>
             )}
             {pick && (
               <button type="button" className="turn-open turn-edit" aria-pressed={props.selected} title="Make your next message a change to this image" onClick={pick}>
@@ -136,7 +155,10 @@ function ImageTurn(props: {
           {(c.status === 'failed' || c.status === 'blocked') && c.error && <span className="turn-why turn-error">{c.error}</span>}
           {c.finalPrompt && (
             <details className="turn-prompt">
-              <summary>Prompt sent</summary>
+              <summary>
+                <Icon name="chevronRight" size={11} strokeWidth={2} />
+                Prompt sent
+              </summary>
               <p>{c.finalPrompt}</p>
             </details>
           )}
@@ -154,7 +176,7 @@ function ImageTurn(props: {
 function UserTurn({ text, photo, note }: { text: string; photo: string | null; note: string | null }) {
   return (
     <div className="turn turn-user">
-      <div className="bubble">
+      <div className={text.length <= 40 && !photo ? 'bubble bubble-compact' : 'bubble'}>
         {photo && (
           // eslint-disable-next-line @next/next/no-img-element
           <img className="bubble-photo" src={photo} alt="The photo sent with this message" />
@@ -164,6 +186,29 @@ function UserTurn({ text, photo, note }: { text: string; photo: string | null; n
       {note && <span className="bubble-note">{note}</span>}
     </div>
   );
+}
+
+/** A reply that only changed the chips, as pills: "Style [Realistic]  Aspect [16:9]". */
+function SettingsTurn({ text }: { text: string }) {
+  const changes = settingsChanges(text);
+  if (!changes) return <p className="turn turn-text">{text}</p>;
+  return (
+    <div className="turn turn-settings" aria-label={text}>
+      {changes.map((ch) => (
+        <span key={ch.label} className="state-pill">
+          {ch.label}
+          <span className="state-chip">{ch.value}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** A small icon that says what a follow-up does. */
+function ideaIcon(idea: string): IconName {
+  if (/\b\d{1,2}:\d{1,2}\b|square|portrait|landscape|wide/i.test(idea)) return 'square';
+  if (/night|day|dusk|dawn|sunset|sunrise|evening|morning|dark|light/i.test(idea)) return 'contrast';
+  return 'wand';
 }
 
 type Viewing = { c: CreationView; target: Target | null };
@@ -222,8 +267,12 @@ export function ChatStudio(props: {
   photos: boolean;
   thumbs: string[];
   chat: ChatView;
+  /** The visitor's threads for the list beside the chat. */
+  threads: ReadonlyArray<ChatThread>;
   initial: { text: string; chips: Chips };
 }) {
+  const thread = props.chat.thread ?? null;
+  const [threads, setThreads] = useState<ReadonlyArray<ChatThread>>(props.threads);
   const [messages, setMessages] = useState<ReadonlyArray<ChatMessageView>>(props.chat.messages);
   const [suggestions, setSuggestions] = useState<ReadonlyArray<string>>(props.chat.suggestions);
   const [chips, setChips] = useState<Chips>(props.initial.chips);
@@ -301,6 +350,7 @@ export function ChatStudio(props: {
       const fields: Record<string, string> = { text: message, styleId: chips.styleId, aspect: chips.aspect, model: chips.model };
       if (targetId && !usedPhoto) fields.targetId = targetId;
       if (opts.action) fields.action = opts.action;
+      if (thread != null) fields.thread = String(thread);
       let init: RequestInit;
       if (usedPhoto) {
         const form = new FormData();
@@ -318,6 +368,14 @@ export function ChatStudio(props: {
         return;
       }
       setMessages((list) => [...list, j.user, j.agent]);
+      // This thread moves to the top of the list, or joins it with its first message as the title.
+      const sentTo = j.thread ?? thread;
+      if (sentTo != null) {
+        setThreads((list) => [
+          { id: sentTo, title: list.find((t) => t.id === sentTo)?.title ?? message.slice(0, 80), updatedAt: new Date().toISOString() },
+          ...list.filter((t) => t.id !== sentTo),
+        ]);
+      }
       setSuggestions(j.suggestions);
       setChips({ styleId: j.chips.styleId, aspect: j.chips.aspect as Chips['aspect'], model: j.chips.model });
       setPhoto(null);
@@ -340,98 +398,120 @@ export function ChatStudio(props: {
   const ideas = suggestions.length > 0 ? suggestions : IDEAS.slice(0, 3);
   const edit = !!photo || !!target;
   const left = edit && photo ? budget?.photos?.leftUsd : budget?.leftUsd;
-  const spend = `${priceLine(chips.model, edit)}${left != null ? ` · $${left.toFixed(2)} left today${edit && photo ? ' for photo edits' : ''}` : ''}`;
+  const heroId = [...messages].reverse().find((m) => m.role === 'agent' && m.creation)?.id;
+  // What the next image costs, under the bar on wide screens and in the bar's options panel on phones.
+  const spend = (
+    <>
+      <PriceLine model={chips.model} edit={edit} />
+      {left != null && (
+        // The top bar's chip says this on wide screens; narrow ones have no room for it there.
+        <span className="chat-left">
+          {' '}
+          · <span className="cost">${left.toFixed(2)}</span> left today{edit && photo ? ' for photo edits' : ''}
+        </span>
+      )}
+    </>
+  );
+  const ideasRow = (
+    <div className="chat-ideas" aria-label={suggestions.length > 0 ? 'Follow-ups' : 'Ideas'}>
+      {ideas.map((idea) => (
+        <button key={idea} type="button" title={idea} disabled={!!sending} onClick={() => send(idea)}>
+          <Icon name={ideaIcon(idea)} size={14} />
+          <span>{idea}</span>
+        </button>
+      ))}
+    </div>
+  );
 
   return (
     <div className="chat">
-      <div className="chat-scroll" ref={scroller}>
-        <div className="chat-thread">
-          {messages.length === 0 && !sending && (
-            <div className="chat-intro">
-              <h1 className="serif-title">What should we make?</h1>
-              <p>
-                Describe an image, ask for a change to the last one, or attach a photo with +. Each image goes to the model that suits it, and shows why, how long it took and
-                what it cost.
-              </p>
-            </div>
-          )}
-          {messages.map((m) =>
-            m.role === 'user' ? (
-              <UserTurn key={m.id} text={m.text} photo={m.photo?.thumbUrl ?? null} note={m.note} />
-            ) : m.creation ? (
-              <ImageTurn
-                key={m.id}
-                m={m}
-                initial={m.creation}
-                selected={target?.id === m.creation.id}
-                onSelect={selectTarget}
-                onOpen={setViewing}
-                alternative={m.id === lastAgent?.id ? m.alternative : null}
-                onAlternative={(a) => send(a.text, { action: a.action, targetId: a.targetId })}
-              />
-            ) : m.research ? (
-              <div key={m.id} className="turn turn-text">
-                <ResearchNote r={m.research} />
-                <p>{m.text}</p>
+      <ThreadRail threads={threads} current={thread} chips={chips} />
+      <div className="chat-main">
+        <div className="chat-scroll" ref={scroller}>
+          <div className="chat-thread">
+            {messages.length === 0 && !sending && (
+              <div className="chat-intro">
+                <h1 className="serif-title">What should we make?</h1>
+                <p>
+                  Describe an image, ask for a change to the last one, or attach a photo with +. Each image goes to the model that suits it, and shows why, how long it took and
+                  what it cost.
+                </p>
               </div>
+            )}
+            {messages.map((m) =>
+              m.role === 'user' ? (
+                <UserTurn key={m.id} text={m.text} photo={m.photo?.thumbUrl ?? null} note={m.note} />
+              ) : m.creation ? (
+                <ImageTurn
+                  key={m.id}
+                  m={m}
+                  initial={m.creation}
+                  hero={m.id === heroId}
+                  selected={target?.id === m.creation.id}
+                  onSelect={selectTarget}
+                  onOpen={setViewing}
+                  alternative={m.id === lastAgent?.id ? m.alternative : null}
+                  onAlternative={(a) => send(a.text, { action: a.action, targetId: a.targetId })}
+                />
+              ) : m.action === 'settings' ? (
+                <SettingsTurn key={m.id} text={m.text} />
+              ) : m.research ? (
+                <div key={m.id} className="turn turn-text">
+                  <ResearchNote r={m.research} />
+                  <p>{m.text}</p>
+                </div>
+              ) : (
+                <p key={m.id} className="turn turn-text">
+                  {m.text}
+                </p>
+              ),
+            )}
+            {sending ? (
+              <>
+                <UserTurn text={sending.text} photo={sending.photo} note={null} />
+                <p className="turn turn-text turn-thinking" aria-live="polite">
+                  Thinking
+                  <span className="dots" aria-hidden>
+                    <span>.</span>
+                    <span>.</span>
+                    <span>.</span>
+                  </span>
+                </p>
+              </>
             ) : (
-              <p key={m.id} className="turn turn-text">
-                {m.text}
-              </p>
-            ),
-          )}
-          {sending && (
-            <>
-              <UserTurn text={sending.text} photo={sending.photo} note={null} />
-              <p className="turn turn-text turn-thinking" aria-live="polite">
-                Thinking
-                <span className="dots" aria-hidden>
-                  <span>.</span>
-                  <span>.</span>
-                  <span>.</span>
-                </span>
-              </p>
-            </>
-          )}
+              ideasRow
+            )}
+          </div>
         </div>
-      </div>
 
-      <div className="chat-dock">
-        <div className="chat-ideas" aria-label={suggestions.length > 0 ? 'Follow-ups' : 'Ideas'}>
-          {ideas.map((idea) => (
-            <button
-              key={idea}
-              type="button"
-              title={idea}
-              disabled={!!sending}
-              onClick={() => send(idea)}
-            >
-              {idea}
-            </button>
-          ))}
-        </div>
-        <ChatBar
-          photos={props.photos}
-          text={text}
-          setText={setText}
-          chips={chips}
-          setChips={setChips}
-          photo={photo}
-          onPickPhoto={pickPhoto}
-          onClearPhoto={() => setPhoto(null)}
-          target={target}
-          onClearTarget={() => setTarget(null)}
-          thumbs={thumbs}
-          busy={!!sending}
-          onSend={() => send(text)}
-          inputRef={input}
-        />
-        {error && (
-          <p className="error-text chat-error" role="alert">
-            {error}
+        <div className="chat-dock">
+          <ChatBar
+            photos={props.photos}
+            text={text}
+            setText={setText}
+            chips={chips}
+            setChips={setChips}
+            photo={photo}
+            onPickPhoto={pickPhoto}
+            onClearPhoto={() => setPhoto(null)}
+            target={target}
+            onClearTarget={() => setTarget(null)}
+            thumbs={thumbs}
+            busy={!!sending}
+            onSend={() => send(text)}
+            inputRef={input}
+            spend={spend}
+          />
+          {error && (
+            <p className="error-text chat-error" role="alert">
+              {error}
+            </p>
+          )}
+          <p className="chat-spend">
+            <span>{spend}</span>
+            <span className="chat-hint">Enter to send</span>
           </p>
-        )}
-        <p className="chat-spend">{spend}</p>
+        </div>
       </div>
       {viewing && (
         <Lightbox

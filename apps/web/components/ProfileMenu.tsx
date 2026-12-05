@@ -20,11 +20,11 @@ export function ProfileMenu({ repoUrl }: { repoUrl: string }) {
   const path = usePathname();
   const router = useRouter();
 
-  /** Starts a new conversation on Create; the old images stay in the gallery. */
+  /** Starts a new thread on Create; the earlier ones stay in the list beside it. */
   async function newChat() {
     setOpen(false);
     await fetch('/api/chat', { method: 'DELETE' }).catch(() => null);
-    if (path !== '/') router.push('/');
+    router.push('/');
     router.refresh();
   }
 
@@ -55,7 +55,7 @@ export function ProfileMenu({ repoUrl }: { repoUrl: string }) {
           <div className="profile-head">Unlocked on this browser</div>
           <BudgetLines />
           <button type="button" role="menuitem" className="profile-item profile-button" onClick={newChat}>
-            New chat
+            New thread
           </button>
           {PAGES.map((p) => (
             <Link key={p.href} role="menuitem" href={p.href} className="profile-item" aria-current={path.startsWith(p.href) ? 'page' : undefined}>

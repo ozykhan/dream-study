@@ -61,6 +61,8 @@ export const ChatBody = Schema.Struct({
   model: Schema.Literals(['auto', 'fast', 'best']).pipe(Schema.withDecodingDefault(Effect.succeed('auto' as const))),
   targetId: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(80)))),
   action: Schema.optional(Schema.NullOr(Schema.Literals(['create', 'edit']))),
+  /** The thread the message goes to (a ChatView's `thread`, as text); the visitor's latest thread when missing. */
+  thread: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(12)))),
 });
 export const UnlockBody = Schema.Struct({ code: Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(200)) });
 export const AlbumBody = Schema.Struct({

@@ -48,6 +48,20 @@ export function BudgetLines() {
   );
 }
 
+/** The chip in the top bar: what is left today for images on fal, across everyone. */
+export function HeaderBudget() {
+  const b = useBudget();
+  if (!b) return null;
+  return (
+    <span
+      className="budget-chip"
+      title={`Images and photo edits on fal, across everyone. Today: ${usd(b.spentUsd)} of ${usd(b.capUsd)} (resets 00:00 UTC). In total: ${usd(b.totalSpentUsd)} of ${usd(b.totalCapUsd)}.`}
+    >
+      <strong>{usd(b.leftUsd)}</strong> left today
+    </span>
+  );
+}
+
 export function refreshBudget() {
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(BUDGET_EVENT));
 }

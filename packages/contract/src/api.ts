@@ -10,7 +10,7 @@ import { AlbumBody, AlbumItemBody, ChatBody, CreateBody, EnhanceBody, LabBody, U
 import { ACCESS_COOKIE, VISITOR_COOKIE } from './cookies';
 import { ApiErrors, BadRequest, Forbidden, PayloadTooLarge } from './errors';
 import { EvalReport } from './evals';
-import { AlbumSummary, AlbumView, Budget, ChatSent, ChatView, CreationView, LabRunView, Ok, ReimagineView, Session, Settings } from './views';
+import { AlbumSummary, AlbumView, Budget, ChatSent, ChatThread, ChatView, CreationView, LabRunView, Ok, ReimagineView, Session, Settings } from './views';
 
 export { ACCESS_COOKIE, VISITOR_COOKIE };
 
@@ -57,6 +57,7 @@ export const ChatForm = Schema.Struct({
   model: formField,
   targetId: formField,
   action: formField,
+  thread: formField,
 }).pipe(upload);
 
 const Creations = Schema.Struct({ creations: Schema.Array(CreationView) });
@@ -92,7 +93,8 @@ export class CreationsApi extends HttpApiGroup.make('creations')
 
 export class ChatApi extends HttpApiGroup.make('chat')
   .add(
-    HttpApiEndpoint.get('get', '/chat', { success: ChatView }),
+    HttpApiEndpoint.get('get', '/chat', { query: { thread: Schema.optional(Schema.String) }, success: ChatView }),
+    HttpApiEndpoint.get('threads', '/chat/threads', { success: Schema.Struct({ threads: Schema.Array(ChatThread) }) }),
     HttpApiEndpoint.post('send', '/chat', {
       payload: [ChatBody, ChatForm],
       success: ChatSent.pipe(HttpApiSchema.status(202)),
@@ -105,7 +107,7 @@ export class ChatApi extends HttpApiGroup.make('chat')
     OpenApi.annotations({
       title: 'Chat',
       description:
-        'One conversation per browser with the image agent. Each message makes at most one image (a new one or an edit), changes the chips, or gets an answer. A multipart form with an `image` edits that photo.',
+        'Threads of conversation with the image agent, kept per browser. Each message makes at most one image (a new one or an edit), changes the chips, or gets an answer. A multipart form with an `image` edits that photo. DELETE starts a new thread; `thread` opens or sends to an earlier one.',
     }),
   ) {}
 

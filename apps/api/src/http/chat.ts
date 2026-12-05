@@ -1,18 +1,19 @@
-// The chat on the Create screen: one conversation per browser with the image agent. A message is
+// The chat on the Create screen: threads of conversation with the image agent, kept per browser
+// (a thread is a `conversation` number on the visitor's rows). A message is
 // checked against every limit before anything is spent, stored, read by the agent (one call), and
 // then makes at most one image through the same path as the Create button: createCreation, so
 // routing, the classifier's safety check, the caps and Jobs all apply as before. When the agent
 // asks for a web search, the server runs one (search.ts) and asks the agent again with the results.
 
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, max, sql } from 'drizzle-orm';
 import { Effect } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
 import { Api, CurrentVisitor, type ChatForm } from '@dream-study/contract/api';
 import { isAspect, type AspectId } from '@dream-study/contract/aspect';
 import { anyModel } from '@dream-study/contract/models';
 import { getStyle } from '@dream-study/contract/styles';
-import type { ChatChips as ChipsView, ChatMessageView } from '@dream-study/contract/views';
+import type { ChatChips as ChipsView, ChatMessageView, ChatThread } from '@dream-study/contract/views';
 import { createCreation, estimateFor, imagesOff, photosEnabled, spendFor, type Who } from '../actions';
 import {
   AGENT_ESTIMATE_USD,
@@ -49,14 +50,66 @@ const MODEL_WORD = { auto: 'Auto', fast: 'Fast', best: 'Best' } as const;
 
 // ---------- reading the conversation ----------
 
-/** The visitor's current conversation: the highest number among their rows, 1 before the first. */
-const currentConversation = (visitorId: string) =>
+/** The visitor's highest thread number, 1 before the first. */
+const lastConversation = (visitorId: string) =>
   query((db) =>
     db
       .select({ n: sql<number>`coalesce(max(${chatMessages.conversation}), 1)` })
       .from(chatMessages)
       .where(eq(chatMessages.visitorId, visitorId)),
   ).pipe(Effect.map(([row]) => Number(row?.n ?? 1)));
+
+/**
+ * The visitor's current thread: the one their latest row is in, so a message in an earlier thread
+ * brings it back to the top, and "New thread" (a start row) moves to the new one. 1 before the first.
+ */
+const currentConversation = (visitorId: string) =>
+  query((db) =>
+    db
+      .select({ n: chatMessages.conversation })
+      .from(chatMessages)
+      .where(eq(chatMessages.visitorId, visitorId))
+      .orderBy(desc(chatMessages.createdAt), desc(chatMessages.conversation))
+      .limit(1),
+  ).pipe(Effect.map(([row]) => Number(row?.n ?? 1)));
+
+/** A thread the visitor named (as text), when it is one of theirs; their current thread otherwise. */
+const pickConversation = Effect.fn('pickConversation')(function* (visitorId: string, asked: string | null | undefined) {
+  const n = Number(asked);
+  if (asked && Number.isInteger(n) && n >= 1 && n <= (yield* lastConversation(visitorId))) return n;
+  return yield* currentConversation(visitorId);
+});
+
+/** How many threads the list beside the chat shows. */
+const THREADS_SHOWN = 30;
+const TITLE_CHARS = 80;
+
+/** The visitor's threads with at least one message, the latest first, each titled by its first message. */
+const listThreads = Effect.fn('listThreads')(function* (visitorId: string) {
+  const said = and(eq(chatMessages.visitorId, visitorId), inArray(chatMessages.role, ['user', 'agent']));
+  const latest = max(chatMessages.createdAt);
+  const rows = yield* query((db) =>
+    db
+      .select({ id: chatMessages.conversation, updatedAt: latest })
+      .from(chatMessages)
+      .where(said)
+      .groupBy(chatMessages.conversation)
+      .orderBy(desc(latest))
+      .limit(THREADS_SHOWN),
+  );
+  if (rows.length === 0) return [];
+  const firsts = yield* query((db) =>
+    db
+      .selectDistinctOn([chatMessages.conversation], { id: chatMessages.conversation, text: chatMessages.text })
+      .from(chatMessages)
+      .where(and(eq(chatMessages.visitorId, visitorId), eq(chatMessages.role, 'user'), inArray(chatMessages.conversation, rows.map((r) => r.id))))
+      .orderBy(chatMessages.conversation, asc(chatMessages.createdAt)),
+  );
+  const titles = new Map(firsts.map((f) => [f.id, f.text.replace(/\s+/g, ' ').trim().slice(0, TITLE_CHARS)]));
+  return rows.map(
+    (r): ChatThread => ({ id: r.id, title: titles.get(r.id) || 'Untitled', updatedAt: (r.updatedAt instanceof Date ? r.updatedAt : new Date(String(r.updatedAt))).toISOString() }),
+  );
+});
 
 /** The messages of one conversation, oldest first, a user message before the reply to it. */
 const conversationRows = (visitorId: string, conversation: number) =>
@@ -190,13 +243,22 @@ const SOURCES_SHOWN = 3;
 export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
   Effect.map(appHandlers, ({ answer, orDie }) =>
     handlers
-      .handle('get', () =>
+      .handle('get', ({ query: q }) =>
         orDie(
           Effect.gen(function* () {
             const visitorId = yield* knownVisitorId;
-            if (!visitorId) return { messages: [], suggestions: [] };
-            const rows = yield* conversationRows(visitorId, yield* currentConversation(visitorId));
-            return { messages: yield* chatViews(rows, visitorId), suggestions: currentSuggestions(rows), chips: currentChips(rows) };
+            if (!visitorId) return { messages: [], suggestions: [], thread: 1 };
+            const thread = yield* pickConversation(visitorId, q.thread);
+            const rows = yield* conversationRows(visitorId, thread);
+            return { messages: yield* chatViews(rows, visitorId), suggestions: currentSuggestions(rows), chips: currentChips(rows), thread };
+          }),
+        ),
+      )
+      .handle('threads', () =>
+        orDie(
+          Effect.gen(function* () {
+            const visitorId = yield* knownVisitorId;
+            return { threads: visitorId ? yield* listThreads(visitorId) : [] };
           }),
         ),
       )
@@ -205,12 +267,13 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
           Effect.gen(function* () {
             const visitor = yield* CurrentVisitor;
             if (visitor.isNew) return { ok: true };
-            const n = yield* currentConversation(visitor.id);
-            const rows = yield* conversationRows(visitor.id, n);
-            // An empty conversation is already new; a start row keeps the next number before its first message.
-            if (rows.length > 0) {
-              yield* query((db) => db.insert(chatMessages).values({ id: randomUUID(), visitorId: visitor.id, conversation: n + 1, role: 'start' }));
-            }
+            // The current thread is already new while it is empty.
+            if ((yield* conversationRows(visitor.id, yield* currentConversation(visitor.id))).length === 0) return { ok: true };
+            // A start row makes the new thread current before its first message. An empty last
+            // thread (left for an earlier one) is reused rather than numbered past.
+            const last = yield* lastConversation(visitor.id);
+            const n = (yield* conversationRows(visitor.id, last)).length > 0 ? last + 1 : last;
+            yield* query((db) => db.insert(chatMessages).values({ id: randomUUID(), visitorId: visitor.id, conversation: n, role: 'start' }));
             return { ok: true };
           }),
         ),
@@ -229,6 +292,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                   model: field(form.model),
                   targetId: field(form.targetId) ?? null,
                   action: field(form.action) ?? null,
+                  thread: field(form.thread) ?? null,
                 })
               : (payload as typeof ChatBody.Type);
             const chips: ChatChips = { styleId: body.styleId, aspect: body.aspect, model: body.model };
@@ -243,8 +307,8 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
             yield* checkLimits({ ...who, spend: messageSpend(chips.model, photo, search), images: 1 });
             const stored = photo ? yield* storeUpload(photoBytes, 'photo') : null;
 
-            // 2. The user message.
-            const conversation = yield* currentConversation(who.visitorId);
+            // 2. The user message, in the thread it was sent from.
+            const conversation = yield* pickConversation(who.visitorId, body.thread);
             const userRow = {
               id: randomUUID(),
               visitorId: who.visitorId,
@@ -381,6 +445,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
               creationId,
               chips: chipsAfter,
               suggestions: currentSuggestions(all),
+              thread: conversation,
             };
           }),
         ),

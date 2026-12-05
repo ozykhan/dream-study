@@ -21,17 +21,27 @@ type Client = HttpApiClient.ForApi<typeof Api>;
  * browser (no access cookie, or one for a code that was removed) goes to the unlock screen.
  */
 export async function api<A, E>(call: (client: Client) => Effect.Effect<A, E>): Promise<A> {
-  const cookie = (await cookies()).toString();
-  const program = HttpApiClient.make(Api, {
-    baseUrl: API_URL,
-    transformClient: (client) => client.pipe(HttpClient.mapRequest((request) => (cookie ? HttpClientRequest.setHeader(request, 'cookie', cookie) : request))),
-  }).pipe(Effect.flatMap(call), Effect.provide(FetchHttpClient.layer));
-  const exit = await Effect.runPromiseExit(program);
+  const exit = await Effect.runPromiseExit(await program(call));
   if (exit._tag === 'Success') return exit.value;
   const failure = exit.cause.reasons.find((r) => r._tag === 'Fail');
   if (failure && Predicate.isTagged(failure.error, 'NotFound')) notFound();
   if (failure && Predicate.isTagged(failure.error, 'Forbidden')) redirect('/unlock');
   throw new Error(`The backend call failed: ${String(failure?.error ?? 'defect')}`);
+}
+
+/** Like api(), but any failure gives `fallback`: for extras a page can do without, which an older backend may not have. */
+export async function apiOr<A, E, F>(fallback: F, call: (client: Client) => Effect.Effect<A, E>): Promise<A | F> {
+  const exit = await Effect.runPromiseExit(await program(call));
+  return exit._tag === 'Success' ? exit.value : fallback;
+}
+
+/** A call on the backend with the browser's cookies. */
+async function program<A, E>(call: (client: Client) => Effect.Effect<A, E>) {
+  const cookie = (await cookies()).toString();
+  return HttpApiClient.make(Api, {
+    baseUrl: API_URL,
+    transformClient: (client) => client.pipe(HttpClient.mapRequest((request) => (cookie ? HttpClientRequest.setHeader(request, 'cookie', cookie) : request))),
+  }).pipe(Effect.flatMap(call), Effect.provide(FetchHttpClient.layer));
 }
 
 /** Whether this browser's access cookie is good. Cached per request. */

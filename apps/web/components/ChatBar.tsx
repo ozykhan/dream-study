@@ -25,11 +25,26 @@ export const MODEL_OPTIONS: Array<{ id: Choice; label: string; chip: string; hin
 ];
 
 /** The spend line under the bar: what the next image costs on each model, for a new image or an edit. */
-export function priceLine(model: Choice, edit: boolean): string {
+export function PriceLine({ model, edit }: { model: Choice; edit: boolean }) {
   const [f, b] = edit ? [fastEdit, bestEdit] : [fast, best];
-  if (model === 'fast') return `${formatUsd(f.pricePerImageUsd)} and about ${f.measuredSeconds[1]} s on ${f.label}`;
-  if (model === 'best') return `${formatUsd(b.pricePerImageUsd)} and up to ${b.measuredSeconds[1]} s on ${b.label}`;
-  return `${formatUsd(f.pricePerImageUsd)} on ${f.label}, ${formatUsd(b.pricePerImageUsd)} on ${b.label} for ${edit ? 'text, fiddly objects or groups' : 'fiddly objects or groups'}`;
+  const usd = (n: number) => <span className="cost">{formatUsd(n)}</span>;
+  if (model === 'fast')
+    return (
+      <>
+        Est. {usd(f.pricePerImageUsd)} and about {f.measuredSeconds[1]} s on {f.label}
+      </>
+    );
+  if (model === 'best')
+    return (
+      <>
+        Est. {usd(b.pricePerImageUsd)} and up to {b.measuredSeconds[1]} s on {b.label}
+      </>
+    );
+  return (
+    <>
+      Est. {usd(f.pricePerImageUsd)} on {f.label} · {usd(b.pricePerImageUsd)} on {b.label} for {edit ? 'text, fiddly objects or groups' : 'fiddly objects or groups'}
+    </>
+  );
 }
 
 function RatioIcon({ w, h, size = 14 }: { w: number; h: number; size?: number }) {
@@ -51,7 +66,8 @@ type Menu = 'style' | 'aspect' | 'model' | null;
 
 /**
  * The chat bar: the text input on top, and under it + (attach a photo), the Style, Aspect and
- * Model chips and Send.
+ * Model chips and Send. On phones the three chips fold into one "Style · ratio" chip that opens
+ * them in a panel inside the bar, with the spend line under them.
  */
 export function ChatBar(props: {
   photos: boolean;
@@ -62,14 +78,17 @@ export function ChatBar(props: {
   photo: Photo | null;
   onPickPhoto: (file: File | null) => void;
   onClearPhoto: () => void;
-  target: { id: string; subject: string } | null;
+  target: { id: string; subject: string; thumbUrl: string | null } | null;
   onClearTarget: () => void;
   thumbs: Set<string>;
   busy: boolean;
   onSend: () => void;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
+  /** The spend line, shown inside the options panel on phones. */
+  spend?: ReactNode;
 }) {
   const [menu, setMenu] = useState<Menu>(null);
+  const [options, setOptions] = useState(false);
   const [anchor, setAnchor] = useState(0);
   const [moreStyles, setMoreStyles] = useState(() => STYLES.findIndex((s) => s.id === props.chips.styleId) >= FIRST_STYLES);
   const box = useRef<HTMLFormElement>(null);
@@ -90,14 +109,6 @@ export function ChatBar(props: {
     };
   }, [menu]);
 
-  // The input grows with its text, up to about six lines.
-  useLayoutEffect(() => {
-    const el = props.inputRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
-  }, [props.text, props.inputRef]);
-
   const toggle = (which: Exclude<Menu, null>) => (e: React.MouseEvent<HTMLButtonElement>) => {
     if (menu === which) return setMenu(null);
     const b = e.currentTarget.getBoundingClientRect();
@@ -115,7 +126,21 @@ export function ChatBar(props: {
     : props.target
       ? `Say what to change in the ${props.target.subject}`
       : 'Describe an image, or ask for a change to the last one';
+  // The input grows with its text (or a longer placeholder), up to about six lines.
+  useLayoutEffect(() => {
+    const el = props.inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [props.text, placeholder, props.inputRef]);
+
   const shown = moreStyles ? STYLES : STYLES.slice(0, FIRST_STYLES);
+  // The image the next message changes, small in the control row: the attached photo, or the picked image.
+  const ref = props.photo
+    ? { url: props.photo.url, title: 'Your photo: the next message changes it' }
+    : props.target?.thumbUrl
+      ? { url: props.target.thumbUrl, title: `The ${props.target.subject}: the next message changes it` }
+      : null;
   const menuLeft = (width: number) => ({ left: Math.max(0, Math.min(anchor, (box.current?.clientWidth ?? width) - width)) });
 
   const chip = (which: Exclude<Menu, null>, label: string, content: ReactNode, extra = '') => (
@@ -132,13 +157,15 @@ export function ChatBar(props: {
       onSubmit={(e) => {
         e.preventDefault();
         setMenu(null);
+        setOptions(false);
         props.onSend();
       }}
     >
       {props.photo && (
-        <div className="bar-attach">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={props.photo.url} alt="The photo to edit" />
+        <div className="bar-target">
+          <span>
+            Changing: <b>your photo</b>
+          </span>
           <button type="button" aria-label="Remove the photo" onClick={props.onClearPhoto}>
             <Icon name="x" size={12} />
           </button>
@@ -171,13 +198,14 @@ export function ChatBar(props: {
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
             setMenu(null);
+            setOptions(false);
             props.onSend();
           }
         }}
       />
 
       <div className="bar-controls">
-        <div className="bar-chips">
+        <div className="bar-lead">
           <button
             type="button"
             className="bar-plus"
@@ -200,41 +228,56 @@ export function ChatBar(props: {
               e.target.value = '';
             }}
           />
-          {chip(
-            'style',
-            `Style: ${style.name}`,
-            <>
-              <StyleThumb id={style.id} thumbs={props.thumbs} className="bar-chip-thumb" />
-              {style.name}
-            </>,
-            'bar-chip-style',
+          {ref && (
+            <span className="bar-ref" title={ref.title}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={ref.url} alt="" />
+            </span>
           )}
-          {chip(
-            'aspect',
-            `Aspect ratio: ${aspect.id}`,
-            <>
-              <RatioIcon w={aspect.w} h={aspect.h} />
-              {aspect.id}
-            </>,
-          )}
-          {chip(
-            'model',
-            `Model: ${model.chip}`,
-            // "Auto model" on wide screens, "Auto" on phones, where the row is short of room.
-            <span>
-              {model.label}
-              {model.chip !== model.label && <span className="bar-chip-more">{model.chip.slice(model.label.length)}</span>}
-            </span>,
-          )}
+          <button
+            type="button"
+            className="bar-chip bar-summary"
+            aria-expanded={options}
+            aria-controls="bar-options"
+            aria-label={`Options: ${style.name}, ${aspect.id}, ${model.chip}`}
+            onClick={() => {
+              setMenu(null);
+              setOptions((o) => !o);
+            }}
+          >
+            <Icon name="sliders" size={14} />
+            {style.name} · {aspect.id}
+          </button>
+        </div>
+        <div className="bar-settings" id="bar-options" data-open={options || undefined}>
+          <div className="bar-settings-row">
+            <span className="bar-settings-label" aria-hidden>
+              Options
+            </span>
+            <div className="bar-chips">
+              {chip('style', `Style: ${style.name}`, <>{style.name}</>, style.id !== 'none' ? 'is-set' : '')}
+              {chip(
+                'aspect',
+                `Aspect ratio: ${aspect.id}`,
+                <>
+                  <RatioIcon w={aspect.w} h={aspect.h} />
+                  {aspect.id}
+                </>,
+                aspect.id !== '1:1' ? 'is-set' : '',
+              )}
+              {chip('model', `Model: ${model.chip}`, <>{model.chip}</>, model.id !== 'auto' ? 'is-set' : '')}
+            </div>
+          </div>
+          {props.spend && <p className="bar-est">{props.spend}</p>}
         </div>
         <button type="submit" className="bar-send" aria-label="Send" disabled={props.busy || !props.text.trim()}>
-          <Icon name="arrowUp" size={18} />
+          <Icon name="arrowUp" size={16} strokeWidth={2.2} />
         </button>
       </div>
 
+      {menu && <div className="sheet-backdrop" onClick={() => setMenu(null)} aria-hidden />}
       {menu === 'style' && (
         <>
-          <div className="sheet-backdrop" onClick={() => setMenu(null)} aria-hidden />
           <div className="bar-pop style-pop" role="dialog" aria-label="Choose a style" style={{ left: 44 }}>
             <div className="style-pop-head">
               <span>Style</span>
@@ -243,7 +286,9 @@ export function ChatBar(props: {
                 className="mini-btn"
                 onClick={() => {
                   const pool = STYLES.filter((s) => s.id !== 'none' && s.id !== props.chips.styleId);
-                  set({ styleId: pool[Math.floor(Math.random() * pool.length)].id });
+                  set({
+                    styleId: pool[Math.floor(Math.random() * pool.length)].id,
+                  });
                   setMenu(null);
                 }}
               >

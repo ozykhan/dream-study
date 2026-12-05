@@ -307,7 +307,7 @@ describe('chat fallbacks and safety', () => {
     const chat = await call(request('/api/chat', { cookies: locked() }));
     assert.equal(chat.status, 403);
     const mine = await call(request('/api/chat', { cookies: unlocked() }));
-    assert.deepEqual(mine.json, { messages: [], suggestions: [], chips: null });
+    assert.deepEqual(mine.json, { messages: [], suggestions: [], chips: null, thread: 1 });
   });
 
   it('checks the message', async () => {
@@ -386,7 +386,7 @@ describe('chat conversations', () => {
     await finished(r.json.creationId);
     assert.equal((await call(request('/api/chat', { method: 'DELETE', cookies: unlocked() }))).status, 200);
     const chat = await call(request('/api/chat', { cookies: unlocked() }));
-    assert.deepEqual(chat.json, { messages: [], suggestions: [], chips: null });
+    assert.deepEqual(chat.json, { messages: [], suggestions: [], chips: null, thread: 2 });
     // A second reset of an empty conversation writes nothing.
     await call(request('/api/chat', { method: 'DELETE', cookies: unlocked() }));
     const starts = (await (await getDb()).select().from(chatMessages)).filter((m) => m.role === 'start');
@@ -399,6 +399,74 @@ describe('chat conversations', () => {
     assert.equal(next.json.agent.alternative, null, 'the fox belongs to the old conversation');
     const after = await call(request('/api/chat', { cookies: unlocked() }));
     assert.equal(after.json.messages.length, 2);
+  });
+
+  it('lists the threads by their first message, the latest first, and opens an earlier one', async () => {
+    await finished((await say('A red fox asleep in tall grass')).json.creationId);
+    await call(request('/api/chat', { method: 'DELETE', cookies: unlocked() }));
+    const castle = await say('A castle on a hill at dawn');
+    assert.equal(castle.json.thread, 2);
+    await finished(castle.json.creationId);
+
+    const list = await call(request('/api/chat/threads', { cookies: unlocked() }));
+    assert.equal(list.status, 200);
+    assert.deepEqual(
+      list.json.threads.map((t: { id: number; title: string }) => [t.id, t.title]),
+      [
+        [2, 'A castle on a hill at dawn'],
+        [1, 'A red fox asleep in tall grass'],
+      ],
+    );
+    assert.ok(!Number.isNaN(Date.parse(list.json.threads[0].updatedAt)));
+
+    const first = await call(request('/api/chat?thread=1', { cookies: unlocked() }));
+    assert.equal(first.json.thread, 1);
+    assert.equal(first.json.messages[0].text, 'A red fox asleep in tall grass');
+    // Opening a thread only reads it: the current one is still the castle.
+    const current = await call(request('/api/chat', { cookies: unlocked() }));
+    assert.equal(current.json.thread, 2);
+    assert.equal(current.json.messages[0].text, 'A castle on a hill at dawn');
+  });
+
+  it('sends to an earlier thread, which then comes back to the top, and starts new threads after it', async () => {
+    await finished((await say('A red fox asleep in tall grass')).json.creationId);
+    await call(request('/api/chat', { method: 'DELETE', cookies: unlocked() }));
+    await finished((await say('A castle on a hill at dawn')).json.creationId);
+
+    const r = await say('make it 16:9', { thread: '1' });
+    assert.equal(r.status, 202);
+    assert.equal(r.json.thread, 1);
+    assert.equal(r.json.agent.action, 'settings');
+    const back = await call(request('/api/chat', { cookies: unlocked() }));
+    assert.equal(back.json.thread, 1);
+    assert.equal(back.json.messages.length, 4);
+    const list = await call(request('/api/chat/threads', { cookies: unlocked() }));
+    assert.deepEqual(
+      list.json.threads.map((t: { id: number }) => t.id),
+      [1, 2],
+    );
+
+    // New thread: number 3, and a second press while it is empty writes nothing.
+    await call(request('/api/chat', { method: 'DELETE', cookies: unlocked() }));
+    await call(request('/api/chat', { method: 'DELETE', cookies: unlocked() }));
+    const fresh = await call(request('/api/chat', { cookies: unlocked() }));
+    assert.deepEqual(fresh.json, { messages: [], suggestions: [], chips: null, thread: 3 });
+    // Leaving the empty thread for an earlier one, then pressing New thread, reuses number 3.
+    await say('Why not GPT Image 2?', { thread: '2' });
+    await call(request('/api/chat', { method: 'DELETE', cookies: unlocked() }));
+    assert.equal((await call(request('/api/chat', { cookies: unlocked() }))).json.thread, 3);
+    const starts = (await (await getDb()).select().from(chatMessages)).filter((m) => m.role === 'start');
+    assert.deepEqual(starts.map((m) => m.conversation).sort(), [2, 3, 3]);
+  });
+
+  it("sends a thread number that isn't the visitor's to their current thread", async () => {
+    await say('Why not GPT Image 2?');
+    const r = await say('And FLUX.2?', { thread: '99' });
+    assert.equal(r.json.thread, 1);
+    const other = await call(request('/api/chat?thread=1', { cookies: unlocked(OTHER) }));
+    assert.equal(other.json.messages.length, 0);
+    const none = await call(request('/api/chat/threads', { cookies: unlocked(OTHER) }));
+    assert.deepEqual(none.json.threads, []);
   });
 
   it("keeps each browser's conversation to itself", async () => {
