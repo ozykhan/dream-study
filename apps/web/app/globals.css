@@ -3336,6 +3336,14 @@ html[data-rail-closed] .rail {
   width: 100%;
   height: 100%;
   pointer-events: none;
+  transition: transform 280ms ease;
+}
+/* On an image in the thread they grow with it on hover, so they stay on the same spot. */
+.turn-img:hover .marks-overlay {
+  transform: scale(1.02);
+}
+.bar-ref {
+  position: relative;
 }
 .bubble-marked {
   position: relative;
@@ -3350,6 +3358,38 @@ html[data-rail-closed] .rail {
 .bubble-marked img {
   width: 100%;
   height: 100%;
+}
+
+/* An attached photo with marks, above the tags: click to change the marks. */
+.bar-preview {
+  align-self: flex-start;
+  position: relative;
+  display: block;
+  height: 88px;
+  width: calc(88px * var(--r, 1));
+  max-width: 180px;
+  padding: 0;
+  border: 1px solid var(--border-2);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg);
+  cursor: pointer;
+}
+.bar-preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.bar-preview:hover {
+  border-color: var(--accent-hover);
+}
+@media (max-width: 640px) {
+  .bar-preview {
+    height: 72px;
+    width: calc(72px * var(--r, 1));
+    max-width: 150px;
+  }
 }
 
 /* Above the input: what the next message changes, and its marks. */

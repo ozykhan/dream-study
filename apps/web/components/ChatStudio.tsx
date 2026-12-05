@@ -30,8 +30,20 @@ function progressText(c: CreationView, elapsed: number): string {
   return about ? `${so} of about ${about}\u00a0s` : `${so} so far`;
 }
 
-/** The image of a turn, in its own shape: click to see it full size. */
-function TurnImage({ c, selected, hero, onOpen }: { c: CreationView; selected: boolean; hero: boolean; onOpen: (c: CreationView) => void }) {
+/** The image of a turn, in its own shape: click to see it full size. Marks waiting to be sent show over it. */
+function TurnImage({
+  c,
+  selected,
+  hero,
+  marks,
+  onOpen,
+}: {
+  c: CreationView;
+  selected: boolean;
+  hero: boolean;
+  marks: ChatMarked | null;
+  onOpen: (c: CreationView) => void;
+}) {
   const pending = isPending(c);
   const now = useTicker(pending);
   if (c.status === 'done' && c.image) {
@@ -40,6 +52,7 @@ function TurnImage({ c, selected, hero, onOpen }: { c: CreationView; selected: b
         {/* The latest image is shown large, so it gets the full file rather than the thumbnail. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={hero ? c.image.url : c.image.thumbUrl} alt={c.prompt} loading="lazy" />
+        {marks && <MarksOverlay marks={marks.marks} width={marks.width} height={marks.height} />}
         {hero && (
           <span className="turn-img-hint" aria-hidden>
             <Icon name="expand" size={13} />
@@ -106,6 +119,8 @@ function ImageTurn(props: {
   /** The latest image of the thread, shown large. */
   hero: boolean;
   selected: boolean;
+  /** The marks drawn on this image for the next message, if any. */
+  marks: ChatMarked | null;
   onSelect?: (t: Target) => void;
   onMark?: (t: Target) => void;
   onOpen: (v: Viewing) => void;
@@ -123,7 +138,7 @@ function ImageTurn(props: {
   return (
     <div className={props.hero ? 'turn turn-agent turn-hero' : 'turn turn-agent'}>
       <div className="turn-row">
-        <TurnImage c={c} selected={props.selected} hero={props.hero} onOpen={(full) => props.onOpen({ c: full, target: pick ? target : null })} />
+        <TurnImage c={c} selected={props.selected} hero={props.hero} marks={props.marks} onOpen={(full) => props.onOpen({ c: full, target: pick ? target : null })} />
         <div className="turn-info">
           {props.m.research && <ResearchNote r={props.m.research} />}
           {props.m.text && <p className="turn-say">{props.m.text}</p>}
@@ -439,7 +454,6 @@ export function ChatStudio(props: {
   const lastAgent = [...messages].reverse().find((m) => m.role === 'agent');
   const ideas = suggestions.length > 0 ? suggestions : IDEAS.slice(0, 3);
   const edit = !!photo || !!target;
-  const marked = !!markedNow;
   const left = edit && photo ? budget?.photos?.leftUsd : budget?.leftUsd;
   const heroId = [...messages].reverse().find((m) => m.role === 'agent' && m.creation)?.id;
   // What is left today, in the bar's options panel on phones. The top bar's chip says it on wide
@@ -486,6 +500,7 @@ export function ChatStudio(props: {
                   initial={m.creation}
                   hero={m.id === heroId}
                   selected={target?.id === m.creation.id}
+                  marks={!photo && target?.id === m.creation.id ? markedNow : null}
                   onSelect={selectTarget}
                   onMark={markTarget}
                   onOpen={setViewing}
@@ -541,7 +556,7 @@ export function ChatStudio(props: {
               setTarget(null);
               setMarks(null);
             }}
-            marked={marked}
+            marked={markedNow}
             onMark={markable ? () => setMarking(true) : undefined}
             onClearMarks={() => setMarks(null)}
             thumbs={thumbs}

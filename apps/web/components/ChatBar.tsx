@@ -4,7 +4,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { ASPECTS, type AspectId } from '@dream-study/contract/aspect';
 import { formatUsd, IMAGE_MODELS } from '@dream-study/contract/models';
 import { STYLES } from '@dream-study/contract/styles';
+import type { ChatMarked } from '@dream-study/contract/views';
 import { Icon } from './Icon';
+import { MarksOverlay } from './Marks';
 
 export type Choice = 'auto' | 'fast' | 'best';
 export type Chips = { styleId: string; aspect: AspectId; model: Choice };
@@ -55,8 +57,8 @@ export function ChatBar(props: {
   onClearPhoto: () => void;
   target: { id: string; subject: string; thumbUrl: string | null } | null;
   onClearTarget: () => void;
-  /** Marks are drawn on the photo or the picked image: the next message changes only there. */
-  marked?: boolean;
+  /** Marks drawn on the photo or the picked image: the next message changes only there. */
+  marked?: ChatMarked | null;
   /** Opens the mark editor; missing when there is nothing to mark. */
   onMark?: () => void;
   onClearMarks?: () => void;
@@ -143,6 +145,21 @@ export function ChatBar(props: {
         props.onSend();
       }}
     >
+      {/* A photo has no turn in the thread to show its marks on, so they show here; a picked image shows them on its turn. */}
+      {props.photo && props.marked && (
+        <button
+          type="button"
+          className="bar-preview"
+          style={{ '--r': (props.marked.width / props.marked.height).toFixed(4) } as React.CSSProperties}
+          aria-label="Your photo with the marked area. Change the marks"
+          title="Change the marks"
+          onClick={props.onMark}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={props.photo.url} alt="" />
+          <MarksOverlay marks={props.marked.marks} width={props.marked.width} height={props.marked.height} />
+        </button>
+      )}
       {(props.photo || props.target) && (
         <div className="bar-tags">
           {props.photo ? (
@@ -237,6 +254,7 @@ export function ChatBar(props: {
             <span className="bar-ref" title={ref.title}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={ref.url} alt="" />
+              {props.marked && <MarksOverlay marks={props.marked.marks} width={props.marked.width} height={props.marked.height} />}
             </span>
           )}
           <button

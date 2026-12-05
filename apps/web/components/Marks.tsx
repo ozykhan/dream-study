@@ -35,7 +35,8 @@ export function MarksOverlay({ marks, width, height, className = 'marks-overlay'
   const shapes = markShapes(marks, width, height, POINT_DOT);
   const short = Math.min(width, height);
   return (
-    <svg className={className} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden>
+    // "slice" lines the marks up with an image drawn with object-fit: cover, even in a box of another shape.
+    <svg className={className} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="xMidYMid slice" aria-hidden>
       {/* One translucent layer, so strokes that cross don't darken each other. */}
       <g opacity={0.55}>
         {shapes.map((s, i) =>
