@@ -54,6 +54,9 @@ async function finished(id: string, cookies: Record<string, string> = unlocked()
 }
 
 const agentCalls = () => mock.chats().filter((c) => JSON.stringify(c.body.messages).includes('You are the image agent'));
+/** What the agent was sent with one call (by its place, -1 for the latest): the text, or the text and images. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const sentToAgent = (i: number): any => (agentCalls().at(i)!.body.messages as Array<{ content: unknown }>)[1].content;
 
 describe('chat actions', () => {
   it('creates a new image from a message, through routing, and says what it sent', async () => {
@@ -674,7 +677,10 @@ describe('directions', () => {
     fal.reset();
     const vague = await say('Make it warmer');
     assert.equal(vague.json.agent.action, 'answer');
-    assert.match(vague.json.agent.text, /^Which route should change\?/);
+    assert.equal(vague.json.agent.text, 'Which one should change?');
+    // The routes are the answers to tap, and they take the place of the follow-ups.
+    assert.deepEqual(vague.json.agent.options, ['Quiet morning', 'Bold graphic', 'Night market']);
+    assert.deepEqual(vague.json.suggestions, []);
     assert.equal(vague.json.creationId, null);
     assert.equal(fal.submits().length, 0);
 
@@ -758,11 +764,185 @@ describe('directions', () => {
   });
 
   it('keeps a set for a photo or a locked visitor from starting', async () => {
-    const photo = await sayWithPhoto('Three directions for this', { action: 'directions' });
-    assert.equal(photo.status, 202);
-    assert.equal(photo.json.agent.action, 'edit');
-    assert.equal(photo.json.agent.directions, null);
     const r = await say('Three directions for a poster of a tea shop', {}, locked());
     assert.equal(r.status, 403);
+    const photo = await sayWithPhoto('Make it sunnier', { action: 'directions' }, locked());
+    assert.equal(photo.status, 403);
+    assert.equal(fal.submits().length, 0);
+  });
+});
+
+describe('the agent asks, makes takes and looks', () => {
+  it('makes takes of a photo with the switch on: three edits of it, side by side', async () => {
+    const r = await sayWithPhoto('Make it sunnier', { action: 'directions' });
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    assert.equal(r.json.agent.action, 'create');
+    assert.equal(r.json.agent.takes, true);
+    assert.deepEqual(r.json.agent.directions.map((d: { name: string }) => d.name), ['Light touch', 'Clear change', 'Bold change']);
+    assert.equal(r.json.user.note, '3 takes of your photo');
+    await waitForJobs();
+    const edits = fal.submits();
+    assert.equal(edits.length, 3);
+    // Each take is an edit of the photo itself, with its own instruction.
+    assert.ok(edits.every((e) => /\/edit$/.test(e.path) && Array.isArray(e.body.image_urls) && e.body.image_urls.length === 1));
+    assert.deepEqual(edits.map((e) => String(e.body.prompt).match(/, (\w+), keep/)?.[1]).sort(), ['boldly', 'clearly', 'subtly']);
+    const chat = await call(request('/api/chat', { cookies: unlocked() }));
+    const takes = chat.json.messages[1].directions;
+    assert.ok(takes.every((d: { creation: { status: string; source: unknown } }) => d.creation.status === 'done' && d.creation.source));
+
+    // Going with a take makes it the image later changes apply to; the thread follows no route.
+    fal.reset();
+    const pick = await say('go', { pick: takes[1].creation.id });
+    assert.equal(pick.json.agent.text, 'Going with "Clear change". Changes now apply to it.');
+    assert.deepEqual(pick.json.suggestions, ['Three more takes', 'Make it brighter', 'Try it at 16:9']);
+    const next = await say('Make it night');
+    assert.doesNotMatch(sentToAgent(-1), /Chosen direction/);
+    assert.match(next.json.user.note, /^Edit of the Clear change/);
+    assert.equal(next.json.agent.action, 'edit');
+  });
+
+  it('makes takes of a change to the latest image, and counts the whole set against the limits first', async () => {
+    const fox = await say('A red fox asleep in tall grass');
+    await finished(fox.json.creationId);
+    fal.reset();
+    const r = await say('Make it night, in two takes');
+    assert.equal(r.json.agent.takes, true);
+    assert.equal(r.json.agent.directions.length, 2);
+    assert.equal(r.json.user.note, '2 takes of the fox');
+    await waitForJobs();
+    assert.deepEqual(fal.submits().map((x) => x.path), ['/fal-ai/flux-2/edit', '/fal-ai/flux-2/edit']);
+
+    // Two takes on the fast edit model are $0.048: with $0.03 left today, none starts.
+    const db = await getDb();
+    await db.delete(chatMessages);
+    const again = await say('A red fox asleep in tall grass');
+    await finished(again.json.creationId);
+    fal.reset();
+    const before = process.env.FAL_DAILY_SPEND_CAP_USD;
+    const spent = Number((await call(request('/api/budget', { cookies: unlocked() }))).json.spentUsd);
+    process.env.FAL_DAILY_SPEND_CAP_USD = String(spent + 0.03);
+    try {
+      const tight = await say('Make it night, in two takes', { model: 'fast' });
+      assert.equal(tight.status, 202);
+      assert.equal(tight.json.agent.directions, null);
+      assert.equal(fal.submits().length, 0);
+    } finally {
+      if (before === undefined) delete process.env.FAL_DAILY_SPEND_CAP_USD;
+      else process.env.FAL_DAILY_SPEND_CAP_USD = before;
+    }
+  });
+
+  it('asks how many before the first image of a thread, and carries the request out once answered', async () => {
+    const asked = await say('some posters of a tea shop');
+    assert.equal(asked.status, 202, JSON.stringify(asked.json));
+    assert.equal(asked.json.agent.action, 'answer');
+    assert.equal(asked.json.agent.text, 'One image, or three to compare?');
+    assert.deepEqual(asked.json.agent.options, ['Just one', 'Three to compare']);
+    assert.equal(asked.json.creationId, null);
+    assert.equal(fal.submits().length, 0);
+    assert.match(sentToAgent(0), /^Images per request: not asked yet$/m);
+
+    const three = await say('Three to compare');
+    assert.match(sentToAgent(1), /^Images per request: you asked already/m);
+    assert.equal(three.json.agent.directions.length, 3);
+    assert.equal(three.json.agent.takes, false);
+    await waitForJobs();
+    assert.equal(fal.submits().length, 3);
+    assert.ok(fal.submits().every((x) => /posters of a tea shop/.test(String(x.body.prompt))));
+    // The question is answered: its taps are gone, and the agent knows the count from now on.
+    const chat = await call(request('/api/chat', { cookies: unlocked() }));
+    assert.equal(chat.json.messages[1].options, null);
+    await say('go', { pick: three.json.agent.directions[0].creation.id });
+    await say('A wider view of the counter');
+    assert.match(sentToAgent(-1), /^Images per request: 3, as in the last request$/m);
+  });
+
+  it('asks about a photo, then edits that photo, which the agent sees again with the answer', async () => {
+    const asked = await sayWithPhoto('Make it sunnier [agent-ask]');
+    assert.equal(asked.status, 202, JSON.stringify(asked.json));
+    assert.deepEqual(asked.json.agent.options, ['Just one', 'Three to compare']);
+    assert.equal(fal.submits().length, 0);
+    assert.ok(asked.json.user.photo);
+
+    const three = await say('Three to compare');
+    // The photo the question was about goes to the agent again, named in the text.
+    const content = sentToAgent(1) as Array<{ type: string; text?: string; image_url?: { url: string } }>;
+    assert.match(content[0].text ?? '', /^Shown to you: photo photo-1 \("blue test card"\), attached below$/m);
+    assert.match(content[0].text ?? '', /The attached image is photo photo-1, the photo your question was about\.$/);
+    assert.match(content[1].image_url?.url ?? '', /^data:image\/jpeg;base64,/);
+    assert.equal(three.json.agent.takes, true);
+    assert.equal(three.json.user.note, '3 takes of your photo');
+    await waitForJobs();
+    assert.equal(fal.submits().length, 3);
+    assert.ok(fal.submits().every((e) => /\/edit$/.test(e.path) && /^Make it sunnier, \w+, keep/.test(String(e.body.prompt))));
+
+    // "Just one" in a fresh thread is one edit of the photo.
+    const db = await getDb();
+    await db.delete(chatMessages);
+    fal.reset();
+    await sayWithPhoto('Make it sunnier [agent-ask]');
+    const one = await say('Just one');
+    assert.equal(one.json.agent.action, 'edit');
+    assert.equal(one.json.user.note, 'Edit of your photo · Realistic');
+    await finished(one.json.creationId);
+    assert.deepEqual(fal.submits().map((x) => x.path), ['/fal-ai/flux-2/edit']);
+  });
+
+  it('answers "which one?" with a tap on a route, and makes the change asked before it', async () => {
+    await say('Three directions for a poster of a tea shop');
+    await waitForJobs();
+    fal.reset();
+    await say('Make it warmer');
+    const tapped = await say('Bold graphic');
+    assert.equal(tapped.json.agent.action, 'edit');
+    assert.match(tapped.json.user.note, /^Edit of the Bold graphic/);
+    const c = await finished(tapped.json.creationId);
+    assert.match(c.prompt, /^Make it warmer/);
+  });
+
+  it('looks at an image before answering about it, once, and says so', async () => {
+    const fox = await say('A red fox asleep in tall grass');
+    await finished(fox.json.creationId);
+    mock.reset();
+    const r = await say('Is the tail right? [agent-look]');
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    assert.equal(r.json.agent.action, 'answer');
+    assert.equal(r.json.agent.text, 'I looked at it: the picture came out as a soft gradient.');
+    assert.deepEqual(r.json.agent.steps, ['Looked at the fox image']);
+    const calls = agentCalls();
+    assert.equal(calls.length, 2);
+    assert.match(sentToAgent(0), /^Look: available$/m);
+    const second = sentToAgent(1) as Array<{ type: string; text?: string; image_url?: { url: string } }>;
+    assert.match(second[0].text ?? '', new RegExp(`^Shown to you: image ${fox.json.creationId} \\("fox"\\), attached below$`, 'm'));
+    assert.doesNotMatch(second[0].text ?? '', /^Look: available$/m);
+    assert.match(second[1].image_url?.url ?? '', /^data:image\/jpeg;base64,/);
+    // Both calls are counted against the Singular cap, after the one that made the fox.
+    const db = await getDb();
+    assert.equal((await db.select().from(llmCalls)).filter((c) => c.purpose === 'agent').length, 3);
+  });
+
+  it('keeps the first answer when the look fails, and never looks without an image', async () => {
+    const none = await say('Is the tail right? [agent-look]');
+    assert.equal(agentCalls().length, 1);
+    assert.doesNotMatch(sentToAgent(0), /^Look: available$/m);
+    assert.equal(none.json.agent.steps, null);
+
+    const db = await getDb();
+    await db.delete(chatMessages);
+    const fox = await say('A red fox asleep in tall grass');
+    await finished(fox.json.creationId);
+    mock.reset();
+    let n = 0;
+    const answerOf = (await import('./helpers/mock-singular')).fakeAgent;
+    mock.onChat((body) => {
+      const messages = body.messages as Array<{ role: string; content: unknown }>;
+      const user = messages[1].content;
+      const text = typeof user === 'string' ? user : (user as Array<{ text?: string }>).map((c) => c.text ?? '').join(' ');
+      if (++n === 2) return { status: 503, body: { status: 'failure', message: 'upstream unavailable' } };
+      return { status: 200, body: { choices: [{ message: { role: 'assistant', content: answerOf(text) }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 10 } } };
+    });
+    const r = await say('Is the tail right? [agent-look]');
+    assert.equal(r.json.agent.text, 'I can only tell from its prompt.');
+    assert.equal(r.json.agent.steps, null);
   });
 });

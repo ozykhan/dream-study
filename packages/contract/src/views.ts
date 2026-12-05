@@ -294,6 +294,15 @@ export const ChatMessageView = Schema.Struct({
    * `creation` is null. Optional, so a backend from before directions still fits.
    */
   directions: Schema.optional(Schema.NullOr(Schema.Array(ChatDirection))),
+  /** With `directions`: the set is takes of one change to an image or a photo, not routes of a brief. Optional, for older backends. */
+  takes: Schema.optional(Schema.Boolean),
+  /**
+   * Agent messages that ask the visitor something before making anything: the answers to tap, each
+   * sent as a message as it is. `action` is "answer" for these. Optional, for older backends.
+   */
+  options: Schema.optional(Schema.NullOr(Schema.Array(Schema.String))),
+  /** Agent messages: what the agent did before answering, in short lines ("Looked at the lighthouse image"). Optional, for older backends. */
+  steps: Schema.optional(Schema.NullOr(Schema.Array(Schema.String))),
 });
 export type ChatMessageView = typeof ChatMessageView.Type;
 

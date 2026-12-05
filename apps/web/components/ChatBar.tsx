@@ -73,9 +73,11 @@ export function ChatBar(props: {
   board?: ChatBoard | null;
   boards?: ReadonlyArray<BoardSummary>;
   onBoard?: (boardId: string | null) => void;
-  /** The Directions switch: the next message is explored as three routes. No `onRoutes` while an image is being changed. */
+  /** The Directions switch: the next message is explored as three routes, or with a photo or a picked image, made as three takes. No `onRoutes` while an area is marked. */
   routes?: boolean;
   onRoutes?: (on: boolean) => void;
+  /** A photo or a picked image goes with the message, so the switch means takes of the change. */
+  takes?: boolean;
   /** The route the thread follows, by name. */
   route?: string | null;
 }) {
@@ -116,9 +118,13 @@ export function ChatBar(props: {
   const placeholder = props.marked
     ? 'Say what to do in the marked area'
     : props.photo
-    ? 'Say what to change in the photo'
+    ? props.routes
+      ? 'Say what to change in the photo: you get three takes'
+      : 'Say what to change in the photo'
     : props.target
-      ? `Say what to change in the ${props.target.subject}`
+      ? props.routes
+        ? `Say what to change in the ${props.target.subject}: you get three takes`
+        : `Say what to change in the ${props.target.subject}`
       : props.routes
         ? props.route
           ? `Say what to show: you get three frames of ${props.route}`
@@ -317,11 +323,17 @@ export function ChatBar(props: {
                 className="bar-chip bar-toggle"
                 aria-pressed={!!props.routes}
                 disabled={!props.onRoutes}
-                title={props.onRoutes ? 'Explore the next message as three routes side by side' : 'Directions are for new images, not for a change to one'}
+                title={
+                  !props.onRoutes
+                    ? 'A marked area is changed once, not as a set'
+                    : props.takes
+                      ? 'Make the change as three takes side by side'
+                      : 'Explore the next message as three routes side by side'
+                }
                 onClick={() => props.onRoutes?.(!props.routes)}
               >
                 <Icon name="columns" size={13} />
-                Directions
+                {props.takes ? 'Takes' : 'Directions'}
               </button>
             </div>
           </div>

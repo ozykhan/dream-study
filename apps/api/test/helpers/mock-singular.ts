@@ -62,10 +62,18 @@ function mockSubject(text: string): string {
  * "The visitor chose: a set of directions") gets a set of three routes, or the number it names;
  * [agent-one-route] answers with one route, and [agent-unsafe-route] makes the second one a prompt the
  * word rules block. With a "Chosen direction" line, prompts end in "in the route <name>". After an
- * open set, a change edits the route it names ("the second one") or leaves the target null.
+ * open set, a change edits the route it names ("the second one") or leaves the target null; a
+ * message that is just a route's name carries out the change asked before it on that route.
+ * Asking: while the state line says "Images per request: not asked yet", a message with [agent-ask]
+ * (or one that starts "some ..." or "a few ...") gets the question about how many, with two answers.
+ * The answer ("Just one", "Three to compare") then carries out the request before the question:
+ * one image or a set of three, as takes of the photo when that request came with one.
+ * Takes: a set asked for a change (a photo, or a change to the clicked or latest image) is takes of
+ * it, each an edit. [agent-look] (or a message that starts "Look at") asks to look at the clicked or
+ * latest image, and answers once shown.
  */
 export function fakeAgent(content: string): string {
-  const text = content.match(/New message:\n<<<\n([\s\S]*?)\n>>>/)?.[1] ?? content;
+  let text = content.match(/New message:\n<<<\n([\s\S]*?)\n>>>/)?.[1] ?? content;
   const results = content.match(/^Web search results for "[^"]*"[^\n]*\n<<<\n([\s\S]*?)\n>>>/m)?.[1] ?? null;
   const canSearch = /^Web search: available/m.test(content);
   const look = text.match(/\b(?:aesthetics?|look|style) of ([A-Z][\w']*(?: [A-Z][\w']*)*)/);
@@ -75,8 +83,25 @@ export function fakeAgent(content: string): string {
   const photoShown = /^Photo attached: yes, shown below the message/m.test(content);
   const earlierPhotos = [...(content.match(/^Photos sent earlier: (.*)$/m)?.[1] ?? '').matchAll(/photo (photo-\d+) the visitor sent/g)].map((m) => m[1]);
   const marked = /^Marked area: /m.test(content);
+  let forcedSet = /^The visitor chose: a set of directions/m.test(content);
+  const countLine = content.match(/^Images per request: (.*)$/m)?.[1] ?? '';
+  const canLook = /^Look: available/m.test(content);
+  const shownId = content.match(/^Shown to you: (?:image|photo) (\S+)/m)?.[1] ?? null;
+  // The visitor's message before this one, and the photo it came with.
+  const before = [...content.matchAll(/^visitor(?: \(with photo (photo-\d+)[^)]*\)| \(with a photo\))?: (.*)$/gm)].pop() ?? null;
+  // A photo an earlier request came with, when this message answers the question about it.
+  let pendingPhoto: string | null = null;
+  const said = text;
+  if (countLine.startsWith('you asked already') && before && /^(just one|one|two|three|four)\b/i.test(text.trim())) {
+    const n = /^two/i.test(text.trim()) ? 2 : /^three/i.test(text.trim()) ? 3 : /^four/i.test(text.trim()) ? 4 : 1;
+    text = before[2].replace(/\[agent-ask\]/g, '').replace(/^(?:some|a few)\s+/i, '').trim();
+    pendingPhoto = before[1] ?? null;
+    if (n > 1) {
+      forcedSet = true;
+      text = `${text}${n === 2 ? ' [two]' : n === 4 ? ' [four]' : ''}`;
+    }
+  }
   const lower = text.toLowerCase();
-  const forcedSet = /^The visitor chose: a set of directions/m.test(content);
   const chosenRoute = content.match(/^Chosen direction: "([^"]+)"/m)?.[1] ?? null;
   const openSet = /^Latest image: none picked yet/m.test(content);
   // The routes of the latest set, from the conversation: route 1 "Name" is image <id>.
@@ -95,6 +120,20 @@ export function fakeAgent(content: string): string {
     'Here is my answer:\n```json\n' +
     JSON.stringify({ action, prompt: '', target: null, settings, reply: '', alternative: null, suggestions: [], subject: '', ...(text.includes('[lang-tr]') ? { lang: 'tr' } : {}), ...extra }) +
     '\n```';
+
+  if (text.includes('[agent-look]') || /^look at\b/i.test(text.trim())) {
+    if (shownId) return answer('answer', { reply: 'I looked at it: the picture came out as a soft gradient.' });
+    if (canLook && (clicked ?? latest)) return answer('answer', { reply: 'I can only tell from its prompt.', look: clicked ?? latest });
+  }
+  // MOCK_ASK_FIRST=1 (for clicking through locally) asks before the first image of every thread, as the real agent is told to.
+  const askFirst = process.env.MOCK_ASK_FIRST === '1' && !/\?\s*$/.test(said) && !/\b(one|two|three|four|\d)\b/i.test(said);
+  if (countLine === 'not asked yet' && !forcedSet && !marked && (said.includes('[agent-ask]') || /^(?:some|a few)\s/i.test(said.trim()) || askFirst)) {
+    return answer('ask', {
+      reply: text.includes('[agent-ask-bare]') ? '' : 'One image, or three to compare?',
+      options: text.includes('[agent-ask-bare]') ? [] : ['Just one', 'Three to compare'],
+      ...(photoShown ? { photo: 'a blue test card' } : {}),
+    });
+  }
 
   if (marked && !/\?\s*$/.test(text)) {
     // A marked edit: what the area should show, and whether it is about the thing at the marks.
@@ -141,14 +180,39 @@ export function fakeAgent(content: string): string {
     });
   }
   const editWords = /^(make|add|turn|change|give|remove|put|now make|zoom|swap)\b/i;
-  if (!photo && (forcedSet || /\b(directions|routes|options|takes|concepts|frames)\b/.test(lower))) {
+  const wantsSet = forcedSet || /\b(directions|routes|options|takes|concepts|frames)\b/.test(lower);
+  // What a set would change, when it is takes of a change: the photo, or the clicked or latest image.
+  const changes = pendingPhoto ?? (!photo && !openSet && (clicked || latest) && editWords.test(text.trim()) ? (clicked ?? latest) : null);
+  if (wantsSet && !marked && (photo || changes)) {
+    const words = text.replace(/\[[^\]]+\]/g, '').replace(/,?\s*(?:in )?(?:two|three|four|a few)? ?takes\b/i, '').trim();
+    const tags = text.match(/\[[^\]]+\]/g)?.filter((m) => !m.startsWith('[agent-') && !/^\[(two|four)\]$/.test(m)).join(' ') ?? '';
+    const count = /\btwo\b|\b2\b/.test(lower) ? 2 : /\bfour\b|\b4\b/.test(lower) ? 4 : 3;
+    const ways = [
+      { name: 'Light touch', idea: 'The smallest change that does it.', how: 'subtly' },
+      { name: 'Clear change', idea: 'The change is plain to see.', how: 'clearly' },
+      { name: 'Bold change', idea: 'The change takes over the picture.', how: 'boldly' },
+      { name: 'Dramatic', idea: 'Pushed as far as it goes.', how: 'dramatically' },
+    ];
+    return answer('directions', {
+      target: photo ? null : changes,
+      reply: 'Three takes: one light, one clear, one bold.',
+      suggestions: ['Three bolder takes', 'Try them at 16:9', 'Make them warmer'],
+      directions: ways.slice(0, count).map((w) => ({ name: w.name, idea: w.idea, prompt: `${words}, ${w.how}, keep everything else the same${tags ? ` ${tags}` : ''}` })),
+      ...(photoShown ? { photo: 'a blue test card' } : {}),
+    });
+  }
+  // One image after the question, for a request that came with a photo: an edit of that photo.
+  if (pendingPhoto) {
+    return answer('edit', { prompt: `${text.replace(/\[[^\]]+\]/g, '').trim()}, keep everything else the same`, target: pendingPhoto, suggestions, subject: '' });
+  }
+  if (!photo && wantsSet) {
     const brief = text
       .replace(/\[[^\]]+\]/g, '')
       .replace(/^(?:give me |show me |explore )?(?:two|three|four|a few|some|\d)?\s*(?:more\s+)?(?:directions|routes|options|takes|concepts|frames)\s*(?:for|on|of)?\s*/i, '')
       .trim();
     const subject = brief || (chosenRoute ? 'the same subject' : 'an image');
     const count = text.includes('[agent-one-route]') ? 1 : /\btwo\b|\b2\b/.test(lower) ? 2 : /\bfour\b|\b4\b/.test(lower) ? 4 : 3;
-    const tags = text.match(/\[[^\]]+\]/g)?.filter((m) => !m.startsWith('[agent-')).join(' ') ?? '';
+    const tags = text.match(/\[[^\]]+\]/g)?.filter((m) => !m.startsWith('[agent-') && !/^\[(two|four)\]$/.test(m)).join(' ') ?? '';
     const routes = chosenRoute
       ? [
           { name: 'Wide scene', idea: 'The whole setting, with room for a headline.', look: 'wide establishing shot' },
@@ -172,6 +236,12 @@ export function fakeAgent(content: string): string {
         prompt: `${subject}, ${r.look}${text.includes('[agent-unsafe-route]') && i === 1 ? ', nude figure study' : ''}${chosenRoute ? `, in the route ${chosenRoute}` : ''}${paletteLine ? `, ${paletteLine} palette` : ''}${tags ? ` ${tags}` : ''}`,
       })),
     });
+  }
+  // The routes of the latest set by name: a message that is just one of the names answers "Which one should change?".
+  const setNames = [...setLine.matchAll(/route \d+ "([^"]*)" is image (\S+?)(?:;|$)/g)].map((m) => ({ name: m[1], id: m[2] }));
+  const namedRoute = openSet && !clicked && !photo ? setNames.find((r) => r.name.toLowerCase() === text.trim().toLowerCase()) : undefined;
+  if (namedRoute && before) {
+    return answer('edit', { prompt: `${before[2].replace(/\[[^\]]+\]/g, '').trim()}, keep everything else the same`, target: namedRoute.id, suggestions: ['Make it night', 'Try it at 16:9', 'Add a ship'], subject: '' });
   }
   if (openSet && !clicked && !photo && editWords.test(text.trim())) {
     // A change after a set nobody picked from: the route it names, or none.

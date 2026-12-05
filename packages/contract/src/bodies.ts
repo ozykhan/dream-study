@@ -42,9 +42,12 @@ export const LabBody = Schema.Struct({
 
 export const EnhanceBody = Schema.Struct({ prompt });
 
-/** What a chat message can do on its own. `settings` and `answer` render nothing. */
-/** What the agent did with a message. "directions" is a set of routes side by side, each its own image. */
-export const ChatAction = Schema.Literals(['create', 'edit', 'settings', 'answer', 'directions']);
+/**
+ * What the agent did with a message. `settings`, `answer` and `ask` render nothing. "directions" is
+ * a set side by side, each its own image: routes of a brief, or takes of one change to an image.
+ * "ask" is a question to the visitor, with answers to tap, before anything is made.
+ */
+export const ChatAction = Schema.Literals(['create', 'edit', 'settings', 'answer', 'directions', 'ask']);
 export type ChatAction = typeof ChatAction.Type;
 
 const message = Trimmed.pipe(
@@ -56,8 +59,10 @@ const message = Trimmed.pipe(
 /**
  * One chat message with the chips as they are. `targetId` is an earlier image the visitor
  * clicked; `action` is set by the one-tap "instead" button, to make the agent take the other reading,
- * or by the Directions switch, to ask for a set of routes. `pick` goes with one route of an earlier
- * set (its image's creation id): nothing is rendered, and the thread follows that route from then on.
+ * or by the Directions switch, to ask for a set: routes of a brief, or with a photo or a clicked
+ * image, takes of the change. `pick` goes with one route or take of an earlier set (its image's
+ * creation id): nothing is rendered; the thread follows a route from then on, and a take becomes
+ * the image later changes apply to.
  */
 export const ChatBody = Schema.Struct({
   text: message,

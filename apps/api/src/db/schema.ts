@@ -294,6 +294,12 @@ export type ChatMeta = {
   directions?: Array<{ creationId: string; name: string; idea: string }>;
   /** User rows: the route this message went with (the creation id of one image of an earlier set). */
   pick?: string;
+  /** Agent rows with `directions`: the set is takes of one change, to this image (a creation id) or to a photo ("photo"). */
+  takesOf?: string;
+  /** Agent rows that ask the visitor something: the answers to tap. */
+  options?: string[];
+  /** Agent rows: what the agent did before answering, in short lines in the visitor's language ("Looked at the lighthouse image"). */
+  steps?: string[];
 };
 
 // The contract names these, since the API sends them; the tables store them as text.

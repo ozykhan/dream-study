@@ -130,6 +130,38 @@ function ResearchNote({ r }: { r: ChatResearch }) {
   );
 }
 
+/** What the agent did before it answered, such as looking at an image: one small line each. */
+function StepsNote({ steps }: { steps: ReadonlyArray<string> }) {
+  return (
+    <>
+      {steps.map((s) => (
+        <p key={s} className="turn-research">
+          <Icon name="image" size={12} />
+          <span>{s}</span>
+        </p>
+      ))}
+    </>
+  );
+}
+
+/** A question from the agent, with its answers to tap while it is the latest message. */
+function AskTurn({ m, busy, onAnswer }: { m: ChatMessageView; busy: boolean; onAnswer: (text: string) => void }) {
+  return (
+    <div className="turn turn-text turn-ask">
+      <p>{m.text}</p>
+      {m.options && m.options.length > 0 && (
+        <div className="ask-options" aria-label="Answers">
+          {m.options.map((o) => (
+            <button key={o} type="button" disabled={busy} onClick={() => onAnswer(o)}>
+              {o}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** An image turn: the image, the model and time, why routing picked it, and the prompt it sent. */
 function ImageTurn(props: {
   m: ChatMessageView;
@@ -159,6 +191,7 @@ function ImageTurn(props: {
         <TurnImage c={c} selected={props.selected} hero={props.hero} marks={props.marks} onOpen={(full) => props.onOpen({ c: full, target: pick ? target : null })} />
         <div className="turn-info">
           {props.m.research && <ResearchNote r={props.m.research} />}
+          {props.m.steps && <StepsNote steps={props.m.steps} />}
           {props.m.text && <p className="turn-say">{props.m.text}</p>}
           <div className="turn-facts">
             <ModelPill c={c} />
@@ -204,10 +237,16 @@ function ImageTurn(props: {
   );
 }
 
-/** One route of a set: its image in its own shape, its name and idea, and the button that makes the thread follow it. */
+/**
+ * One image of a set: its image in its own shape, its name and idea, and the button to go with it.
+ * A route of a brief is followed by the thread from then on; a take of a change becomes the image
+ * later changes apply to.
+ */
 function RouteCard(props: {
   d: ChatDirection;
   n: number;
+  /** The set is takes of one change, not routes of a brief. */
+  take: boolean;
   selected: boolean;
   marks: ChatMarked | null;
   busy: boolean;
@@ -224,7 +263,9 @@ function RouteCard(props: {
     <article className="route" data-picked={d.picked || undefined}>
       <TurnImage c={c} selected={props.selected} hero={false} marks={props.marks} onOpen={(full) => props.onOpen({ c: full, target: done && c.mine ? target : null })} />
       <div className="route-body">
-        <span className="route-n">Route {props.n}</span>
+        <span className="route-n">
+          {props.take ? 'Take' : 'Route'} {props.n}
+        </span>
         <h3 className="route-name">{d.name}</h3>
         {d.idea && <p className="route-idea">{d.idea}</p>}
         <div className="turn-facts">
@@ -249,10 +290,16 @@ function RouteCard(props: {
           (d.picked ? (
             <span className="route-chosen">
               <Icon name="check" size={13} strokeWidth={2.4} />
-              Following this route
+              {props.take ? 'Using this take' : 'Following this route'}
             </span>
           ) : (
-            <button type="button" className="route-go" disabled={props.busy} title="New images in this thread will follow this route" onClick={() => props.onGo(d)}>
+            <button
+              type="button"
+              className="route-go"
+              disabled={props.busy}
+              title={props.take ? 'Later changes in this thread will apply to this take' : 'New images in this thread will follow this route'}
+              onClick={() => props.onGo(d)}
+            >
               Go with this
             </button>
           ))}
@@ -274,6 +321,7 @@ function RoutesTurn(props: {
   return (
     <div className="turn turn-agent turn-set">
       {props.m.research && <ResearchNote r={props.m.research} />}
+      {props.m.steps && <StepsNote steps={props.m.steps} />}
       {props.m.text && <p className="turn-say">{props.m.text}</p>}
       <div className="route-grid" style={{ '--n': props.routes.length } as React.CSSProperties} data-chosen={props.routes.some((d) => d.picked) || undefined}>
         {props.routes.map((d, i) => (
@@ -281,6 +329,7 @@ function RoutesTurn(props: {
             key={d.creation.id}
             d={d}
             n={i + 1}
+            take={!!props.m.takes}
             selected={props.targetId === d.creation.id}
             marks={props.targetId === d.creation.id ? props.marks : null}
             busy={props.busy}
@@ -502,8 +551,8 @@ export function ChatStudio(props: {
     const targetId = opts.pick ? null : opts.targetId !== undefined ? opts.targetId : (target?.id ?? null);
     // Marks go with the image they were drawn on: the photo, or the picked image when the message is about it.
     const withMarks = opts.targetId === undefined && !opts.pick ? markedNow : null;
-    // A set is new images from a brief, so the switch counts only when nothing is being changed.
-    const asSet = routesOn && !opts.action && !opts.pick && !usedPhoto && !targetId;
+    // The switch asks for a set: routes of a brief, or takes of the change when a photo or an image goes with it. A marked area is always one edit.
+    const asSet = routesOn && !opts.action && !opts.pick && !withMarks;
     setSending({ text: message, photo: usedPhoto?.url ?? null, marked: withMarks });
     setText('');
     try {
@@ -531,12 +580,17 @@ export function ChatStudio(props: {
         if (!opts.action && !opts.pick) setText(message);
         return;
       }
-      // After a pick, the route it names is the one the thread follows.
-      setMessages((list) => [
-        ...(opts.pick ? list.map((m) => (m.directions ? { ...m, directions: m.directions.map((d) => ({ ...d, picked: d.creation.id === opts.pick })) } : m)) : list),
-        j.user,
-        j.agent,
-      ]);
+      // After a pick, the route it names is the one the thread follows; a take replaces only the take picked before it.
+      setMessages((list) => {
+        const take = !!list.find((m) => m.directions?.some((d) => d.creation.id === opts.pick))?.takes;
+        return [
+          ...(opts.pick
+            ? list.map((m) => (m.directions && !!m.takes === take ? { ...m, directions: m.directions.map((d) => ({ ...d, picked: d.creation.id === opts.pick })) } : m))
+            : list),
+          j.user,
+          j.agent,
+        ];
+      });
       setRoutesOn(false);
       // This thread moves to the top of the list, or joins it with its first message as the title.
       const sentTo = j.thread ?? thread;
@@ -596,7 +650,10 @@ export function ChatStudio(props: {
   // Before the first message, one of the ideas is a brief to explore as routes.
   const ideas = suggestions.length > 0 ? suggestions : [FIRST_BRIEF, ...IDEAS.slice(0, 2)];
   // The route the thread follows, if the visitor went with one.
-  const route = messages.flatMap((m) => m.directions ?? []).find((d) => d.picked) ?? null;
+  const route = messages.flatMap((m) => (m.takes ? [] : (m.directions ?? []))).find((d) => d.picked) ?? null;
+  // A question from the agent waits for its answer: its own taps take the place of the idea chips.
+  const lastMessage = messages[messages.length - 1];
+  const asking = lastMessage?.role === 'agent' && !!lastMessage.options && lastMessage.options.length > 0;
   const edit = !!photo || !!target;
   const left = edit && photo ? budget?.photos?.leftUsd : budget?.leftUsd;
   const heroId = [...messages].reverse().find((m) => m.role === 'agent' && m.creation)?.id;
@@ -630,7 +687,7 @@ export function ChatStudio(props: {
                 <h1 className="serif-title">What should we make?</h1>
                 <p>
                   Describe an image, or give a brief and ask for directions to see three routes side by side and go with one. Ask for a change to any image, or attach a
-                  photo with +. Each image goes to the model that suits it, and shows why and how long it took.
+                  photo with +, and ask for a few takes to compare. Each image goes to the model that suits it, and shows why and how long it took.
                 </p>
               </div>
             )}
@@ -664,9 +721,12 @@ export function ChatStudio(props: {
                 />
               ) : m.action === 'settings' ? (
                 <SettingsTurn key={m.id} text={m.text} />
-              ) : m.research ? (
+              ) : m.options && m.options.length > 0 ? (
+                <AskTurn key={m.id} m={m.id === lastMessage?.id ? m : { ...m, options: null }} busy={!!sending} onAnswer={(o) => send(o)} />
+              ) : m.research || m.steps ? (
                 <div key={m.id} className="turn turn-text">
-                  <ResearchNote r={m.research} />
+                  {m.research && <ResearchNote r={m.research} />}
+                  {m.steps && <StepsNote steps={m.steps} />}
                   <p>{m.text}</p>
                 </div>
               ) : (
@@ -687,7 +747,7 @@ export function ChatStudio(props: {
                   </span>
                 </p>
               </>
-            ) : (
+            ) : asking ? null : (
               ideasRow
             )}
           </div>
@@ -722,8 +782,9 @@ export function ChatStudio(props: {
             board={board}
             boards={props.boards}
             onBoard={pickBoard}
-            routes={routesOn && !edit}
-            onRoutes={edit ? undefined : setRoutesOn}
+            routes={routesOn && !markedNow}
+            onRoutes={markedNow ? undefined : setRoutesOn}
+            takes={edit}
             route={route?.name ?? null}
           />
           {error && (

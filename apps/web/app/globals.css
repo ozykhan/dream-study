@@ -2346,6 +2346,35 @@ html[data-rail-closed] .rail {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* A question from the agent: its answers to tap, on the agent's side of the thread. */
+.turn-ask {
+  white-space: normal;
+  color: var(--text);
+}
+.ask-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.ask-options button {
+  height: 36px;
+  padding: 0 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-btn);
+  font-size: 13.5px;
+  color: var(--text);
+  cursor: pointer;
+}
+.ask-options button:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--surface-3);
+}
+.ask-options button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 .turn-thinking .dots span {
   animation: blink 1.2s infinite both;
 }

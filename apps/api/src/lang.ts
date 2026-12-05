@@ -82,8 +82,20 @@ export const REPLIES = {
     tr: 'Bunu planlayamadım, bu yüzden sözleriniz yalnızca işaretli alan için modele yazdığınız gibi gitti.',
   },
   pickRoute: {
-    en: 'Which route should change? Tap "Go with this" on one, or name it in your message.',
-    tr: 'Hangi yön değişsin? Birinde "Go with this" düğmesine dokunun ya da mesajınızda adını yazın.',
+    en: 'Which one should change?',
+    tr: 'Hangisi değişsin?',
+  },
+  howMany: {
+    en: 'One image, or a few to compare?',
+    tr: 'Tek görsel mi, yoksa karşılaştırmak için birkaç tane mi?',
+  },
+  goingWithTake: {
+    en: 'Going with "{name}". Changes now apply to it.',
+    tr: '"{name}" ile devam ediyorum. Değişiklikler artık ona uygulanacak.',
+  },
+  lookedAt: {
+    en: 'Looked at the {name} image',
+    tr: '{name} görseline baktı',
   },
   goingWith: {
     en: 'Going with "{name}". New images in this thread follow it.',
@@ -100,6 +112,18 @@ export const REPLIES = {
 } as const satisfies Record<string, Record<Lang, string>>;
 
 export const reply = (key: keyof typeof REPLIES, lang: Lang): string => REPLIES[key][lang];
+
+/** The answers offered with the server's own question about how many images to make. */
+export const HOW_MANY: Record<Lang, string[]> = {
+  en: ['Just one', 'Three to compare'],
+  tr: ['Yalnızca bir tane', 'Karşılaştırmak için üç tane'],
+};
+
+/** The follow-ups offered once the visitor goes with a take. */
+export const AFTER_TAKE: Record<Lang, string[]> = {
+  en: ['Three more takes', 'Make it brighter', 'Try it at 16:9'],
+  tr: ['Üç deneme daha', 'Daha parlak yap', '16:9 olarak dene'],
+};
 
 /** The follow-ups offered once the visitor goes with a route. */
 export const AFTER_PICK: Record<Lang, string[]> = {

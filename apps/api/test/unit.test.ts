@@ -514,7 +514,7 @@ describe('chat agent answers', () => {
     assert.equal(cleanDirections([{ name: 'x', idea: '', prompt: 'ab' }]).length, 0);
   });
 
-  it('makes one image of a set with fewer than two routes, and an edit of a photo whatever was asked', () => {
+  it('makes one image of a set with fewer than two routes, and takes of a photo or an image when the set is about one', () => {
     const one = planFromAnswer(answer({ action: 'directions', directions: routes.slice(0, 1) }), ctx({ images: [] }));
     assert.equal(one.action, 'create');
     assert.equal(one.prompt, 'A tea shop poster, pale morning light');
@@ -522,22 +522,108 @@ describe('chat agent answers', () => {
     const none = planFromAnswer(answer({ action: 'directions', directions: 'three please' }), ctx({ text: 'a tea shop poster', images: [] }));
     assert.equal(none.action, 'create');
     assert.equal(none.prompt, 'a tea shop poster');
+    // A set with a photo is takes of an edit of it; with one route it is one edit.
     const photo = planFromAnswer(answer({ action: 'directions', directions: routes, prompt: 'Make it a poster' }), ctx({ photo: true, forced: 'directions' }));
-    assert.equal(photo.action, 'edit');
-    assert.deepEqual(photo.directions, []);
+    assert.equal(photo.action, 'directions');
+    assert.equal(photo.takes, true);
+    assert.equal(photo.targetId, null);
+    assert.equal(photo.directions.length, 4);
+    const onePhoto = planFromAnswer(answer({ action: 'directions', directions: routes.slice(0, 1) }), ctx({ photo: true }));
+    assert.equal(onePhoto.action, 'edit');
+    assert.equal(onePhoto.prompt, 'A tea shop poster, pale morning light');
+    // A set that names one of the visitor's images is takes of a change to it; a stranger's id makes it routes.
+    const onImage = planFromAnswer(answer({ action: 'directions', target: 'fox', directions: routes }), ctx());
+    assert.equal(onImage.takes, true);
+    assert.equal(onImage.targetId, 'fox');
+    const stranger = planFromAnswer(answer({ action: 'directions', target: 'not-mine', directions: routes }), ctx());
+    assert.equal(stranger.takes, false);
+    assert.equal(stranger.targetId, null);
+    // Takes need edits to be open.
+    const closed = planFromAnswer(answer({ action: 'directions', target: 'fox', directions: routes }), ctx({ edits: 'used_up' }));
+    assert.equal(closed.action, 'answer');
+    assert.equal(closed.takes, false);
     // The switch is the visitor's choice even when the agent answered with one image.
     const forced = planFromAnswer(answer({ action: 'create', prompt: 'A tea shop poster', directions: [routes[0], routes[1], routes[3]] }), ctx({ forced: 'directions' }));
     assert.equal(forced.action, 'directions');
     assert.equal(forced.directions.length, 3);
-    assert.equal(fallbackPlan(ctx({ forced: 'directions', clicked: image('fox'), text: 'make it a set' })).action, 'create');
+    // With the agent down, the switch gives one image: a change to the clicked one, else a new one.
+    assert.equal(fallbackPlan(ctx({ forced: 'directions', clicked: image('fox'), text: 'make it a set' })).action, 'edit');
+    assert.equal(fallbackPlan(ctx({ forced: 'directions', text: 'make it a set' })).action, 'create');
+  });
+
+  it('lets the agent ask one question with answers to tap, and asks it itself when the question has no words', () => {
+    const ask = planFromAnswer(answer({ action: 'ask', reply: 'One image, or three to compare?', options: ['Just one', 'Three to compare', 'Just one', 'x'.repeat(41)], prompt: 'a dog', suggestions: ['a', 'bb'] }), ctx({ count: 'unasked' }));
+    assert.equal(ask.action, 'ask');
+    assert.equal(ask.reply, 'One image, or three to compare?');
+    assert.deepEqual(ask.options, ['Just one', 'Three to compare']);
+    assert.equal(ask.prompt, '');
+    assert.deepEqual(ask.suggestions, []);
+    // With a photo, the question still comes first, and the agent's words for the photo are kept.
+    const photo = planFromAnswer(answer({ action: 'ask', reply: 'One take, or three?', options: ['One', 'Three'], photo: 'a cat on a shelf' }), ctx({ photo: true, count: 'unasked' }));
+    assert.equal(photo.action, 'ask');
+    assert.equal(photo.photoSubject, 'cat on a shelf');
+    const bare = planFromAnswer(answer({ action: 'ask' }), ctx({ count: 'unasked' }));
+    assert.equal(bare.reply, 'One image, or a few to compare?');
+    assert.deepEqual(bare.options, ['Just one', 'Three to compare']);
+    assert.deepEqual(planFromAnswer(answer({ action: 'ask', lang: 'tr' }), ctx({ count: 'unasked' })).options, ['Yalnızca bir tane', 'Karşılaştırmak için üç tane']);
+    // One answer is not a choice: the question stands without taps.
+    assert.deepEqual(planFromAnswer(answer({ action: 'ask', reply: 'Which size?', options: ['Big'] }), ctx()).options, []);
+    // The switch and "instead" are the visitor's choice: no question then.
+    assert.equal(planFromAnswer(answer({ action: 'ask', reply: 'How many?', directions: routes }), ctx({ forced: 'directions' })).action, 'directions');
+    assert.equal(planFromAnswer(answer({ action: 'ask', reply: 'How many?' }), ctx({ forced: 'create' })).action, 'create');
+  });
+
+  it('lets the agent look at one of the visitor\'s own images once, and tells it about the count and what it is shown', () => {
+    const wants = answer({ action: 'answer', reply: 'From the prompt, it should be fine.', look: 'fox' });
+    assert.equal(planFromAnswer(wants, ctx({ canLook: true })).look, 'fox');
+    assert.equal(planFromAnswer(wants, ctx()).look, null);
+    assert.equal(planFromAnswer(answer({ action: 'answer', reply: 'Hm', look: 'not-mine' }), ctx({ canLook: true })).look, null);
+    assert.equal(planFromAnswer(wants, ctx({ canLook: true, shown: [{ id: 'fox', subject: 'fox', uri: 'data:image/jpeg;base64,AAAA', why: 'looked' }] })).look, null);
+    assert.equal(planFromAnswer(answer({ action: 'ask', reply: 'How many?', options: ['One', 'Three'], look: 'fox' }), ctx({ canLook: true })).look, null);
+
+    const [system, user] = agentMessages(ctx({ count: 'unasked', canLook: true }));
+    assert.match(String(system.content), /\n13\. How many: /);
+    assert.match(String(system.content), /\n14\. Look: /);
+    assert.match(String(system.content), /- "ask": one short question to the visitor/);
+    assert.match(String(system.content), /"directions": \[\], "options": \[\], "look": null, "subject": ""/);
+    assert.match(String(user.content), /^Images per request: not asked yet$/m);
+    assert.match(String(user.content), /^Look: available$/m);
+    assert.match(String(agentMessages(ctx({ count: 3 }))[1].content), /^Images per request: 3, as in the last request$/m);
+    assert.match(String(agentMessages(ctx({ count: 'asked' }))[1].content), /^Images per request: you asked already/m);
+    // Without them, the prompt is as it was.
+    const plain = agentMessages(ctx());
+    assert.doesNotMatch(String(plain[0].content), /13\. How many|14\. Look|"options": \[\]|"look": null/);
+    assert.doesNotMatch(String(plain[1].content), /Images per request|Look: /);
+    // What it is shown rides along as images, after a photo sent with the message, each named in the text.
+    const shown = agentMessages(
+      ctx({
+        photo: true,
+        photoUri: 'data:image/jpeg;base64,PHOTO',
+        shown: [
+          { id: 'photo-1', subject: 'cat on a shelf', uri: 'data:image/jpeg;base64,ASKED', why: 'asked_about' },
+          { id: 'fox', subject: 'fox', uri: 'data:image/jpeg;base64,LOOKED', why: 'looked' },
+        ],
+      }),
+    )[1].content as Array<{ type: string; text?: string; image_url?: { url: string } }>;
+    assert.deepEqual(shown.slice(1).map((c) => c.image_url?.url), ['data:image/jpeg;base64,PHOTO', 'data:image/jpeg;base64,ASKED', 'data:image/jpeg;base64,LOOKED']);
+    assert.match(shown[0].text ?? '', /^Shown to you: photo photo-1 \("cat on a shelf"\), attached below$/m);
+    assert.match(shown[0].text ?? '', /The attached images are, in order: 1\. the photo sent with the new message; 2\. photo photo-1, the photo your question was about; 3\. image fox, which you asked to look at\./);
+    const asked = agentMessages(ctx({ shown: [{ id: 'photo-1', subject: 'cat', uri: 'data:image/jpeg;base64,ASKED', why: 'asked_about' }] }))[1].content as Array<{ text?: string }>;
+    assert.match(asked[0].text ?? '', /The attached image is photo photo-1, the photo your question was about\.$/);
   });
 
   it('asks which route after an open set unless the change names or clicks one', () => {
     const images = [image('a'), image('b'), image('c')];
     const vague = planFromAnswer(answer({ action: 'edit', prompt: 'Make it warmer', alternative: 'create' }), ctx({ images, openSet: true }));
-    assert.equal(vague.action, 'answer');
-    assert.match(vague.reply, /^Which route should change\?/);
+    assert.equal(vague.action, 'ask');
+    assert.equal(vague.reply, 'Which one should change?');
+    assert.deepEqual(vague.options, []);
     assert.equal(vague.targetId, null);
+    // The routes of the set are the answers to tap.
+    const set: AgentContext['history'] = [{ role: 'agent', text: 'Three routes.', action: 'directions', image: null, routes: [{ name: 'Quiet morning', id: 'a' }, { name: 'Bold graphic', id: 'b' }, { name: 'Night market', id: 'c' }] }];
+    assert.deepEqual(planFromAnswer(answer({ action: 'edit', prompt: 'Make it warmer' }), ctx({ images, openSet: true, history: set })).options, ['Quiet morning', 'Bold graphic', 'Night market']);
+    // Takes that name no image are asked about in the same way.
+    assert.equal(planFromAnswer(answer({ action: 'directions', directions: routes }), ctx({ images, openSet: true })).action, 'directions');
     assert.equal(planFromAnswer(answer({ action: 'edit', prompt: 'Make it warmer', target: 'b' }), ctx({ images, openSet: true })).targetId, 'b');
     assert.equal(planFromAnswer(answer({ action: 'edit', prompt: 'Make it warmer' }), ctx({ images, openSet: true, clicked: images[0] })).targetId, 'a');
     // A new image after an open set offers no "edit instead": there is no one image it would mean.
@@ -554,7 +640,7 @@ describe('chat agent answers', () => {
         history: [{ role: 'agent', text: 'Three routes.', action: 'directions', image: null, routes: [{ name: 'Quiet morning', id: 'a' }, { name: 'Bold graphic', id: 'b' }] }],
       }),
     );
-    assert.match(String(system.content), /- "directions": several routes to choose from/);
+    assert.match(String(system.content), /- "directions": several images to choose from, rendered side by side: routes of a brief, or takes of one change/);
     assert.match(String(system.content), /\n11\. Directions: put three routes in "directions"/);
     assert.match(String(system.content), /\n12\. Chosen direction: /);
     assert.match(String(system.content), /"suggestions": \[\], "directions": \[\], "subject": ""/);
@@ -565,9 +651,11 @@ describe('chat agent answers', () => {
     assert.doesNotMatch(String(plain[0].content), /12\. Chosen direction/);
     assert.doesNotMatch(String(plain[1].content), /Chosen direction/);
     assert.match(String(agentMessages(ctx({ openSet: true }))[1].content), /^Latest image: none picked yet/m);
-    // A marked edit or a photo is never a set.
+    // A marked edit is never a set; a photo can have takes.
     assert.doesNotMatch(agentSystemPrompt(0.4, 'off', true), /11\. Directions/);
-    assert.doesNotMatch(agentSystemPrompt(0.4, 'off', false, false, true), /"directions": \[\]/);
+    assert.doesNotMatch(agentSystemPrompt(0.4, 'off', true, false, false, false, { count: true, look: true }), /13\. How many|14\. Look|"options": \[\]|"look": null/);
+    assert.match(agentSystemPrompt(0.4, 'off', false, false, true), /"directions": \[\], "subject": "", "lang": "", "photo": ""\}/);
+    assert.match(agentSystemPrompt(0.4, 'off', false, false, true), /Takes: when the set is for a change to an image or a photo/);
   });
 });
 
