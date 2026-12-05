@@ -416,8 +416,8 @@ export function ChatStudio(props: {
               <div className="chat-intro">
                 <h1 className="serif-title">What should we make?</h1>
                 <p>
-                  Describe an image, ask for a change to the last one, or attach a photo with +. Each image goes to the model that suits it, and shows why, how long it took and
-                  what it cost.
+                  Describe an image, ask for a change to the last one, or attach a photo with +. Each image goes to the model that suits it, and shows why and how long it
+                  took.
                 </p>
               </div>
             )}
