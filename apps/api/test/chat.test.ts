@@ -298,6 +298,28 @@ describe('photos, language and slow starts', () => {
     assert.equal(en.routeReason, 'No fiddly objects or groups of people, so the fast model is enough');
   });
 
+  it("keeps the thread's language for a short message, and takes the agent's word for it", async () => {
+    await finished((await say('Bana gri bir kedi çiz')).json.creationId);
+    const short = await finished((await say('Kumsal')).json.creationId);
+    assert.equal(short.routeReason, 'Ayrıntılı nesne ya da kalabalık yok, bu yüzden hızlı model yeterli');
+    // A thread of its own: the message shows no language, the agent says Turkish.
+    await call(request('/api/chat', { method: 'DELETE', cookies: unlocked() }));
+    const own = await say('Sunset over Kumsal [lang-tr]');
+    const named = await finished(own.json.creationId);
+    assert.equal(named.routeReason, 'Ayrıntılı nesne ya da kalabalık yok, bu yüzden hızlı model yeterli');
+  });
+
+  it('edits the latest image when the agent is down and the message asks for a change', async () => {
+    const fox = await finished((await say('A red fox asleep in tall grass')).json.creationId);
+    const r = await say('make his fur white [agent-down]');
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    assert.equal(r.json.agent.action, 'edit');
+    assert.match(r.json.agent.text, /as a change to the last image/);
+    const c = await finished(r.json.creationId);
+    assert.equal(c.status, 'done', c.error);
+    assert.equal(c.source.url, fox.image.url);
+  });
+
   it("doesn't edit a photo when the safety check never answers, after asking it twice", async () => {
     const r = await sayWithPhoto('Turn it into a night scene [router-down]');
     assert.equal(r.status, 202, JSON.stringify(r.json));

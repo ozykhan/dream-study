@@ -36,7 +36,7 @@ import { query } from '../db';
 import { chatMessages, creations, images as imagesTable, type ChatMessage, type ChatMeta, type ChatSettings, type Creation } from '../db/schema';
 import { refuse, type Refusal } from '../errors';
 import { imageUrls, previewUri } from '../images';
-import { messageLang } from '../lang';
+import { threadLang } from '../lang';
 import { getCreation } from '../queries';
 import { blockedMessage, checkPromptRules } from '../safety';
 import { ChatBody, decodeBody } from '../schemas';
@@ -363,7 +363,11 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
             });
             const imageFor = new Map(images.map((i) => [i.id, i]));
             const clickedView = clicked ? (imageFor.get(clicked.id) ?? agentImage(clicked, undefined)) : null;
-            const lang = messageLang(body.text);
+            // A short message ("Gece mavisine çevir") takes the language of the visitor's earlier ones.
+            const lang = threadLang(
+              body.text,
+              rows.filter((r) => r.role === 'user' && r.id !== userRow.id).map((r) => r.text),
+            );
 
             let plan: AgentPlan;
             let research: ChatMeta['research'] | null = null;
@@ -462,7 +466,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                   choice: used.model,
                   sourceImageId: action === 'edit' ? sourceImageId : null,
                   region: action === 'edit' ? region : null,
-                  lang,
+                  lang: plan.lang ?? lang,
                 },
                 who,
               ).pipe(

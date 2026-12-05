@@ -8,13 +8,47 @@ export type Lang = 'en' | 'tr';
 /** Letters only Turkish uses among the languages people write here. */
 const TURKISH_LETTERS = /[ğĞşŞıİ]/;
 /** Common Turkish words in a request for an image, for messages typed without those letters. */
-const TURKISH_WORDS = /(?<![\p{L}])(bir|bu|şu|ve|ile|yap|yapar|yapın|çiz|çizer|çizin|olsun|değil|resim|resmi|görsel|görseli|bana|bunu|şunu|gibi|daha|için|kedi|köpek)(?![\p{L}])/giu;
+const TURKISH_WORDS =
+  /(?<![\p{L}])(bir|bu|şu|ve|ile|yap|yapar|yapın|çiz|çizer|çizin|çevir|ekle|sil|koy|olsun|değil|resim|resmi|görsel|görseli|bana|bunu|onu|şunu|gibi|daha|için|kedi|köpek|gece|gündüz|uzay|uzayda|renk|rengi|rengini|beyaz|siyah|mavi|mavisine|kırmızı|yeşil|sarı|tarzında|tarzı|çizgi|arka|planı)(?![\p{L}])/giu;
+/** Common English words, so a short English message is not taken for Turkish or for unknown. */
+const ENGLISH_WORDS =
+  /(?<![\p{L}])(the|a|an|and|of|with|to|in|on|at|it|its|this|that|make|turn|change|add|remove|into|please|more|less|my|his|her|their|is|are|now|instead)(?![\p{L}])/giu;
+
+/**
+ * The language a message shows on its own: "tr" or "en", or null when it is too short to tell
+ * (2026-12-05: "Gece mavisine çevir" has none of the Turkish-only letters and read as English).
+ */
+export function langOf(text: string): Lang | null {
+  if (TURKISH_LETTERS.test(text)) return 'tr';
+  const tr = (text.match(TURKISH_WORDS) ?? []).length;
+  const en = (text.match(ENGLISH_WORDS) ?? []).length;
+  if (tr > en) return 'tr';
+  if (en > tr) return 'en';
+  return null;
+}
 
 /** "tr" when a message reads as Turkish, else "en". */
-export function messageLang(text: string): Lang {
-  if (TURKISH_LETTERS.test(text)) return 'tr';
-  const words = text.match(TURKISH_WORDS) ?? [];
-  return words.length >= 2 ? 'tr' : 'en';
+export const messageLang = (text: string): Lang => langOf(text) ?? 'en';
+
+/**
+ * The language of a message in a thread: its own when it shows one, else that of the visitor's
+ * latest earlier message that does (newest last), else English.
+ */
+export function threadLang(text: string, earlier: readonly string[]): Lang {
+  const own = langOf(text);
+  if (own) return own;
+  for (let i = earlier.length - 1; i >= 0; i--) {
+    const l = langOf(earlier[i]);
+    if (l) return l;
+  }
+  return 'en';
+}
+
+/** The agent's two-letter code for the visitor's language, as one the server writes in; null when it gave none. */
+export function answerLang(code: string | null | undefined): Lang | null {
+  const c = code?.trim().toLowerCase();
+  if (!c) return null;
+  return c.startsWith('tr') ? 'tr' : 'en';
 }
 
 /** The server's own chat replies, in each language. */
@@ -38,6 +72,10 @@ export const REPLIES = {
   fallback: {
     en: "I couldn't plan this one, so your words went to the model as you wrote them.",
     tr: 'Bunu planlayamadım, bu yüzden sözleriniz modele yazdığınız gibi gitti.',
+  },
+  fallbackEdit: {
+    en: "I couldn't plan this one, so your words went to the model as you wrote them, as a change to the last image.",
+    tr: 'Bunu planlayamadım, bu yüzden sözleriniz son görselde bir değişiklik olarak modele yazdığınız gibi gitti.',
   },
   fallbackMarked: {
     en: "I couldn't plan this one, so your words went to the model as you wrote them, for the marked area only.",

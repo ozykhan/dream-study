@@ -53,6 +53,7 @@ function mockSubject(text: string): string {
  * the server sends (apps/api/src/agent.ts, agentMessages). Markers pick the failure cases:
  * [agent-down] (a 503), [agent-garbage] (no JSON), [agent-many] (asks for four images),
  * [agent-stranger] (names a target that is not the visitor's), [agent-unsafe] (a prompt the word rules block).
+ * [lang-tr] makes the answer say the visitor wrote in Turkish ("lang": "tr").
  * A photo shown with the message is "a blue test card" (the tests send a plain blue photo); "the photo I sent"
  * edits the latest photo listed under "Photos sent earlier".
  * A message about "the aesthetics of <Name>" asks for a web search when search is available; with
@@ -81,7 +82,7 @@ export function fakeAgent(content: string): string {
 
   const answer = (action: string, extra: Record<string, unknown>) =>
     'Here is my answer:\n```json\n' +
-    JSON.stringify({ action, prompt: '', target: null, settings, reply: '', alternative: null, suggestions: [], subject: '', ...extra }) +
+    JSON.stringify({ action, prompt: '', target: null, settings, reply: '', alternative: null, suggestions: [], subject: '', ...(text.includes('[lang-tr]') ? { lang: 'tr' } : {}), ...extra }) +
     '\n```';
 
   if (marked && !/\?\s*$/.test(text)) {

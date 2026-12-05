@@ -3,12 +3,12 @@ import { describe, it } from 'node:test';
 import { Effect } from 'effect';
 import sharp from 'sharp';
 import { accessToken } from '../src/access';
-import { agentMessages, alternativeFromReply, cleanSubject, fallbackPlan, parseAgentAnswer, planFromAnswer, styleNamedIn, type AgentContext, type AgentImage } from '../src/agent';
+import { agentMessages, alternativeFromReply, cleanSubject, fallbackPlan, parseAgentAnswer, planFromAnswer, readsAsChange, styleNamedIn, type AgentContext, type AgentImage } from '../src/agent';
 import { cropBox, planSize } from '@dream-study/contract/aspect';
 import { CritiqueUnreadable, parseCritique } from '../src/critic';
 import { scoreText } from '../src/evals';
 import { buildEditInput, buildImageInput, classifyFal, decodeDataUri, toDataUri } from '../src/fal';
-import { messageLang, reasonIn } from '../src/lang';
+import { answerLang, langOf, messageLang, reasonIn, threadLang } from '../src/lang';
 import { editSourceUri, prepareImage, sniffImageType } from '../src/images';
 import { chatCostUsd, formatSeconds, formatUsd, IMAGE_MODELS } from '@dream-study/contract/models';
 import { decide, objectName, ruleSignals } from '../src/router';
@@ -415,6 +415,30 @@ describe('chat agent answers', () => {
     assert.equal(fallbackPlan(ctx({ photo: true })).action, 'edit');
   });
 
+  it('falls back to an edit of the latest image when the message reads as a change', () => {
+    // 2026-12-05: the agent timed out on this one and a new image came out instead.
+    const change = fallbackPlan(ctx({ text: 'adamın gözlerini ve saçlarını sakallarını beyaz yap', lang: 'tr' }));
+    assert.equal(change.action, 'edit');
+    assert.equal(change.targetId, 'lighthouse');
+    assert.match(change.reply, /son görselde bir değişiklik/);
+    assert.equal(fallbackPlan(ctx({ text: 'make it night' })).targetId, 'lighthouse');
+    assert.equal(fallbackPlan(ctx({ text: 'bir kedi yap' })).action, 'create');
+    assert.equal(fallbackPlan(ctx({ text: 'make it night', forced: 'create' })).action, 'create');
+    assert.equal(fallbackPlan(ctx({ text: 'make it night', edits: 'off' })).action, 'create');
+    assert.equal(fallbackPlan(ctx({ text: 'make it night', images: [] })).action, 'create');
+    for (const t of ['Gece mavisine çevir', 'make his hair white', 'add a hat', 'remove the rocket', 'Roketi kaldır', 'bir şapka ekle']) assert.ok(readsAsChange(t), t);
+    for (const t of ['A red fox asleep in tall grass', 'make me a dragon', 'draw a castle', 'bir kedi yap', 'another one with a ship', 'yeni bir görsel: deniz']) assert.ok(!readsAsChange(t), t);
+  });
+
+  it("takes the language the agent names over the server's guess", () => {
+    const tr = planFromAnswer(answer({ action: 'edit', prompt: 'Turn the background deep night blue', lang: 'tr' }), ctx({ text: 'Gece mavisine çevir' }));
+    assert.equal(tr.lang, 'tr');
+    assert.equal(planFromAnswer(answer({ action: 'create', prompt: 'A dog' }), ctx()).lang, null);
+    assert.equal(answerLang('TR'), 'tr');
+    assert.equal(answerLang('de'), 'en');
+    assert.equal(answerLang(''), null);
+  });
+
   it('shows the agent the chips, the images and the message, and no keys or other budgets', () => {
     const [system, user] = agentMessages(ctx({ history: [{ role: 'user', text: 'A fox', photo: false }] }));
     assert.match(String(system.content), /Left to spend on images today across the app: \$0\.41/);
@@ -479,6 +503,13 @@ describe('the visitor\'s language', () => {
     assert.equal(messageLang('A red fox asleep in tall grass'), 'en');
     assert.equal(messageLang('Make it night, bitte'), 'en');
     assert.equal(messageLang('Un café à Paris, très français'), 'en');
+    // Short messages without the Turkish-only letters (2026-12-05).
+    assert.equal(langOf('Gece mavisine çevir'), 'tr');
+    assert.equal(langOf('Make it night'), 'en');
+    assert.equal(langOf('16:9'), null);
+    assert.equal(threadLang('16:9', ['bunu uzayda çizgi film tarzında yap']), 'tr');
+    assert.equal(threadLang('16:9', ['bunu uzayda çizgi film tarzında yap', 'Make it night']), 'en');
+    assert.equal(threadLang('16:9', []), 'en');
   });
 
   it('puts the routing reason in Turkish, and leaves it as it is otherwise', () => {

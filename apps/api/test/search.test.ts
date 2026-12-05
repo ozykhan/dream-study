@@ -75,7 +75,7 @@ describe('search helpers', () => {
   it('tells the agent when to search, or how to use what it found', () => {
     const open = agentSystemPrompt(0.4, 'open');
     assert.match(open, /8\. Web search: when the message asks for the look of something named/);
-    assert.match(open, /"subject": "", "search": null\}/);
+    assert.match(open, /"subject": "", "lang": "", "search": null\}/);
     const off = agentSystemPrompt(0.4, 'off');
     assert.doesNotMatch(off, /Web search|"search"/);
     const results = agentSystemPrompt(0.4, 'results');
