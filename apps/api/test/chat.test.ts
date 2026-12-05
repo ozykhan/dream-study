@@ -578,3 +578,191 @@ describe('chat conversations', () => {
     assert.equal(mine.json.messages.length, 2);
   });
 });
+
+describe('directions', () => {
+  const lastAgentCall = () => String((agentCalls().at(-1)!.body.messages as Array<{ content: unknown }>)[1].content);
+
+  it('renders a brief as three named routes side by side, each through routing', async () => {
+    const r = await say('Three directions for a poster of a tea shop', { aspect: '3:4' });
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    // Pages from before directions only know four actions, so a set reads as "create" with its routes beside it.
+    assert.equal(r.json.agent.action, 'create');
+    assert.equal(r.json.creationId, null);
+    assert.equal(r.json.agent.creation, null);
+    assert.deepEqual(r.json.agent.directions.map((d: { name: string }) => d.name), ['Quiet morning', 'Bold graphic', 'Night market']);
+    assert.match(r.json.agent.directions[0].idea, /calm/);
+    assert.ok(r.json.agent.directions.every((d: { picked: boolean }) => !d.picked));
+    assert.equal(r.json.user.note, '3 directions · Realistic · 3:4 · Auto');
+    assert.deepEqual(r.json.suggestions, ['Three bolder routes', 'Try them at 16:9', 'Make them warmer']);
+
+    await waitForJobs();
+    const made = await (await getDb()).select().from(creations);
+    assert.equal(made.length, 3);
+    assert.ok(made.every((c) => c.status === 'done' && c.aspect === '3:4' && c.model === 'flux-2-dev'));
+    assert.equal(fal.submits().length, 3);
+    assert.ok(fal.submits().some((s) => /flat colour blocks/.test(String(s.body.prompt))));
+    // One agent call and one routing call per route.
+    const calls = await (await getDb()).select().from(llmCalls);
+    assert.deepEqual(calls.map((x) => x.purpose).sort(), ['agent', 'route', 'route', 'route']);
+
+    const chat = await call(request('/api/chat', { cookies: unlocked() }));
+    assert.equal(chat.json.messages[1].directions.length, 3);
+    assert.ok(chat.json.messages[1].directions.every((d: { creation: { status: string } }) => d.creation.status === 'done'));
+    // The routes are in the Gallery like any other image.
+    const gallery = await call(request('/api/creations', { cookies: unlocked() }));
+    assert.equal(gallery.json.creations.length, 3);
+  });
+
+  it('takes the Directions switch as the visitor\'s choice, and the number the message names', async () => {
+    const r = await say('A poster of a tea shop', { action: 'directions' });
+    assert.equal(r.json.agent.directions.length, 3);
+    assert.match(lastAgentCall(), /^The visitor chose: a set of directions$/m);
+    await waitForJobs();
+    const two = await say('Two options for a jazz night flyer');
+    assert.equal(two.json.agent.directions.length, 2);
+    assert.equal(two.json.user.note, '2 directions · Realistic · 1:1 · Auto');
+  });
+
+  it('goes with a route without a model call or a render, and writes the next images in it', async () => {
+    const set = await say('Three directions for a poster of a tea shop');
+    await waitForJobs();
+    const bold = set.json.agent.directions[1];
+    mock.reset();
+    fal.reset();
+    const pick = await say('anything', { pick: bold.creation.id });
+    assert.equal(pick.status, 202, JSON.stringify(pick.json));
+    assert.equal(pick.json.user.text, 'Go with "Bold graphic"');
+    assert.equal(pick.json.agent.action, 'answer');
+    assert.match(pick.json.agent.text, /^Going with "Bold graphic"/);
+    assert.deepEqual(pick.json.suggestions, ['Three more frames', 'Show a close detail', 'Try it at 16:9']);
+    assert.equal(mock.requests.length, 0);
+    assert.equal(fal.submits().length, 0);
+
+    const chat = await call(request('/api/chat', { cookies: unlocked() }));
+    assert.deepEqual(chat.json.messages[1].directions.map((d: { picked: boolean }) => d.picked), [false, true, false]);
+
+    // A new image follows the route, and the agent was told which.
+    const next = await say('A teapot on a wooden counter');
+    assert.match(lastAgentCall(), /^Chosen direction: "Bold graphic", Flat colour blocks make it read from across the street\.; prompt of its image "a poster of a tea shop, flat colour blocks/m);
+    const teapot = await finished(next.json.creationId);
+    assert.match(teapot.prompt, /in the route Bold graphic/);
+
+    // A change with no image named goes to the route's image, not the last of the set.
+    await say('go', { pick: set.json.agent.directions[0].creation.id });
+    const dark = await say('Make it night');
+    assert.equal(dark.json.agent.action, 'edit');
+    assert.equal(dark.json.user.note, 'Edit of the Quiet morning · Realistic');
+    await finished(dark.json.creationId);
+  });
+
+  it('writes a set of frames inside the chosen route', async () => {
+    const set = await say('Three directions for a poster of a tea shop');
+    await waitForJobs();
+    await say('go', { pick: set.json.agent.directions[0].creation.id });
+    const frames = await say('Three more frames');
+    assert.deepEqual(frames.json.agent.directions.map((d: { name: string }) => d.name), ['Wide scene', 'Close detail', 'In use']);
+    await waitForJobs();
+    assert.ok(fal.submits().slice(-3).every((s) => /in the route Quiet morning/.test(String(s.body.prompt))));
+    // The pick still stands: it is of the first set, and the new frames wait for their own.
+    const chat = await call(request('/api/chat', { cookies: unlocked() }));
+    assert.deepEqual(chat.json.messages[1].directions.map((d: { picked: boolean }) => d.picked), [true, false, false]);
+  });
+
+  it('asks which route when a change names none, and edits the one it names', async () => {
+    const set = await say('Three directions for a poster of a tea shop');
+    await waitForJobs();
+    fal.reset();
+    const vague = await say('Make it warmer');
+    assert.equal(vague.json.agent.action, 'answer');
+    assert.match(vague.json.agent.text, /^Which route should change\?/);
+    assert.equal(vague.json.creationId, null);
+    assert.equal(fal.submits().length, 0);
+
+    const named = await say('Make the second one warmer');
+    assert.equal(named.json.agent.action, 'edit');
+    assert.match(named.json.user.note, /^Edit of the Bold graphic/);
+    await finished(named.json.creationId);
+    // A clicked route needs no name.
+    const clicked = await say('Make it night', { targetId: set.json.agent.directions[2].creation.id });
+    assert.equal(clicked.json.agent.action, 'edit');
+    assert.match(clicked.json.user.note, /^Edit of the Night market/);
+  });
+
+  it("refuses a pick that is not one of the thread's routes, before anything is stored", async () => {
+    const mine = await say('A red fox asleep in tall grass');
+    await waitForJobs();
+    // A plain image is not a route.
+    const plain = await say('go', { pick: mine.json.creationId });
+    assert.equal(plain.status, 404);
+    const set = await say('Three directions for a poster of a tea shop', {}, unlocked(OTHER));
+    await waitForJobs();
+    const theirs = await say('go', { pick: set.json.agent.directions[0].creation.id });
+    assert.equal(theirs.status, 404);
+    assert.match(theirs.json.message, /No such direction/);
+    const chat = await call(request('/api/chat', { cookies: unlocked() }));
+    assert.equal(chat.json.messages.length, 2);
+  });
+
+  it('makes one image when the agent gives a single route, or is down', async () => {
+    const one = await say('Directions for a tea shop poster [agent-one-route]');
+    assert.equal(one.json.agent.directions, null);
+    assert.ok(one.json.creationId);
+    const c = await finished(one.json.creationId);
+    assert.match(c.prompt, /pale morning light/);
+    const down = await say('A tea shop poster [agent-down]', { action: 'directions' });
+    assert.equal(down.status, 202);
+    assert.equal(down.json.agent.directions, null);
+    assert.ok(down.json.creationId);
+    await waitForJobs();
+    assert.equal((await (await getDb()).select().from(creations)).length, 2);
+  });
+
+  it('leaves out a route the word rules block and renders the rest', async () => {
+    const r = await say('Three directions for a tea shop poster [agent-unsafe-route]');
+    assert.equal(r.status, 202);
+    assert.deepEqual(r.json.agent.directions.map((d: { name: string }) => d.name), ['Quiet morning', 'Night market']);
+    await waitForJobs();
+    assert.equal(fal.submits().length, 2);
+  });
+
+  it('counts the whole set against the limits: before the agent call with the switch, and before any render otherwise', async () => {
+    process.env.HOURLY_IMAGE_LIMIT = '2';
+    try {
+      const switched = await say('A poster of a tea shop', { action: 'directions' });
+      assert.equal(switched.status, 429);
+      assert.equal(switched.json.error, 'rate_limited');
+      assert.equal(mock.requests.length, 0);
+      // Asked for in words, the agent is called (one image would fit), and the set is turned down whole.
+      const asked = await say('Three directions for a poster of a tea shop');
+      assert.equal(asked.status, 202);
+      assert.equal(asked.json.agent.action, 'answer');
+      assert.equal(asked.json.agent.directions, null);
+      assert.match(asked.json.agent.text, /2 images this hour/);
+      await waitForJobs();
+      assert.equal(fal.submits().length, 0);
+      assert.equal((await (await getDb()).select().from(creations)).length, 0);
+    } finally {
+      process.env.HOURLY_IMAGE_LIMIT = '30';
+    }
+    process.env.FAL_DAILY_SPEND_CAP_USD = '0.15';
+    try {
+      // Auto counts each route at the dearer model until routing has picked: three don't fit under 15 cents, one does.
+      const r = await say('A poster of a tea shop', { action: 'directions' });
+      assert.equal(r.status, 429);
+      assert.equal(r.json.error, 'budget');
+      assert.equal(mock.requests.length, 1, 'only the earlier agent call');
+      assert.equal((await say('A poster of a tea shop')).status, 202);
+    } finally {
+      process.env.FAL_DAILY_SPEND_CAP_USD = '1';
+    }
+  });
+
+  it('keeps a set for a photo or a locked visitor from starting', async () => {
+    const photo = await sayWithPhoto('Three directions for this', { action: 'directions' });
+    assert.equal(photo.status, 202);
+    assert.equal(photo.json.agent.action, 'edit');
+    assert.equal(photo.json.agent.directions, null);
+    const r = await say('Three directions for a poster of a tea shop', {}, locked());
+    assert.equal(r.status, 403);
+  });
+});

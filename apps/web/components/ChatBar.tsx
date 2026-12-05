@@ -73,6 +73,11 @@ export function ChatBar(props: {
   board?: ChatBoard | null;
   boards?: ReadonlyArray<BoardSummary>;
   onBoard?: (boardId: string | null) => void;
+  /** The Directions switch: the next message is explored as three routes. No `onRoutes` while an image is being changed. */
+  routes?: boolean;
+  onRoutes?: (on: boolean) => void;
+  /** The route the thread follows, by name. */
+  route?: string | null;
 }) {
   const [menu, setMenu] = useState<Menu>(null);
   const [options, setOptions] = useState(false);
@@ -114,7 +119,11 @@ export function ChatBar(props: {
     ? 'Say what to change in the photo'
     : props.target
       ? `Say what to change in the ${props.target.subject}`
-      : 'Describe an image, or ask for a change to the last one';
+      : props.routes
+        ? props.route
+          ? `Say what to show: you get three frames of ${props.route}`
+          : 'Give the brief: you get three routes to choose from'
+        : 'Describe an image, or ask for a change to the last one';
   // The input grows with its text (or a longer placeholder), up to about six lines.
   useLayoutEffect(() => {
     const el = props.inputRef.current;
@@ -165,8 +174,15 @@ export function ChatBar(props: {
           <MarksOverlay marks={props.marked.marks} width={props.marked.width} height={props.marked.height} />
         </button>
       )}
-      {(props.photo || props.target) && (
+      {(props.photo || props.target || props.route) && (
         <div className="bar-tags">
+          {props.route && !props.photo && !props.target && (
+            <div className="bar-target bar-route" title="New images in this thread follow this route. Go with another route to change it.">
+              <span>
+                Following: <b>{props.route}</b>
+              </span>
+            </div>
+          )}
           {props.photo ? (
             <div className="bar-target">
               <span>
@@ -275,6 +291,7 @@ export function ChatBar(props: {
           >
             <Icon name="sliders" size={14} />
             {style.name} · {aspect.id}
+            {props.routes && <Icon name="columns" size={13} />}
             {props.board && <Icon name="board" size={13} />}
           </button>
         </div>
@@ -295,6 +312,17 @@ export function ChatBar(props: {
                 aspect.id !== '1:1' ? 'is-set' : '',
               )}
               {chip('model', `Model: ${model.chip}`, <>{model.chip}</>, model.id !== 'auto' ? 'is-set' : '')}
+              <button
+                type="button"
+                className="bar-chip bar-toggle"
+                aria-pressed={!!props.routes}
+                disabled={!props.onRoutes}
+                title={props.onRoutes ? 'Explore the next message as three routes side by side' : 'Directions are for new images, not for a change to one'}
+                onClick={() => props.onRoutes?.(!props.routes)}
+              >
+                <Icon name="columns" size={13} />
+                Directions
+              </button>
             </div>
           </div>
           {props.onBoard && (

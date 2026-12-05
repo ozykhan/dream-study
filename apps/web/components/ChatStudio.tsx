@@ -6,7 +6,19 @@ import { formatSeconds } from '@dream-study/contract/models';
 import { IDEAS } from '@dream-study/contract/presets';
 import { settingsChanges } from '@dream-study/contract/settings-reply';
 import type { Mark } from '@dream-study/contract/marks';
-import type { BoardSummary, ChatAlternative, ChatBoard, ChatMarked, ChatMessageView, ChatResearch, ChatSent, ChatThread, ChatView, CreationView } from '@dream-study/contract/views';
+import type {
+  BoardSummary,
+  ChatAlternative,
+  ChatBoard,
+  ChatDirection,
+  ChatMarked,
+  ChatMessageView,
+  ChatResearch,
+  ChatSent,
+  ChatThread,
+  ChatView,
+  CreationView,
+} from '@dream-study/contract/views';
 import { refreshBudget, useBudget } from './BudgetPill';
 import { ChatBar, type Chips, type Photo } from './ChatBar';
 import { ModelPill } from './CreationCard';
@@ -19,6 +31,9 @@ import { ThreadRail } from './ThreadRail';
 import { elapsedMs, isPending, usePolledCreation, useTicker } from './useCreation';
 
 const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
+
+/** An idea that shows what a set of directions is. */
+const FIRST_BRIEF = 'Three directions for a poster of a small tea brand';
 
 type Target = { id: string; subject: string; thumbUrl: string | null; image: MarkImage | null };
 
@@ -189,6 +204,95 @@ function ImageTurn(props: {
   );
 }
 
+/** One route of a set: its image in its own shape, its name and idea, and the button that makes the thread follow it. */
+function RouteCard(props: {
+  d: ChatDirection;
+  n: number;
+  selected: boolean;
+  marks: ChatMarked | null;
+  busy: boolean;
+  onOpen: (v: Viewing) => void;
+  onGo: (d: ChatDirection) => void;
+}) {
+  const { d } = props;
+  const onSettled = useCallback(() => refreshBudget(), []);
+  const { creation } = usePolledCreation(d.creation, onSettled);
+  const c = creation ?? d.creation;
+  const done = c.status === 'done' && !!c.image;
+  const target: Target = { id: c.id, subject: d.name, thumbUrl: c.image?.thumbUrl ?? null, image: c.image ? { url: c.image.url, width: c.image.width, height: c.image.height } : null };
+  return (
+    <article className="route" data-picked={d.picked || undefined}>
+      <TurnImage c={c} selected={props.selected} hero={false} marks={props.marks} onOpen={(full) => props.onOpen({ c: full, target: done && c.mine ? target : null })} />
+      <div className="route-body">
+        <span className="route-n">Route {props.n}</span>
+        <h3 className="route-name">{d.name}</h3>
+        {d.idea && <p className="route-idea">{d.idea}</p>}
+        <div className="turn-facts">
+          <ModelPill c={c} />
+          {done && c.renderMs != null && <span className="turn-numbers">{formatSeconds(c.renderMs)}</span>}
+        </div>
+        {(c.status === 'failed' || c.status === 'blocked') && c.error && <span className="turn-why turn-error">{c.error}</span>}
+        {c.finalPrompt && (
+          <details className="turn-prompt">
+            <summary>
+              <Icon name="chevronRight" size={11} strokeWidth={2} />
+              Prompt sent
+            </summary>
+            <p>
+              {c.finalPrompt}
+              {c.routeReason && <span className="route-why">{c.routeReason}.</span>}
+            </p>
+          </details>
+        )}
+        {done &&
+          c.mine &&
+          (d.picked ? (
+            <span className="route-chosen">
+              <Icon name="check" size={13} strokeWidth={2.4} />
+              Following this route
+            </span>
+          ) : (
+            <button type="button" className="route-go" disabled={props.busy} title="New images in this thread will follow this route" onClick={() => props.onGo(d)}>
+              Go with this
+            </button>
+          ))}
+      </div>
+    </article>
+  );
+}
+
+/** A set of directions: what the agent said about them, then the routes side by side. */
+function RoutesTurn(props: {
+  m: ChatMessageView;
+  routes: ReadonlyArray<ChatDirection>;
+  targetId: string | null;
+  marks: ChatMarked | null;
+  busy: boolean;
+  onOpen: (v: Viewing) => void;
+  onGo: (d: ChatDirection) => void;
+}) {
+  return (
+    <div className="turn turn-agent turn-set">
+      {props.m.research && <ResearchNote r={props.m.research} />}
+      {props.m.text && <p className="turn-say">{props.m.text}</p>}
+      <div className="route-grid" style={{ '--n': props.routes.length } as React.CSSProperties} data-chosen={props.routes.some((d) => d.picked) || undefined}>
+        {props.routes.map((d, i) => (
+          <RouteCard
+            key={d.creation.id}
+            d={d}
+            n={i + 1}
+            selected={props.targetId === d.creation.id}
+            marks={props.targetId === d.creation.id ? props.marks : null}
+            busy={props.busy}
+            onOpen={props.onOpen}
+            onGo={props.onGo}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** The image a message marked, small and in its own shape, with the marks over it. */
 function MarkedThumb({ m }: { m: ChatMarked }) {
   return (
@@ -324,6 +428,8 @@ export function ChatStudio(props: {
   const [marks, setMarks] = useState<Mark[] | null>(null);
   const [marking, setMarking] = useState(false);
   const [sending, setSending] = useState<{ text: string; photo: string | null; marked: ChatMarked | null } | null>(null);
+  // The Directions switch: the next message is explored as a set of routes instead of one image.
+  const [routesOn, setRoutesOn] = useState(false);
   const [error, setError] = useState('');
   const [viewing, setViewing] = useState<Viewing | null>(null);
   const closeViewer = useCallback(() => setViewing(null), []);
@@ -386,21 +492,26 @@ export function ChatStudio(props: {
     img.src = url;
   }
 
-  async function send(raw: string, opts: { action?: 'create' | 'edit'; targetId?: string | null } = {}) {
+  async function send(raw: string, opts: { action?: 'create' | 'edit'; targetId?: string | null; pick?: string } = {}) {
     const message = raw.trim();
     if (sending) return;
     if (!message) return setError('Write a message first.');
     setError('');
-    const usedPhoto = photo;
-    const targetId = opts.targetId !== undefined ? opts.targetId : (target?.id ?? null);
+    // Going with a route is about that route alone: no photo, picked image or marks go with it.
+    const usedPhoto = opts.pick ? null : photo;
+    const targetId = opts.pick ? null : opts.targetId !== undefined ? opts.targetId : (target?.id ?? null);
     // Marks go with the image they were drawn on: the photo, or the picked image when the message is about it.
-    const withMarks = opts.targetId === undefined ? markedNow : null;
+    const withMarks = opts.targetId === undefined && !opts.pick ? markedNow : null;
+    // A set is new images from a brief, so the switch counts only when nothing is being changed.
+    const asSet = routesOn && !opts.action && !opts.pick && !usedPhoto && !targetId;
     setSending({ text: message, photo: usedPhoto?.url ?? null, marked: withMarks });
     setText('');
     try {
       const fields: Record<string, string> = { text: message, styleId: chips.styleId, aspect: chips.aspect, model: chips.model };
       if (targetId && !usedPhoto) fields.targetId = targetId;
       if (opts.action) fields.action = opts.action;
+      else if (asSet) fields.action = 'directions';
+      if (opts.pick) fields.pick = opts.pick;
       if (thread != null) fields.thread = String(thread);
       let init: RequestInit;
       if (usedPhoto) {
@@ -417,10 +528,16 @@ export function ChatStudio(props: {
       const j = (await res.json().catch(() => null)) as (ChatSent & { message?: string }) | null;
       if (!res.ok || !j) {
         setError(j?.message ?? 'Something went wrong. Try again.');
-        if (!opts.action) setText(message);
+        if (!opts.action && !opts.pick) setText(message);
         return;
       }
-      setMessages((list) => [...list, j.user, j.agent]);
+      // After a pick, the route it names is the one the thread follows.
+      setMessages((list) => [
+        ...(opts.pick ? list.map((m) => (m.directions ? { ...m, directions: m.directions.map((d) => ({ ...d, picked: d.creation.id === opts.pick })) } : m)) : list),
+        j.user,
+        j.agent,
+      ]);
+      setRoutesOn(false);
       // This thread moves to the top of the list, or joins it with its first message as the title.
       const sentTo = j.thread ?? thread;
       if (sentTo != null) {
@@ -437,7 +554,7 @@ export function ChatStudio(props: {
       refreshBudget();
     } catch {
       setError('Could not reach the server. Try again.');
-      if (!opts.action) setText(message);
+      if (!opts.action && !opts.pick) setText(message);
     } finally {
       setSending(null);
     }
@@ -476,7 +593,10 @@ export function ChatStudio(props: {
 
 
   const lastAgent = [...messages].reverse().find((m) => m.role === 'agent');
-  const ideas = suggestions.length > 0 ? suggestions : IDEAS.slice(0, 3);
+  // Before the first message, one of the ideas is a brief to explore as routes.
+  const ideas = suggestions.length > 0 ? suggestions : [FIRST_BRIEF, ...IDEAS.slice(0, 2)];
+  // The route the thread follows, if the visitor went with one.
+  const route = messages.flatMap((m) => m.directions ?? []).find((d) => d.picked) ?? null;
   const edit = !!photo || !!target;
   const left = edit && photo ? budget?.photos?.leftUsd : budget?.leftUsd;
   const heroId = [...messages].reverse().find((m) => m.role === 'agent' && m.creation)?.id;
@@ -509,14 +629,25 @@ export function ChatStudio(props: {
               <div className="chat-intro">
                 <h1 className="serif-title">What should we make?</h1>
                 <p>
-                  Describe an image, ask for a change to the last one, or attach a photo with +. Each image goes to the model that suits it, and shows why and how long it
-                  took.
+                  Describe an image, or give a brief and ask for directions to see three routes side by side and go with one. Ask for a change to any image, or attach a
+                  photo with +. Each image goes to the model that suits it, and shows why and how long it took.
                 </p>
               </div>
             )}
             {messages.map((m) =>
               m.role === 'user' ? (
                 <UserTurn key={m.id} text={m.text} photo={m.photo?.thumbUrl ?? null} note={m.note} marked={m.marked ?? null} />
+              ) : m.directions && m.directions.length > 0 ? (
+                <RoutesTurn
+                  key={m.id}
+                  m={m}
+                  routes={m.directions}
+                  targetId={target?.id ?? null}
+                  marks={!photo ? markedNow : null}
+                  busy={!!sending}
+                  onOpen={setViewing}
+                  onGo={(d) => send(`Go with "${d.name}"`, { pick: d.creation.id })}
+                />
               ) : m.creation ? (
                 <ImageTurn
                   key={m.id}
@@ -591,6 +722,9 @@ export function ChatStudio(props: {
             board={board}
             boards={props.boards}
             onBoard={pickBoard}
+            routes={routesOn && !edit}
+            onRoutes={edit ? undefined : setRoutesOn}
+            route={route?.name ?? null}
           />
           {error && (
             <p className="error-text chat-error" role="alert">

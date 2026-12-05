@@ -129,7 +129,7 @@ export class ChatApi extends HttpApiGroup.make('chat')
     OpenApi.annotations({
       title: 'Chat',
       description:
-        'Threads of conversation with the image agent, kept per browser. Each message makes at most one image (a new one or an edit), changes the chips, or gets an answer. A multipart form with an `image` edits that photo. DELETE starts a new thread; `thread` opens or sends to an earlier one.',
+        'Threads of conversation with the image agent, kept per browser. Each message makes at most one image (a new one or an edit) or one set of two to four directions, changes the chips, or gets an answer. `pick` goes with one route of a set, which renders nothing. A multipart form with an `image` edits that photo. DELETE starts a new thread; `thread` opens or sends to an earlier one.',
     }),
   ) {}
 

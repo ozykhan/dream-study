@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { Effect } from 'effect';
 import sharp from 'sharp';
 import { accessToken } from '../src/access';
-import { agentMessages, alternativeFromReply, cleanSubject, fallbackPlan, parseAgentAnswer, planFromAnswer, readsAsChange, styleNamedIn, type AgentContext, type AgentImage } from '../src/agent';
+import { agentMessages, agentSystemPrompt, alternativeFromReply, cleanDirections, cleanSubject, fallbackPlan, parseAgentAnswer, planFromAnswer, readsAsChange, styleNamedIn, type AgentContext, type AgentImage } from '../src/agent';
 import { cropBox, planSize } from '@dream-study/contract/aspect';
 import { CritiqueUnreadable, parseCritique } from '../src/critic';
 import { scoreText } from '../src/evals';
@@ -492,6 +492,82 @@ describe('chat agent answers', () => {
     const p = planFromAnswer(answer({ action: 'edit', prompt: 'Make it night' }), ctx({ lang: 'tr', edits: 'used_up' }));
     assert.equal(p.action, 'answer');
     assert.match(p.reply, /^Bugünün görsel bütçesinde/);
+  });
+
+  const routes = [
+    { name: '"Quiet morning."', idea: 'Soft light — and empty space.', prompt: 'A tea shop poster, pale morning light' },
+    { name: '', idea: '', prompt: 'A tea shop poster, flat colour blocks' },
+    { name: 'No prompt', idea: 'Left out.', prompt: ' ' },
+    { name: 'Night market', idea: 'Warm lamps.', prompt: 'A tea shop poster, lantern light' },
+    { name: 'Paper cut', idea: 'Layered paper.', prompt: 'A tea shop poster, cut paper' },
+    { name: 'One too many', idea: 'Dropped.', prompt: 'A tea shop poster, neon' },
+  ];
+
+  it('cleans a set of directions: routes with a prompt, at most four, each with a name', () => {
+    const p = planFromAnswer(answer({ action: 'directions', directions: routes, reply: 'Four routes.', suggestions: ['Go bolder'] }), ctx({ images: [] }));
+    assert.equal(p.action, 'directions');
+    assert.equal(p.prompt, '');
+    assert.deepEqual(p.directions.map((d) => d.name), ['Quiet morning', 'Route 2', 'Night market', 'Paper cut']);
+    assert.equal(p.directions[0].idea, 'Soft light, and empty space.');
+    assert.deepEqual(p.suggestions, ['Go bolder']);
+    assert.equal(p.alternative, null);
+    assert.equal(cleanDirections([{ name: 'x', idea: '', prompt: 'ab' }]).length, 0);
+  });
+
+  it('makes one image of a set with fewer than two routes, and an edit of a photo whatever was asked', () => {
+    const one = planFromAnswer(answer({ action: 'directions', directions: routes.slice(0, 1) }), ctx({ images: [] }));
+    assert.equal(one.action, 'create');
+    assert.equal(one.prompt, 'A tea shop poster, pale morning light');
+    assert.deepEqual(one.directions, []);
+    const none = planFromAnswer(answer({ action: 'directions', directions: 'three please' }), ctx({ text: 'a tea shop poster', images: [] }));
+    assert.equal(none.action, 'create');
+    assert.equal(none.prompt, 'a tea shop poster');
+    const photo = planFromAnswer(answer({ action: 'directions', directions: routes, prompt: 'Make it a poster' }), ctx({ photo: true, forced: 'directions' }));
+    assert.equal(photo.action, 'edit');
+    assert.deepEqual(photo.directions, []);
+    // The switch is the visitor's choice even when the agent answered with one image.
+    const forced = planFromAnswer(answer({ action: 'create', prompt: 'A tea shop poster', directions: [routes[0], routes[1], routes[3]] }), ctx({ forced: 'directions' }));
+    assert.equal(forced.action, 'directions');
+    assert.equal(forced.directions.length, 3);
+    assert.equal(fallbackPlan(ctx({ forced: 'directions', clicked: image('fox'), text: 'make it a set' })).action, 'create');
+  });
+
+  it('asks which route after an open set unless the change names or clicks one', () => {
+    const images = [image('a'), image('b'), image('c')];
+    const vague = planFromAnswer(answer({ action: 'edit', prompt: 'Make it warmer', alternative: 'create' }), ctx({ images, openSet: true }));
+    assert.equal(vague.action, 'answer');
+    assert.match(vague.reply, /^Which route should change\?/);
+    assert.equal(vague.targetId, null);
+    assert.equal(planFromAnswer(answer({ action: 'edit', prompt: 'Make it warmer', target: 'b' }), ctx({ images, openSet: true })).targetId, 'b');
+    assert.equal(planFromAnswer(answer({ action: 'edit', prompt: 'Make it warmer' }), ctx({ images, openSet: true, clicked: images[0] })).targetId, 'a');
+    // A new image after an open set offers no "edit instead": there is no one image it would mean.
+    assert.equal(planFromAnswer(answer({ action: 'create', prompt: 'A dog', alternative: 'edit' }), ctx({ images, openSet: true })).alternative, null);
+    // With the agent down, a change is not sent to a route at random either.
+    assert.equal(fallbackPlan(ctx({ images, openSet: true, text: 'make it warmer' })).action, 'create');
+  });
+
+  it('tells the agent about sets, the chosen route and the switch', () => {
+    const [system, user] = agentMessages(
+      ctx({
+        forced: 'directions',
+        direction: { name: 'Bold graphic', idea: 'Flat colour blocks.', prompt: 'A tea shop poster, flat colour blocks' },
+        history: [{ role: 'agent', text: 'Three routes.', action: 'directions', image: null, routes: [{ name: 'Quiet morning', id: 'a' }, { name: 'Bold graphic', id: 'b' }] }],
+      }),
+    );
+    assert.match(String(system.content), /- "directions": several routes to choose from/);
+    assert.match(String(system.content), /\n11\. Directions: put three routes in "directions"/);
+    assert.match(String(system.content), /\n12\. Chosen direction: /);
+    assert.match(String(system.content), /"suggestions": \[\], "directions": \[\], "subject": ""/);
+    assert.match(String(user.content), /^Chosen direction: "Bold graphic", Flat colour blocks\.; prompt of its image "A tea shop poster, flat colour blocks"$/m);
+    assert.match(String(user.content), /^The visitor chose: a set of directions$/m);
+    assert.match(String(user.content), /^agent \(directions: route 1 "Quiet morning" is image a; route 2 "Bold graphic" is image b\): Three routes\.$/m);
+    const plain = agentMessages(ctx());
+    assert.doesNotMatch(String(plain[0].content), /12\. Chosen direction/);
+    assert.doesNotMatch(String(plain[1].content), /Chosen direction/);
+    assert.match(String(agentMessages(ctx({ openSet: true }))[1].content), /^Latest image: none picked yet/m);
+    // A marked edit or a photo is never a set.
+    assert.doesNotMatch(agentSystemPrompt(0.4, 'off', true), /11\. Directions/);
+    assert.doesNotMatch(agentSystemPrompt(0.4, 'off', false, false, true), /"directions": \[\]/);
   });
 });
 

@@ -81,6 +81,18 @@ export const REPLIES = {
     en: "I couldn't plan this one, so your words went to the model as you wrote them, for the marked area only.",
     tr: 'Bunu planlayamadım, bu yüzden sözleriniz yalnızca işaretli alan için modele yazdığınız gibi gitti.',
   },
+  pickRoute: {
+    en: 'Which route should change? Tap "Go with this" on one, or name it in your message.',
+    tr: 'Hangi yön değişsin? Birinde "Go with this" düğmesine dokunun ya da mesajınızda adını yazın.',
+  },
+  goingWith: {
+    en: 'Going with "{name}". New images in this thread follow it.',
+    tr: '"{name}" ile devam ediyorum. Bu konuşmadaki yeni görseller onu izleyecek.',
+  },
+  noRoom: {
+    en: "The set couldn't start.",
+    tr: 'Set başlatılamadı.',
+  },
   pickMarkedAgain: {
     en: 'Pick the image you marked again, then send the change.',
     tr: 'İşaretlediğiniz görseli yeniden seçip değişikliği gönderin.',
@@ -88,6 +100,12 @@ export const REPLIES = {
 } as const satisfies Record<string, Record<Lang, string>>;
 
 export const reply = (key: keyof typeof REPLIES, lang: Lang): string => REPLIES[key][lang];
+
+/** The follow-ups offered once the visitor goes with a route. */
+export const AFTER_PICK: Record<Lang, string[]> = {
+  en: ['Three more frames', 'Show a close detail', 'Try it at 16:9'],
+  tr: ['Üç kare daha', 'Yakın bir ayrıntı göster', '16:9 olarak dene'],
+};
 
 /** The parts of a routing reason (router.ts, decide), in Turkish. */
 const REASON_TR: Array<[RegExp, string | ((...m: string[]) => string)]> = [

@@ -259,6 +259,15 @@ export type ChatResearch = typeof ChatResearch.Type;
 export const ChatMarked = Schema.Struct({ image: ImageUrls, width: Schema.Number, height: Schema.Number, marks: Marks });
 export type ChatMarked = typeof ChatMarked.Type;
 
+/** One route of a set of directions: its name, the thought behind it, its image, and whether the thread follows it. */
+export const ChatDirection = Schema.Struct({
+  name: Schema.String,
+  idea: Schema.String,
+  creation: CreationView,
+  picked: Schema.Boolean,
+});
+export type ChatDirection = typeof ChatDirection.Type;
+
 /** One message in the visitor's conversation with the image agent. */
 export const ChatMessageView = Schema.Struct({
   id: Schema.String,
@@ -280,6 +289,11 @@ export const ChatMessageView = Schema.Struct({
   research: Schema.optional(Schema.NullOr(ChatResearch)),
   /** User messages: the marks sent with it, on the image they were drawn on. Optional, so a backend from before marks still fits. */
   marked: Schema.optional(Schema.NullOr(ChatMarked)),
+  /**
+   * Agent messages that explored a brief: the routes, side by side. `action` is "create" for these and
+   * `creation` is null. Optional, so a backend from before directions still fits.
+   */
+  directions: Schema.optional(Schema.NullOr(Schema.Array(ChatDirection))),
 });
 export type ChatMessageView = typeof ChatMessageView.Type;
 

@@ -58,6 +58,11 @@ function mockSubject(text: string): string {
  * edits the latest photo listed under "Photos sent earlier".
  * A message about "the aesthetics of <Name>" asks for a web search when search is available; with
  * results in hand, the prompt is built from their traits ([agent-garbage-after-search] answers prose instead).
+ * A message that asks for directions, routes, options, takes, concepts or frames (or the state line
+ * "The visitor chose: a set of directions") gets a set of three routes, or the number it names;
+ * [agent-one-route] answers with one route, and [agent-unsafe-route] makes the second one a prompt the
+ * word rules block. With a "Chosen direction" line, prompts end in "in the route <name>". After an
+ * open set, a change edits the route it names ("the second one") or leaves the target null.
  */
 export function fakeAgent(content: string): string {
   const text = content.match(/New message:\n<<<\n([\s\S]*?)\n>>>/)?.[1] ?? content;
@@ -71,6 +76,12 @@ export function fakeAgent(content: string): string {
   const earlierPhotos = [...(content.match(/^Photos sent earlier: (.*)$/m)?.[1] ?? '').matchAll(/photo (photo-\d+) the visitor sent/g)].map((m) => m[1]);
   const marked = /^Marked area: /m.test(content);
   const lower = text.toLowerCase();
+  const forcedSet = /^The visitor chose: a set of directions/m.test(content);
+  const chosenRoute = content.match(/^Chosen direction: "([^"]+)"/m)?.[1] ?? null;
+  const openSet = /^Latest image: none picked yet/m.test(content);
+  // The routes of the latest set, from the conversation: route 1 "Name" is image <id>.
+  const setLine = [...content.matchAll(/^agent \(directions: (.*?)\): /gm)].pop()?.[1] ?? '';
+  const setIds = [...setLine.matchAll(/route \d+ "[^"]*" is image (\S+?)(?:;|$)/g)].map((m) => m[1]);
   if (text.includes('[agent-garbage]')) return 'Sure! I will make a lovely picture of that for you.';
 
   const settings: Record<string, string> = {};
@@ -130,6 +141,43 @@ export function fakeAgent(content: string): string {
     });
   }
   const editWords = /^(make|add|turn|change|give|remove|put|now make|zoom|swap)\b/i;
+  if (!photo && (forcedSet || /\b(directions|routes|options|takes|concepts|frames)\b/.test(lower))) {
+    const brief = text
+      .replace(/\[[^\]]+\]/g, '')
+      .replace(/^(?:give me |show me |explore )?(?:two|three|four|a few|some|\d)?\s*(?:more\s+)?(?:directions|routes|options|takes|concepts|frames)\s*(?:for|on|of)?\s*/i, '')
+      .trim();
+    const subject = brief || (chosenRoute ? 'the same subject' : 'an image');
+    const count = text.includes('[agent-one-route]') ? 1 : /\btwo\b|\b2\b/.test(lower) ? 2 : /\bfour\b|\b4\b/.test(lower) ? 4 : 3;
+    const tags = text.match(/\[[^\]]+\]/g)?.filter((m) => !m.startsWith('[agent-')).join(' ') ?? '';
+    const routes = chosenRoute
+      ? [
+          { name: 'Wide scene', idea: 'The whole setting, with room for a headline.', look: 'wide establishing shot' },
+          { name: 'Close detail', idea: 'One texture, close enough to touch.', look: 'macro detail, shallow focus' },
+          { name: 'In use', idea: 'A hand brings it into daily life.', look: 'candid lifestyle moment' },
+          { name: 'From above', idea: 'A calm flat lay.', look: 'top-down flat lay' },
+        ]
+      : [
+          { name: 'Quiet morning', idea: 'Soft light and empty space make it feel calm.', look: 'pale morning light, generous negative space' },
+          { name: 'Bold graphic', idea: 'Flat colour blocks make it read from across the street.', look: 'flat colour blocks, hard shadows' },
+          { name: 'Night market', idea: 'Warm lamps and a crowd make it feel alive.', look: 'warm lantern light, busy street at night' },
+          { name: 'Paper cut', idea: 'Layered paper makes it feel handmade.', look: 'layered cut paper, soft studio light' },
+        ];
+    const paletteLine = content.match(/^Palette: ([^(\n]+?) \(lean on/m)?.[1] ?? null;
+    return answer('directions', {
+      reply: chosenRoute ? `Three frames of ${chosenRoute}.` : 'Three routes: one calm, one graphic, one busy.',
+      suggestions: ['Three bolder routes', 'Try them at 16:9', 'Make them warmer'],
+      directions: routes.slice(0, count).map((r, i) => ({
+        name: r.name,
+        idea: r.idea,
+        prompt: `${subject}, ${r.look}${text.includes('[agent-unsafe-route]') && i === 1 ? ', nude figure study' : ''}${chosenRoute ? `, in the route ${chosenRoute}` : ''}${paletteLine ? `, ${paletteLine} palette` : ''}${tags ? ` ${tags}` : ''}`,
+      })),
+    });
+  }
+  if (openSet && !clicked && !photo && editWords.test(text.trim())) {
+    // A change after a set nobody picked from: the route it names, or none.
+    const nth = /\bfirst\b/.test(lower) ? 0 : /\bsecond\b/.test(lower) ? 1 : /\bthird\b/.test(lower) ? 2 : -1;
+    return answer('edit', { prompt: `${text.replace(/\[[^\]]+\]/g, '').trim()}, keep everything else the same`, target: nth >= 0 ? (setIds[nth] ?? null) : null, suggestions, subject: '' });
+  }
   if (photo || ((clicked || latest) && editWords.test(text.trim()))) {
     return answer('edit', {
       prompt: `${text.replace(/\[[^\]]+\]/g, '').trim()}, keep everything else the same${text.match(/\[[^\]]+\]/g)?.join(' ') ?? ''}`,
@@ -158,7 +206,9 @@ export function fakeAgent(content: string): string {
   }
   const searchFor = canSearch && look ? `${look[1]} film visual style${text.match(/\[(search-[a-z-]+)\]/)?.[1] ? ` ${text.match(/\[(search-[a-z-]+)\]/)![1]}` : ''}` : null;
   return answer('create', {
-    prompt: text.includes('[agent-unsafe]') ? `${words}, nude figure study` : `${words}, soft natural light, rich detail${boardBits?.look ?? ''}${markers ? ` ${markers}` : ''}`,
+    prompt: text.includes('[agent-unsafe]')
+      ? `${words}, nude figure study`
+      : `${words}, soft natural light, rich detail${chosenRoute ? `, in the route ${chosenRoute}` : ''}${boardBits?.look ?? ''}${markers ? ` ${markers}` : ''}`,
     alternative: latest ? 'edit' : null,
     reply: latest
       ? `A new image rather than an edit, since this isn't a change to the ${content.match(/^Latest image: image \S+ \("([^"]+)"/m)?.[1] ?? 'last image'}.`

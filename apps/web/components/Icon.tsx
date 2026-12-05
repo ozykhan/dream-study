@@ -179,6 +179,13 @@ const PATHS = {
     </>
   ),
   check: <path d="M20 6 9 17l-5-5" />,
+  columns: (
+    <>
+      <rect x="3" y="5" width="5" height="14" rx="1" />
+      <rect x="9.5" y="5" width="5" height="14" rx="1" />
+      <rect x="16" y="5" width="5" height="14" rx="1" />
+    </>
+  ),
   board: (
     <>
       <rect width="7" height="9" x="3" y="3" rx="1" />

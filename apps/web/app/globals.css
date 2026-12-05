@@ -2684,6 +2684,146 @@ html[data-rail-closed] .rail {
   background: var(--accent-glow);
 }
 
+/* A set of directions: the routes of one brief side by side, each in its own shape. */
+.turn-set {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.route-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--n, 3), minmax(0, 280px));
+  gap: 18px;
+  align-items: start;
+}
+.route {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: opacity 200ms ease;
+}
+.route .turn-img {
+  width: 100%;
+  height: auto;
+  max-width: none;
+  aspect-ratio: var(--r, 1);
+}
+/* Once the visitor goes with a route, the others step back. */
+.route-grid[data-chosen] .route:not([data-picked]) {
+  opacity: 0.5;
+}
+.route-grid[data-chosen] .route:not([data-picked]):hover,
+.route-grid[data-chosen] .route:not([data-picked]):focus-within {
+  opacity: 1;
+}
+.route[data-picked] .turn-img {
+  border-color: var(--accent-hover);
+  box-shadow: 0 14px 44px var(--accent-glow);
+}
+.route-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.route-n {
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--faint);
+}
+.route-name {
+  margin: -4px 0 0;
+  font-family: var(--serif);
+  font-style: italic;
+  font-weight: 400;
+  font-size: 22px;
+  line-height: 26px;
+  letter-spacing: -0.3px;
+  overflow-wrap: anywhere;
+}
+.route-idea {
+  /* Two lines, so a short idea leaves the rows under it level with its neighbours. */
+  min-height: 38px;
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--muted);
+}
+.route-why {
+  display: block;
+  margin-top: 8px;
+  color: var(--faint);
+}
+.route-go,
+.route-chosen {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-btn);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 16px;
+}
+.route-go {
+  margin-top: 2px;
+  border: 1px solid rgb(108 60 233 / 0.55);
+  background: transparent;
+  color: var(--accent-ink);
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease;
+}
+.route-go:hover:not(:disabled) {
+  border-color: var(--accent-hover);
+  background: var(--accent-soft);
+}
+.route-go:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.route-chosen {
+  margin-top: 2px;
+  padding: 0;
+  color: var(--accent-text);
+}
+/* The Directions switch in the bar, and the route the thread follows above the input. */
+.bar-chip.bar-toggle[aria-pressed='true'] {
+  border-color: var(--accent-hover);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.bar-chip.bar-toggle:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.bar-target.bar-route {
+  padding-right: 10px;
+}
+@media (max-width: 640px) {
+  /* On phones the routes sit in one row that scrolls sideways, each most of the screen wide. */
+  .route-grid {
+    display: flex;
+    gap: 12px;
+    margin: 0 -16px;
+    padding: 0 16px 4px;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+  .route {
+    flex: 0 0 74%;
+    scroll-snap-align: center;
+  }
+  .route .turn-img {
+    height: auto;
+    width: 100%;
+    max-width: none;
+  }
+}
+
 /* Follow-ups for the latest image, at the end of the thread. */
 .chat-ideas {
   flex-shrink: 0;

@@ -43,7 +43,8 @@ export const LabBody = Schema.Struct({
 export const EnhanceBody = Schema.Struct({ prompt });
 
 /** What a chat message can do on its own. `settings` and `answer` render nothing. */
-export const ChatAction = Schema.Literals(['create', 'edit', 'settings', 'answer']);
+/** What the agent did with a message. "directions" is a set of routes side by side, each its own image. */
+export const ChatAction = Schema.Literals(['create', 'edit', 'settings', 'answer', 'directions']);
 export type ChatAction = typeof ChatAction.Type;
 
 const message = Trimmed.pipe(
@@ -54,7 +55,9 @@ const message = Trimmed.pipe(
 
 /**
  * One chat message with the chips as they are. `targetId` is an earlier image the visitor
- * clicked; `action` is set by the one-tap "instead" button, to make the agent take the other reading.
+ * clicked; `action` is set by the one-tap "instead" button, to make the agent take the other reading,
+ * or by the Directions switch, to ask for a set of routes. `pick` goes with one route of an earlier
+ * set (its image's creation id): nothing is rendered, and the thread follows that route from then on.
  */
 export const ChatBody = Schema.Struct({
   text: message,
@@ -62,7 +65,8 @@ export const ChatBody = Schema.Struct({
   aspect,
   model: Schema.Literals(['auto', 'fast', 'best']).pipe(Schema.withDecodingDefault(Effect.succeed('auto' as const))),
   targetId: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(80)))),
-  action: Schema.optional(Schema.NullOr(Schema.Literals(['create', 'edit']))),
+  action: Schema.optional(Schema.NullOr(Schema.Literals(['create', 'edit', 'directions']))),
+  pick: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(80)))),
   /** The thread the message goes to (a ChatView's `thread`, as text); the visitor's latest thread when missing. */
   thread: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(12)))),
   /** Marks on the clicked image or the attached photo: the change goes only there. */

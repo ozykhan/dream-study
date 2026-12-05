@@ -4,6 +4,10 @@
 // then makes at most one image through the same path as the Create button: createCreation, so
 // routing, the classifier's safety check, the caps and Jobs all apply as before. When the agent
 // asks for a web search, the server runs one (search.ts) and asks the agent again with the results.
+// The one exception to "one image" is a set of directions: two to four routes of one brief, each
+// its own creation through the same path, with the limits checked for the whole set first. Going
+// with a route (`pick`) renders nothing and calls no model: it is stored on the message, and the
+// agent is told the route with every later message in the thread.
 
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, max } from 'drizzle-orm';
@@ -19,6 +23,7 @@ import { createCreation, estimateFor, imagesOff, photosEnabled, spendFor, type M
 import {
   AGENT_ESTIMATE_USD,
   AGENT_HISTORY,
+  DIRECTIONS,
   fallbackPlan,
   refusedPlan,
   runAgent,
@@ -36,7 +41,7 @@ import { query } from '../db';
 import { chatMessages, creations, images as imagesTable, type ChatMessage, type ChatMeta, type ChatSettings, type Creation } from '../db/schema';
 import { refuse, type Refusal } from '../errors';
 import { imageUrls, previewUri } from '../images';
-import { threadLang } from '../lang';
+import { AFTER_PICK, reply as replyIn, threadLang } from '../lang';
 import { getCreation } from '../queries';
 import { blockedMessage, checkPromptRules } from '../safety';
 import { ChatBody, decodeBody } from '../schemas';
@@ -76,6 +81,30 @@ const listThreads = Effect.fn('listThreads')(function* (visitorId: string) {
     (r): ChatThread => ({ id: r.id, title: titles.get(r.id) || 'Untitled', updatedAt: (r.updatedAt instanceof Date ? r.updatedAt : new Date(String(r.updatedAt))).toISOString() }),
   );
 });
+
+/** The creations a row started: its one image, or the images of its set of directions. */
+const startedBy = (r: ChatMessage): string[] => [...(r.creationId ? [r.creationId] : []), ...(r.meta?.directions?.map((d) => d.creationId) ?? [])];
+
+type Route = { creationId: string; name: string; idea: string };
+
+/** A route of one of the conversation's sets, by its image. */
+const routeOf = (rows: ChatMessage[], creationId: string): Route | null => rows.flatMap((r) => (r.role === 'agent' ? (r.meta?.directions ?? []) : [])).find((d) => d.creationId === creationId) ?? null;
+
+/** The route the thread follows: the one the visitor's latest pick names, or null. */
+function chosenRoute(rows: ChatMessage[]): Route | null {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const pick = rows[i].role === 'user' ? rows[i].meta?.pick : undefined;
+    if (pick) return routeOf(rows, pick);
+  }
+  return null;
+}
+
+/** Whether the thread's latest images are a set of directions with no route picked from it. */
+function openSet(rows: ChatMessage[], chosen: Route | null): boolean {
+  const last = [...rows].reverse().find((r) => r.role === 'agent' && startedBy(r).length > 0);
+  const set = last?.meta?.directions;
+  return !!set && set.length > 0 && !set.some((d) => d.creationId === chosen?.creationId);
+}
 
 const creationsById = (ids: string[]) =>
   ids.length === 0
@@ -134,8 +163,11 @@ const conversationPhotos = Effect.fn('conversationPhotos')(function* (rows: Chat
 
 /** The settings line under a user message, from the reply to it. */
 function noteFor(reply: ChatMessage | undefined, subjects: Map<string, string>, marked: boolean): string | null {
-  if (!reply?.creationId || !reply.settings) return null;
+  if (!reply?.settings) return null;
+  const set = reply.meta?.directions?.length ?? 0;
+  if (!reply.creationId && set === 0) return null;
   const style = getStyle(reply.settings.styleId);
+  if (set > 0) return `${set} ${set === 1 ? 'direction' : 'directions'} · ${style.name} · ${reply.settings.aspect} · ${MODEL_WORD[reply.settings.model] ?? 'Auto'}`;
   if (reply.action === 'edit') {
     const target = reply.meta?.targetId ? `the ${subjects.get(reply.meta.targetId) || 'earlier image'}` : 'your photo';
     if (marked) return `Edit of ${target} · marked area`;
@@ -152,9 +184,13 @@ function markedView(m: ChatMeta['marked']): ChatMessageView['marked'] {
 
 /** The pages' view of a conversation. */
 const chatViews = Effect.fn('chatViews')(function* (rows: ChatMessage[], visitorId: string) {
-  const byId = yield* creationsById(rows.flatMap((r) => (r.creationId ? [r.creationId] : [])));
+  const byId = yield* creationsById(rows.flatMap(startedBy));
   const subjects = new Map<string, string>();
-  for (const r of rows) if (r.creationId) subjects.set(r.creationId, r.meta?.subject || subjectFromPrompt(byId.get(r.creationId)?.prompt ?? ''));
+  for (const r of rows) {
+    if (r.creationId) subjects.set(r.creationId, r.meta?.subject || subjectFromPrompt(byId.get(r.creationId)?.prompt ?? ''));
+    for (const d of r.meta?.directions ?? []) subjects.set(d.creationId, d.name);
+  }
+  const chosen = chosenRoute(rows);
   const replies = new Map(rows.filter((r) => r.role === 'agent' && r.meta?.replyTo).map((r) => [r.meta!.replyTo!, r]));
   const texts = new Map(rows.filter((r) => r.role === 'user').map((r) => [r.id, r.text]));
 
@@ -163,12 +199,21 @@ const chatViews = Effect.fn('chatViews')(function* (rows: ChatMessage[], visitor
       const c = r.creationId ? byId.get(r.creationId) : undefined;
       const alt = r.role === 'agent' ? r.meta?.alternative : null;
       const altTarget = r.meta?.alternativeTargetId ?? null;
+      const set = r.role === 'agent' ? (r.meta?.directions ?? []) : [];
+      const directions = yield* Effect.forEach(set, (d) =>
+        Effect.gen(function* () {
+          const made = byId.get(d.creationId);
+          return made ? [{ name: d.name, idea: d.idea, creation: yield* creationView(made, visitorId), picked: chosen?.creationId === d.creationId }] : [];
+        }),
+      ).pipe(Effect.map((list) => list.flat()));
+      // A set reads as "create" to pages from before directions, which only know the four actions.
+      const action = r.role === 'agent' ? (r.action === 'directions' ? 'create' : (r.action ?? null)) : null;
       return {
         id: r.id,
         role: r.role === 'user' ? 'user' : 'agent',
         text: r.text,
         createdAt: r.createdAt.toISOString(),
-        action: r.role === 'agent' ? (r.action ?? null) : null,
+        action,
         note: r.role === 'user' ? noteFor(replies.get(r.id), subjects, !!r.meta?.marked) : null,
         photo: r.role === 'user' ? imageUrls(r.meta?.photoImageId ?? null) : null,
         marked: r.role === 'user' ? markedView(r.meta?.marked) : null,
@@ -184,6 +229,7 @@ const chatViews = Effect.fn('chatViews')(function* (rows: ChatMessage[], visitor
                 targetId: alt === 'edit' ? altTarget : null,
               }
             : null,
+        directions: directions.length > 0 ? directions : null,
       } satisfies ChatMessageView;
     }),
   );
@@ -193,7 +239,7 @@ const chatViews = Effect.fn('chatViews')(function* (rows: ChatMessage[], visitor
 function currentSuggestions(rows: ChatMessage[]): string[] {
   for (let i = rows.length - 1; i >= 0; i--) {
     const r = rows[i];
-    if (r.role === 'agent' && r.creationId && r.suggestions && r.suggestions.length > 0) return r.suggestions;
+    if (r.role === 'agent' && r.suggestions && r.suggestions.length > 0) return r.suggestions;
   }
   return [];
 }
@@ -228,10 +274,15 @@ const editsState = Effect.fn('editsState')(function* (who: Who, model: ChatChips
   );
 });
 
-/** What a message can spend at most before the agent has picked: the agent calls (two with a search) and the image it may start. */
-function messageSpend(model: ChatChips['model'], photo: boolean, search: SearchState, marked: Marked | null) {
-  const image = spendFor(model, photo || !!marked, marked);
-  return { ...image, singular: (image.singular ?? 0) + AGENT_ESTIMATE_USD * (search === 'open' ? 2 : 1) };
+/** What `n` renders can cost at most, per provider. */
+function times(spend: ReturnType<typeof spendFor>, n: number) {
+  return { fal: (spend.fal ?? 0) * n, singular: (spend.singular ?? 0) * n };
+}
+
+/** What a message can spend at most before the agent has picked: the agent calls (two with a search) and the images it may start. */
+function messageSpend(model: ChatChips['model'], photo: boolean, search: SearchState, marked: Marked | null, images = 1) {
+  const image = times(spendFor(model, photo || !!marked, marked), images);
+  return { ...image, singular: image.singular + AGENT_ESTIMATE_USD * (search === 'open' ? 2 : 1) };
 }
 
 /** The `marks` field of a form, as JSON; missing is null. */
@@ -305,6 +356,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                   model: field(form.model),
                   targetId: field(form.targetId) ?? null,
                   action: field(form.action) ?? null,
+                  pick: null,
                   thread: field(form.thread) ?? null,
                   marks: yield* readMarksField(field(form.marks)),
                 })
@@ -318,11 +370,56 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
             if (marks && !photo && !body.targetId) return yield* refuse(400, 'invalid', 'Pick the image the marks are on.');
             const marked: Marked | null = marks ? { segments: pointCount(marks) } : null;
 
-            // 1. Every limit first, counting the image the message might start, so a refused message spends nothing.
+            // 1. Every limit first, counting the images the message might start, so a refused message spends nothing.
             yield* checkMessageLimit(who.visitorId);
+
+            // Going with a route: no model is called and nothing is rendered.
+            if (body.pick && !photo) {
+              const conversation = yield* pickConversation(who.visitorId, body.thread);
+              const before = yield* conversationRows(who.visitorId, conversation);
+              const route = routeOf(before, body.pick);
+              if (!route) return yield* refuse(404, 'not_found', 'No such direction to go with.');
+              const lang = threadLang('', before.filter((r) => r.role === 'user' && !r.meta?.pick).map((r) => r.text));
+              const userRow = {
+                id: randomUUID(),
+                visitorId: who.visitorId,
+                conversation,
+                role: 'user' as const,
+                text: `Go with "${route.name}"`,
+                settings: chips satisfies ChatSettings,
+                meta: { pick: route.creationId } satisfies ChatMeta,
+              };
+              const agentRow = {
+                id: randomUUID(),
+                visitorId: who.visitorId,
+                conversation,
+                role: 'agent' as const,
+                text: replyIn('goingWith', lang).replace('{name}', route.name),
+                action: 'answer' as const,
+                creationId: null,
+                settings: chips satisfies ChatSettings,
+                suggestions: AFTER_PICK[lang],
+                meta: { replyTo: userRow.id, chips } satisfies ChatMeta,
+              };
+              yield* query((db) => db.insert(chatMessages).values(userRow));
+              yield* query((db) => db.insert(chatMessages).values(agentRow));
+              const all = yield* conversationRows(who.visitorId, conversation);
+              const views = yield* chatViews(all, who.visitorId);
+              return {
+                user: views.find((v) => v.id === userRow.id)!,
+                agent: views.find((v) => v.id === agentRow.id)!,
+                creationId: null,
+                chips,
+                suggestions: currentSuggestions(all),
+                thread: conversation,
+              };
+            }
+
             const clicked = body.targetId && !photo ? yield* clickedImage(body.targetId, who.visitorId) : null;
             const search = yield* searchState(who.visitorId);
-            yield* checkLimits({ ...who, spend: messageSpend(chips.model, photo, search, marked), images: 1 });
+            // A set asked for with the Directions switch is counted whole before the agent is called.
+            const asked = body.action === 'directions' && !photo && !marks ? DIRECTIONS : 1;
+            yield* checkLimits({ ...who, spend: messageSpend(chips.model, photo, search, marked, asked), images: asked });
             const stored = photo ? yield* storeUpload(photoBytes, 'photo') : null;
             // The image the marks are on, with its size.
             const markedOn = marks
@@ -352,15 +449,29 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
 
             // 3. The agent, unless the word rules turn the message down first (then nothing is spent).
             const rows = yield* conversationRows(who.visitorId, conversation);
-            const byId = yield* creationsById([...rows.flatMap((r) => (r.creationId ? [r.creationId] : [])), ...(clicked ? [clicked.id] : [])]);
+            const byId = yield* creationsById([...rows.flatMap(startedBy), ...(clicked ? [clicked.id] : [])]);
+            // The route the thread follows, and whether the latest images are a set still waiting for a pick.
+            const chosen = chosenRoute(rows);
+            const waiting = openSet(rows, chosen);
             // Photos sent before this message; the one sent with it is the photo being edited.
             const photoOf = yield* conversationPhotos(rows.filter((r) => r.id !== userRow.id));
-            const images = rows.flatMap((r) => {
+            const listed = rows.flatMap((r) => {
               const p = photoOf.get(r.id);
               if (p) return [p];
               const c = r.creationId ? byId.get(r.creationId) : undefined;
-              return c && c.visitorId === who.visitorId ? [agentImage(c, r.meta?.subject)] : [];
+              if (c) return c.visitorId === who.visitorId ? [agentImage(c, r.meta?.subject)] : [];
+              // A set's images, with the route the visitor went with last, so "the latest image" is that one.
+              const set = [...(r.meta?.directions ?? [])].sort((a, b) => Number(a.creationId === chosen?.creationId) - Number(b.creationId === chosen?.creationId));
+              return set.flatMap((d) => {
+                const made = byId.get(d.creationId);
+                return made && made.visitorId === who.visitorId ? [agentImage(made, d.name)] : [];
+              });
             });
+            // A route picked after the thread's last image is the latest one again: "make it night" then means it.
+            const lastPick = rows.findLastIndex((r) => r.role === 'user' && !!r.meta?.pick);
+            const lastImage = rows.findLastIndex((r) => r.role === 'agent' && startedBy(r).length > 0);
+            const again = chosen && lastPick > lastImage ? listed.find((i) => i.id === chosen.creationId) : undefined;
+            const images = again ? [...listed.filter((i) => i !== again), again] : listed;
             const imageFor = new Map(images.map((i) => [i.id, i]));
             const clickedView = clicked ? (imageFor.get(clicked.id) ?? agentImage(clicked, undefined)) : null;
             // A short message ("Gece mavisine çevir") takes the language of the visitor's earlier ones.
@@ -381,7 +492,13 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                 .map((r) =>
                   r.role === 'user'
                     ? { role: 'user', text: r.text, photo: !!r.meta?.photoImageId, photoImage: photoOf.get(r.id) ?? null }
-                    : { role: 'agent', text: r.text, action: r.action ?? null, image: r.creationId ? (imageFor.get(r.creationId) ?? null) : null },
+                    : {
+                        role: 'agent',
+                        text: r.text,
+                        action: r.action ?? null,
+                        image: r.creationId ? (imageFor.get(r.creationId) ?? null) : null,
+                        routes: (r.meta?.directions ?? []).map((d) => ({ name: d.name, id: d.creationId })),
+                      },
                 );
               const hasEditable = images.some((i) => i.ready) || !!clickedView;
               const linked = yield* threadBoard(who.visitorId, conversation);
@@ -402,6 +519,8 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                 search: marks ? 'off' : search,
                 research: null,
                 board: linked ? yield* boardBrief(linked) : null,
+                direction: chosen ? { name: chosen.name, idea: chosen.idea, prompt: byId.get(chosen.creationId)?.prompt ?? '' } : null,
+                openSet: waiting && !clicked,
                 marks: marks && markedOn ? { described: describeMarks(marks, markedOn.width / markedOn.height), points: pointCount(marks) } : null,
               };
               plan = yield* runAgent(ctx).pipe(
@@ -481,9 +600,39 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
               }
             }
 
+            // 4b. A set of directions: each route is its own image through the same path. The limits are
+            // checked for the whole set first, so a set never starts in part because a cap ran out midway.
+            const routes: Route[] = [];
+            if (action === 'directions') {
+              const aspect: AspectId = plan.named.aspect ?? chips.aspect;
+              used.aspect = aspect;
+              const full = yield* checkLimits({ ...who, spend: times(spendFor(used.model, false), plan.directions.length), images: plan.directions.length }).pipe(
+                Effect.as<Refusal | null>(null),
+                Effect.catchTag('Refusal', (r) => Effect.succeed<Refusal | null>(r)),
+              );
+              let refused: Refusal | null = full;
+              if (!full) {
+                const started = yield* Effect.forEach(plan.directions, (d) =>
+                  createCreation({ prompt: d.prompt, styleId: used.styleId, aspect, choice: used.model, lang: plan.lang ?? lang }, who).pipe(
+                    Effect.map((id): Route | Refusal => ({ creationId: id, name: d.name, idea: d.idea })),
+                    // A route the word rules or a limit turn down is left out; the others still render.
+                    Effect.catchTag('Refusal', (r) => Effect.succeed<Route | Refusal>(r)),
+                  ),
+                );
+                for (const s of started) {
+                  if ('creationId' in s) routes.push(s);
+                  else refused = s;
+                }
+              }
+              if (routes.length === 0) {
+                action = 'answer';
+                reply = refused?.message ?? replyIn('noRoom', plan.lang ?? lang);
+              }
+            }
+
             // 5. The agent message.
             const chipsAfter: ChipsView = { ...chips, ...plan.named };
-            const renders = !!creationId;
+            const renders = !!creationId || routes.length > 0;
             const agentRow = {
               id: randomUUID(),
               visitorId: who.visitorId,
@@ -497,7 +646,8 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
               meta: {
                 replyTo: userRow.id,
                 chips: chipsAfter,
-                ...(renders ? { subject: plan.subject, targetId: action === 'edit' ? (target?.id ?? null) : null } : {}),
+                ...(creationId ? { subject: plan.subject, targetId: action === 'edit' ? (target?.id ?? null) : null } : {}),
+                ...(routes.length > 0 ? { directions: routes } : {}),
                 ...(renders && plan.alternative ? { alternative: plan.alternative.action, alternativeTargetId: plan.alternative.targetId } : {}),
                 ...(plan.fallback ? { fallback: true } : {}),
                 ...(research ? { research } : {}),

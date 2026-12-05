@@ -290,6 +290,10 @@ export type ChatMeta = {
   research?: { query: string; sources: Array<{ title: string; url: string }> };
   /** User rows: the marks sent with the message, and the image they were drawn on. */
   marked?: { imageId: string; width: number; height: number; marks: Marks };
+  /** Agent rows that explored a brief: the routes, each with the image it started (a creation id). */
+  directions?: Array<{ creationId: string; name: string; idea: string }>;
+  /** User rows: the route this message went with (the creation id of one image of an earlier set). */
+  pick?: string;
 };
 
 // The contract names these, since the API sends them; the tables store them as text.
