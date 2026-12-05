@@ -3363,3 +3363,243 @@ html[data-rail-closed] .rail {
     padding: 10px 10px max(10px, env(safe-area-inset-bottom));
   }
 }
+
+/* ---------- marks: the part of an image a message changes ---------- */
+
+/* The marks over an image, drawn in its own pixels; the box around it has the image's shape. */
+.marks-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.bubble-marked {
+  position: relative;
+  display: block;
+  width: min(180px, calc(120px * var(--r, 1)));
+  aspect-ratio: var(--r, 1);
+  border-radius: 10px;
+  overflow: hidden;
+  margin-bottom: 8px;
+  background: var(--bg);
+}
+.bubble-marked img {
+  width: 100%;
+  height: 100%;
+}
+
+/* Above the input: what the next message changes, and its marks. */
+.bar-tags {
+  align-self: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.bar-mark,
+.bar-mark-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+}
+.bar-mark {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px dashed var(--border-2);
+  background: transparent;
+  color: var(--muted);
+  transition: color 150ms ease, border-color 150ms ease;
+}
+.bar-mark:hover {
+  color: var(--text);
+  border-color: var(--accent-hover);
+}
+.bar-target .bar-mark-edit {
+  width: auto;
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--text);
+  font-weight: 600;
+}
+.bar-target .bar-mark-edit:hover {
+  text-decoration: underline;
+}
+
+/* The mark editor: the image as large as the window allows, the tools along the bottom. */
+.mark-editor {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  background: rgb(3 0 3 / 0.94);
+  backdrop-filter: blur(12px);
+}
+.mark-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 20px;
+}
+.mark-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.mark-title strong {
+  font-size: 15px;
+}
+.mark-title span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.mark-close {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+.mark-stage {
+  flex: 1;
+  min-height: 0;
+  margin: 0 20px;
+  display: grid;
+  place-items: center;
+}
+.mark-canvas {
+  position: relative;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 24px 80px rgb(0 0 0 / 0.7);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.mark-canvas img {
+  width: 100%;
+  height: 100%;
+  -webkit-user-drag: none;
+}
+.mark-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+.mark-input[data-tool='brush'] {
+  cursor: none;
+}
+.mark-tools {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 14px;
+  padding: 14px 20px calc(14px + env(safe-area-inset-bottom));
+}
+.mark-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.mark-group[data-hidden] {
+  visibility: hidden;
+}
+.mark-tool,
+.mark-size {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: color 150ms ease, background 150ms ease;
+}
+.mark-tool {
+  padding: 0 12px;
+}
+.mark-size {
+  width: 34px;
+}
+.mark-size span {
+  display: block;
+  border-radius: 999px;
+  background: currentColor;
+}
+.mark-tool:hover:not(:disabled),
+.mark-size:hover {
+  color: var(--text);
+}
+.mark-tool[aria-pressed='true'],
+.mark-size[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.mark-tool:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.mark-actions {
+  display: flex;
+  gap: 8px;
+}
+.mark-actions .btn {
+  min-height: 34px;
+  padding: 5px 16px;
+}
+@media (min-width: 900px) {
+  .mark-actions {
+    margin-left: 20px;
+  }
+}
+@media (max-width: 640px) {
+  .mark-head {
+    padding: 10px 14px;
+  }
+  .mark-stage {
+    margin: 0 10px;
+  }
+  .mark-tools {
+    padding: 10px 10px calc(10px + env(safe-area-inset-bottom));
+    gap: 8px;
+  }
+  .mark-tool span {
+    display: none;
+  }
+  .mark-tool {
+    padding: 0 10px;
+  }
+  .mark-sizes[data-hidden] {
+    display: none;
+  }
+  .mark-actions {
+    width: 100%;
+  }
+  .mark-actions .btn {
+    flex: 1;
+    min-height: 42px;
+  }
+}

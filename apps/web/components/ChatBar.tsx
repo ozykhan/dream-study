@@ -2,18 +2,20 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ASPECTS, type AspectId } from '@dream-study/contract/aspect';
-import { EDIT_MODELS, formatUsd, IMAGE_MODELS } from '@dream-study/contract/models';
+import { EDIT_MODELS, formatUsd, IMAGE_MODELS, MASK_MODELS } from '@dream-study/contract/models';
 import { STYLES } from '@dream-study/contract/styles';
 import { Icon } from './Icon';
 
 export type Choice = 'auto' | 'fast' | 'best';
 export type Chips = { styleId: string; aspect: AspectId; model: Choice };
-export type Photo = { file: File; url: string };
+export type Photo = { file: File; url: string; width: number; height: number };
 
 const fast = IMAGE_MODELS['flux-2-dev'];
 const best = IMAGE_MODELS['gpt-image-2'];
 const fastEdit = EDIT_MODELS['flux-2-edit'];
 const bestEdit = EDIT_MODELS['nano-banana-2-edit'];
+const fastMask = MASK_MODELS['flux-fill-pro'];
+const bestMask = MASK_MODELS['gpt-image-2-mask'];
 
 /** The styles shown before "more styles". */
 const FIRST_STYLES = 8;
@@ -24,9 +26,9 @@ export const MODEL_OPTIONS: Array<{ id: Choice; label: string; chip: string; hin
   { id: 'best', label: 'Best', chip: 'Best', hint: `Always ${best.label}, about ${best.measuredSeconds[0]} to ${best.measuredSeconds[1]} s, ${formatUsd(best.pricePerImageUsd)}` },
 ];
 
-/** The spend line under the bar: what the next image costs on each model, for a new image or an edit. */
-export function PriceLine({ model, edit }: { model: Choice; edit: boolean }) {
-  const [f, b] = edit ? [fastEdit, bestEdit] : [fast, best];
+/** The spend line under the bar: what the next image costs on each model, for a new image, an edit or an edit of a marked area. */
+export function PriceLine({ model, edit, marked = false }: { model: Choice; edit: boolean; marked?: boolean }) {
+  const [f, b] = marked ? [fastMask, bestMask] : edit ? [fastEdit, bestEdit] : [fast, best];
   const usd = (n: number) => <span className="cost">{formatUsd(n)}</span>;
   if (model === 'fast')
     return (
@@ -42,7 +44,7 @@ export function PriceLine({ model, edit }: { model: Choice; edit: boolean }) {
     );
   return (
     <>
-      Est. {usd(f.pricePerImageUsd)} on {f.label} · {usd(b.pricePerImageUsd)} on {b.label} for {edit ? 'text, fiddly objects or groups' : 'fiddly objects or groups'}
+      Est. {usd(f.pricePerImageUsd)} on {f.label} · {usd(b.pricePerImageUsd)} on {b.label} for {marked ? 'text or fiddly objects' : edit ? 'text, fiddly objects or groups' : 'fiddly objects or groups'}
     </>
   );
 }
@@ -80,6 +82,11 @@ export function ChatBar(props: {
   onClearPhoto: () => void;
   target: { id: string; subject: string; thumbUrl: string | null } | null;
   onClearTarget: () => void;
+  /** Marks are drawn on the photo or the picked image: the next message changes only there. */
+  marked?: boolean;
+  /** Opens the mark editor; missing when there is nothing to mark. */
+  onMark?: () => void;
+  onClearMarks?: () => void;
   thumbs: Set<string>;
   busy: boolean;
   onSend: () => void;
@@ -121,7 +128,9 @@ export function ChatBar(props: {
   const aspect = ASPECTS.find((a) => a.id === props.chips.aspect) ?? ASPECTS[0];
   const model = MODEL_OPTIONS.find((m) => m.id === props.chips.model) ?? MODEL_OPTIONS[0];
   const set = (patch: Partial<Chips>) => props.setChips({ ...props.chips, ...patch });
-  const placeholder = props.photo
+  const placeholder = props.marked
+    ? 'Say what to do in the marked area'
+    : props.photo
     ? 'Say what to change in the photo'
     : props.target
       ? `Say what to change in the ${props.target.subject}`
@@ -161,24 +170,47 @@ export function ChatBar(props: {
         props.onSend();
       }}
     >
-      {props.photo && (
-        <div className="bar-target">
-          <span>
-            Changing: <b>your photo</b>
-          </span>
-          <button type="button" aria-label="Remove the photo" onClick={props.onClearPhoto}>
-            <Icon name="x" size={12} />
-          </button>
-        </div>
-      )}
-      {props.target && !props.photo && (
-        <div className="bar-target">
-          <span>
-            Changing: <b>{props.target.subject}</b>
-          </span>
-          <button type="button" aria-label="Stop changing this image" onClick={props.onClearTarget}>
-            <Icon name="x" size={12} />
-          </button>
+      {(props.photo || props.target) && (
+        <div className="bar-tags">
+          {props.photo ? (
+            <div className="bar-target">
+              <span>
+                Changing: <b>your photo</b>
+              </span>
+              <button type="button" aria-label="Remove the photo" onClick={props.onClearPhoto}>
+                <Icon name="x" size={12} />
+              </button>
+            </div>
+          ) : (
+            props.target && (
+              <div className="bar-target">
+                <span>
+                  Changing: <b>{props.target.subject}</b>
+                </span>
+                <button type="button" aria-label="Stop changing this image" onClick={props.onClearTarget}>
+                  <Icon name="x" size={12} />
+                </button>
+              </div>
+            )
+          )}
+          {props.marked ? (
+            <div className="bar-target bar-marked">
+              <button type="button" className="bar-mark-edit" title="Change the marks" onClick={props.onMark}>
+                <Icon name="brush" size={12} />
+                Marked area
+              </button>
+              <button type="button" aria-label="Remove the marks" onClick={props.onClearMarks}>
+                <Icon name="x" size={12} />
+              </button>
+            </div>
+          ) : (
+            props.onMark && (
+              <button type="button" className="bar-mark" title="Mark the part to change: brush, box or point" onClick={props.onMark}>
+                <Icon name="brush" size={12} />
+                Mark an area
+              </button>
+            )
+          )}
         </div>
       )}
 

@@ -9,13 +9,15 @@
 // Rules run first and cost nothing; a small chat model through Singular adds what rules
 // can't see and doubles as the safety check (for an edit it also looks at the photo).
 // If the classifier fails, the rules decide.
+// Edits of a marked area choose between FLUX.1 Fill [pro] and GPT Image 2 with a mask the same
+// way as photo edits, except that people in the photo don't count: only the marked part is redone.
 
 import { Effect, Option, Schema, SchemaGetter } from 'effect';
 import { AppConfig } from './config';
 import { UnreadableAnswer } from './errors';
 import { recordedChat } from './llm';
 import { orElse } from './schemas';
-import { anyModel, editModelForTier, modelForTier, type AnyModelId, type Tier } from '@dream-study/contract/models';
+import { anyModel, editModelForTier, maskModelForTier, modelForTier, type AnyModelId, type Tier } from '@dream-study/contract/models';
 import { checkPromptRules } from './safety';
 import { extractJson, type ChatMessage } from './singular';
 import type { ModelChoice, RouteSource } from './db/schema';
@@ -23,8 +25,8 @@ import type { Signals } from '@dream-study/contract/evals';
 
 export type { Signals };
 
-/** `generate` renders from the prompt; `edit` changes a photo. Both on fal. */
-export type RouteMode = 'generate' | 'edit';
+/** `generate` renders from the prompt; `edit` changes a photo; `mask` changes a marked area of one. All on fal. */
+export type RouteMode = 'generate' | 'edit' | 'mask';
 
 export type RouteDecision = {
   model: AnyModelId;
@@ -195,17 +197,21 @@ function quoteList(items: readonly string[]): string {
 }
 
 export function modelFor(tier: Tier, mode: RouteMode): AnyModelId {
+  if (mode === 'mask') return maskModelForTier(tier).id;
   return mode === 'edit' ? editModelForTier(tier).id : modelForTier(tier).id;
 }
 
 export function decide(signals: Signals, source: RouteSource, mode: RouteMode = 'generate'): RouteDecision {
   const best = modelFor('best', mode);
   const fast = modelFor('fast', mode);
-  if (mode === 'edit' && signals.text.length > 0) {
+  if (mode !== 'generate' && signals.text.length > 0) {
     return { model: best, source, reason: `Readable text: ${quoteList(signals.text)}`, signals };
   }
   if (signals.objects.length > 0) {
     return { model: best, source, reason: `Specific object: ${signals.objects.slice(0, 2).join(', ')}`, signals };
+  }
+  if (mode === 'mask') {
+    return { model: fast, source, reason: 'Only the marked area changes, with no text or fiddly objects, so the fast model is enough', signals };
   }
   if (signals.people >= 3) {
     return { model: best, source, reason: `${signals.people >= 10 ? 'A crowd' : `${signals.people} people`} with their own details`, signals };
@@ -257,7 +263,7 @@ export const routePrompt = Effect.fn('routePrompt')(function* (
   let decision: RouteDecision = decide(rules, 'rules', mode);
 
   if (opts.classify !== false) {
-    const answer = yield* classifyPrompt(prompt, opts.creationId, mode === 'edit' ? opts.image : undefined).pipe(Effect.option);
+    const answer = yield* classifyPrompt(prompt, opts.creationId, mode === 'generate' ? undefined : opts.image).pipe(Effect.option);
     if (Option.isSome(answer)) {
       if (!answer.value.safe) {
         return blocked(answer.value.unsafe_reason?.trim() || 'not allowed here', 'classifier');

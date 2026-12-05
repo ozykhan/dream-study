@@ -1,5 +1,6 @@
 import type { Provider } from '@dream-study/contract/models';
 import type { ChatAction } from '@dream-study/contract/bodies';
+import type { Marks, Region } from '@dream-study/contract/marks';
 import type { CreationKind, CreationStatus, ModelChoice, RouteSource } from '@dream-study/contract/views';
 import {
   boolean,
@@ -224,6 +225,8 @@ export type ChatMeta = {
   fallback?: boolean;
   /** Agent rows: the web search the agent ran for this message, and the pages it read. */
   research?: { query: string; sources: Array<{ title: string; url: string }> };
+  /** User rows: the marks sent with the message, and the image they were drawn on. */
+  marked?: { imageId: string; width: number; height: number; marks: Marks };
 };
 
 // The contract names these, since the API sends them; the tables store them as text.
@@ -239,6 +242,10 @@ export type CreationMeta = {
   /** Reimagine from the image: what the critic asked the edit model to fix (null if it did not answer). */
   fixes?: string[] | null;
   watermark?: 'app' | 'other';
+  /** An edit of a marked area: the marks, and what the agent took them to mean. */
+  region?: Region;
+  /** A marked edit: how the area was found ("brush", "segmented", "circle"), the crop sent and what picking out objects cost. */
+  regionInfo?: { crop: string; segmented: number; fallbacks: number; segmentUsd: number };
   [key: string]: unknown;
 };
 

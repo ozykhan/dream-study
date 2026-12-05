@@ -1,0 +1,350 @@
+// Edits of a marked area: the marks in the contract, the mask and crop maths, and the chat path
+// over HTTP against the mock Singular and the mock fal (FLUX.1 Fill [pro], GPT Image 2 edit, SAM 3).
+
+import assert from 'node:assert/strict';
+import { after, before, beforeEach, describe, it } from 'node:test';
+import { Schema } from 'effect';
+import sharp from 'sharp';
+import { describeMarks, markShapes, Marks, marksBounds, placeWords, segmentCalls, tidyMarks, type Mark } from '@dream-study/contract/marks';
+import { guessArea, guessObject, cleanObject } from '../src/agent';
+import { chatMessages, creations, llmCalls } from '../src/db/schema';
+import { buildMaskInput, buildSegmentInput } from '../src/fal';
+import { maskEditPrompt } from '../src/prompts';
+import { CROP_MAX_PIXELS, CROP_MIN_PIXELS, maskBounds, planCrop, traceFrom } from '../src/regions';
+import { waitForJobs } from '../src/runtime';
+import { call, getDb, request, setupApp, unlocked } from './helpers/app';
+import type { MockFal } from './helpers/mock-fal';
+import type { MockSingular } from './helpers/mock-singular';
+
+const decodeMarks = Schema.decodeUnknownSync(Marks);
+
+describe('marks', () => {
+  it('takes brush strokes, boxes and points in 0 to 1, and turns down the rest', () => {
+    const ok = decodeMarks([
+      { tool: 'brush', size: 0.06, points: [[0.1, 0.2], [0.15, 0.25]] },
+      { tool: 'box', box: [0.5, 0.5, 0.8, 0.9] },
+      { tool: 'point', at: [0.3, 0.7] },
+    ]);
+    assert.equal(ok.length, 3);
+    assert.throws(() => decodeMarks([]), /Mark the area first/);
+    assert.throws(() => decodeMarks([{ tool: 'point', at: [1.2, 0.5] }]));
+    assert.throws(() => decodeMarks([{ tool: 'box', box: [0.5, 0.5, 0.501, 0.9] }]), /too small/);
+    assert.throws(() => decodeMarks(Array.from({ length: 4 }, () => ({ tool: 'point', at: [0.5, 0.5] }))), /at most 3 points/);
+    assert.throws(() => decodeMarks([{ tool: 'lasso', points: [] }]));
+  });
+
+  it('tidies a box drawn backwards and rounds coordinates', () => {
+    const [box] = tidyMarks([{ tool: 'box', box: [0.8, 0.9, 0.123456789, 0.2] }]);
+    assert.deepEqual(box, { tool: 'box', box: [0.1235, 0.2, 0.8, 0.9] });
+  });
+
+  it('draws the same shapes in pixels for the page and the mask', () => {
+    const shapes = markShapes([{ tool: 'brush', size: 0.1, points: [[0.5, 0.5]] }, { tool: 'point', at: [0.25, 0.5] }], 2000, 1000, 0.1);
+    assert.deepEqual(shapes[0], { kind: 'stroke', points: [[1000, 500]], width: 100 });
+    assert.deepEqual(shapes[1], { kind: 'dot', x: 500, y: 500, r: 100 });
+  });
+
+  it('says where the marks are and how big, for the agent', () => {
+    assert.equal(placeWords(0.1, 0.1), 'the top left');
+    assert.equal(placeWords(0.5, 0.5), 'the centre');
+    assert.equal(placeWords(0.9, 0.5), 'the middle right');
+    assert.equal(describeMarks([{ tool: 'box', box: [0.4, 0.4, 0.6, 0.6] }]), 'a box in the centre, about 4% of the image');
+    assert.equal(describeMarks([{ tool: 'point', at: [0.8, 0.9] }]), 'a point in the bottom right');
+    assert.match(describeMarks([{ tool: 'point', at: [0.1, 0.1] }, { tool: 'box', box: [0.4, 0.4, 0.6, 0.6] }]), /^2 marks: a point in the top left; a box/);
+    const b = marksBounds([{ tool: 'brush', size: 0.1, points: [[0.5, 0.5]] }], 2);
+    assert.deepEqual(b, { x0: 0.475, y0: 0.45, x1: 0.525, y1: 0.55 });
+  });
+
+  it('counts a SAM 3 call per point only when the marks are on a named thing', () => {
+    const marks: Mark[] = [{ tool: 'point', at: [0.5, 0.5] }, { tool: 'point', at: [0.2, 0.2] }, { tool: 'box', box: [0, 0, 0.5, 0.5] }];
+    assert.equal(segmentCalls({ marks, area: 'object', object: 'hand' }), 2);
+    assert.equal(segmentCalls({ marks, area: 'object', object: null }), 0);
+    assert.equal(segmentCalls({ marks, area: 'spot', object: null }), 0);
+  });
+});
+
+describe('marked edit maths', () => {
+  it('crops around the marks with context, at most 1 MP in multiples of 32 and at least what GPT Image 2 takes', () => {
+    for (const [W, H] of [
+      [1024, 1024],
+      [1280, 720],
+      [720, 1280],
+      [256, 256],
+      [2048, 1365],
+    ]) {
+      for (const b of [
+        { x0: 10, y0: 10, x1: 40, y1: 30 },
+        { x0: W / 2 - 5, y0: H / 2 - 5, x1: W / 2 + 5, y1: H / 2 + 5 },
+        { x0: 0, y0: 0, x1: W, y1: H },
+        { x0: W - 30, y0: 0, x1: W, y1: H },
+      ]) {
+        const c = planCrop(b, W, H);
+        assert.ok(c.left >= 0 && c.top >= 0 && c.left + c.width <= W && c.top + c.height <= H, `inside ${W}x${H} ${JSON.stringify(c)}`);
+        assert.ok(c.left <= b.x0 && c.top <= b.y0 && c.left + c.width >= b.x1 && c.top + c.height >= b.y1, `covers the marks ${JSON.stringify(c)}`);
+        assert.equal(c.outW % 32, 0);
+        assert.equal(c.outH % 32, 0);
+        assert.ok(c.outW * c.outH <= CROP_MAX_PIXELS, `${c.outW}x${c.outH}`);
+        assert.ok(c.outW * c.outH >= CROP_MIN_PIXELS, `${c.outW}x${c.outH}`);
+      }
+    }
+    // A small mark gets context of at least 45% of the short side, and more pixels than it had.
+    const small = planCrop({ x0: 500, y0: 500, x1: 520, y1: 520 }, 1024, 1024);
+    assert.ok(small.width >= 460 && small.outW > small.width);
+  });
+
+  it('finds what a mask covers', () => {
+    const data = Buffer.alloc(10 * 10);
+    assert.equal(maskBounds({ data, width: 10, height: 10 }), null);
+    data[3 * 10 + 4] = 255;
+    data[6 * 10 + 7] = 255;
+    assert.deepEqual(maskBounds({ data, width: 10, height: 10 }), { x0: 4, y0: 3, x1: 8, y1: 7 });
+  });
+
+  it('keeps only the part of a segmentation under the point', () => {
+    // Two blobs; the point is on the right one, or just beside it.
+    const grid = Buffer.alloc(20 * 10);
+    for (let y = 2; y < 6; y++) for (let x = 1; x < 5; x++) grid[y * 20 + x] = 255;
+    for (let y = 3; y < 8; y++) for (let x = 12; x < 18; x++) grid[y * 20 + x] = 255;
+    const right = traceFrom(grid, 20, 10, 14, 5);
+    assert.equal(right?.count, 30);
+    assert.equal(right?.data[3 * 20 + 2], 0, 'the other blob is left out');
+    assert.equal(traceFrom(grid, 20, 10, 11, 5)?.count, 30, 'a point just off the edge still finds it');
+    assert.equal(traceFrom(grid, 20, 10, 8, 9), null);
+  });
+
+  it('asks each mask model in its own words', () => {
+    assert.equal(maskEditPrompt('flux-fill-pro', 'a red kite.'), 'a red kite. Match the surrounding image: the same style, light, colours and perspective.');
+    assert.match(maskEditPrompt('gpt-image-2-mask', 'a red kite'), /^Change only the masked area so it shows: a red kite\. /);
+    const fill = buildMaskInput('flux-fill-pro', { prompt: 'p', imageUri: 'data:i', maskUri: 'data:m', width: 992, height: 992 });
+    assert.equal(fill.image_url, 'data:i');
+    assert.equal(fill.mask_url, 'data:m');
+    assert.equal(fill.sync_mode, true);
+    const gpt = buildMaskInput('gpt-image-2-mask', { prompt: 'p', imageUri: 'data:i', maskUri: 'data:m', width: 992, height: 992 });
+    assert.deepEqual(gpt.image_urls, ['data:i']);
+    assert.equal(gpt.mask_image_url, 'data:m');
+    assert.equal(gpt.quality, 'medium');
+    assert.deepEqual(buildSegmentInput({ imageUri: 'data:i', x: 10.6, y: 20.2, object: 'hand' }).point_prompts, [{ x: 11, y: 20, label: 1, object_id: 1 }]);
+  });
+
+  it('guesses what a message means when the agent does not say', () => {
+    assert.equal(guessArea('add a kite here'), 'spot');
+    assert.equal(guessArea('fix this hand'), 'object');
+    assert.equal(guessArea('remove this and add grass'), 'object');
+    assert.equal(guessObject('fix this hand please'), 'hand');
+    assert.equal(guessObject('make the left shoe red'), 'left shoe');
+    assert.equal(guessObject('make this part brighter'), null);
+    assert.equal(cleanObject('The Shirt.'), 'shirt');
+    assert.equal(cleanObject('area'), null);
+  });
+});
+
+// ---------- over HTTP ----------
+
+let app: Awaited<ReturnType<typeof setupApp>>;
+let mock: MockSingular;
+let fal: MockFal;
+
+before(async () => {
+  app = await setupApp();
+  mock = app.mock;
+  fal = app.fal;
+});
+after(() => app.close());
+
+beforeEach(async () => {
+  await waitForJobs();
+  mock.reset();
+  fal.reset();
+  const db = await getDb();
+  await db.delete(chatMessages);
+  await db.delete(creations);
+  await db.delete(llmCalls);
+});
+
+const chips = { styleId: 'realistic', aspect: '1:1', model: 'auto' };
+const say = (text: string, extra: Record<string, unknown> = {}) => call(request('/api/chat', { body: { text, ...chips, ...extra }, cookies: unlocked() }));
+
+async function finished(id: string) {
+  await waitForJobs();
+  const r = await call(request(`/api/creations/${id}`, { cookies: unlocked() }));
+  assert.equal(r.status, 200);
+  return r.json.creation;
+}
+
+/** The raw pixels of an image the API serves. */
+async function pixels(url: string) {
+  const r = await call(request(url.replace(/^\/api/, '/api'), { cookies: unlocked() }));
+  assert.equal(r.status, 200);
+  const bytes = Buffer.from(await r.res.arrayBuffer());
+  return sharp(bytes).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+}
+
+/** The mean difference per channel between two images over a box in 0-1 coordinates. */
+type Raw = { data: Buffer; info: { width: number; height: number; channels: number } };
+function diff(a: Raw, b: Raw, box: [number, number, number, number]) {
+  const { width, height, channels } = a.info;
+  let sum = 0;
+  let n = 0;
+  for (let y = Math.floor(box[1] * height); y < Math.floor(box[3] * height); y++)
+    for (let x = Math.floor(box[0] * width); x < Math.floor(box[2] * width); x++)
+      for (let c = 0; c < 3; c++) {
+        const i = (y * width + x) * channels + c;
+        sum += Math.abs(a.data[i] - b.data[i]);
+        n++;
+      }
+  return sum / n;
+}
+
+const agentCalls = () => mock.chats().filter((c) => JSON.stringify(c.body.messages).includes('You are the image agent'));
+const boxMark = [{ tool: 'box', box: [0.55, 0.55, 0.9, 0.9] }];
+
+describe('marked edits in the chat', () => {
+  it('redoes only the marked area of a clicked image on FLUX.1 Fill [pro], and keeps the rest', async () => {
+    const fox = await say('A red fox asleep in tall grass');
+    const before = await finished(fox.json.creationId);
+    const r = await say('Fix the tail', { targetId: fox.json.creationId, marks: boxMark });
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    assert.equal(r.json.agent.action, 'edit');
+    assert.equal(r.json.user.note, 'Edit of the fox · marked area');
+    assert.deepEqual(r.json.user.marked.marks, boxMark);
+    assert.equal(r.json.user.marked.image.url, before.image.url);
+    assert.equal(r.json.user.marked.width, before.image.width);
+
+    // The agent heard where the marks are, and the rule for them.
+    const sent = JSON.stringify(agentCalls().at(-1)!.body.messages);
+    assert.match(sent, /Marked area: a box in the bottom right, about 12% of the image, on the clicked image/);
+    assert.match(sent, /9\. Marked area/);
+
+    const c = await finished(r.json.creationId);
+    assert.equal(c.status, 'done', c.error);
+    assert.equal(c.model.id, 'flux-fill-pro');
+    assert.match(c.routeReason, /Only the marked area changes/);
+    assert.equal(c.costUsd, 0.05);
+    assert.equal(c.style.id, 'none', 'a marked edit adds no style');
+    assert.deepEqual(c.marks, boxMark);
+    assert.ok(c.notes.some((n: string) => /Only the marked area was redone/.test(n)));
+    assert.match(c.finalPrompt, /^a natural, well-formed tail\. Match the surrounding image/);
+    assert.equal(c.image.width, before.image.width, 'same size as the source');
+    assert.equal(c.image.height, before.image.height);
+
+    // The model got a crop and a mask of the same size, sent at about 1 MP.
+    const submit = fal.submits().find((s) => s.path === '/fal-ai/flux-pro/v1/fill')!;
+    const img = await sharp(Buffer.from(String(submit.body.image_url).split(',')[1], 'base64')).metadata();
+    const mask = await sharp(Buffer.from(String(submit.body.mask_url).split(',')[1], 'base64')).metadata();
+    assert.deepEqual([mask.width, mask.height], [img.width, img.height]);
+    assert.ok(img.width! * img.height! >= 655_360 && img.width! * img.height! <= 1_000_000);
+
+    // Inside the box the image changed; far from it, it did not.
+    const a = await pixels(before.image.url);
+    const b = await pixels(c.image.url);
+    assert.ok(diff(a, b, [0.62, 0.62, 0.85, 0.85]) > 30, 'the marked area changed');
+    assert.ok(diff(a, b, [0, 0, 0.35, 0.35]) < 3, 'the far corner kept its pixels');
+  });
+
+  it('picks out the thing under a point with SAM 3 before the edit, and counts it', async () => {
+    const fox = await say('A red fox asleep in tall grass');
+    await finished(fox.json.creationId);
+    const r = await say('Fix this paw', { targetId: fox.json.creationId, marks: [{ tool: 'point', at: [0.3, 0.6] }] });
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    const c = await finished(r.json.creationId);
+    assert.equal(c.status, 'done', c.error);
+    const sam = fal.submits().find((s) => s.path === '/fal-ai/sam-3/image')!;
+    assert.equal(sam.body.prompt, 'paw');
+    const sentSize = await sharp(Buffer.from(String(sam.body.image_url).split(',')[1], 'base64')).metadata();
+    assert.deepEqual(sam.body.point_prompts, [{ x: Math.round(0.3 * sentSize.width!), y: Math.round(0.6 * sentSize.height!), label: 1, object_id: 1 }]);
+    assert.equal(c.costUsd, 0.055);
+    assert.ok(c.notes.some((n: string) => /SAM 3 picked out the paw under the point/.test(n)), JSON.stringify(c.notes));
+    assert.deepEqual(
+      fal.submits().map((s) => s.path),
+      ['/fal-ai/flux-2', '/fal-ai/sam-3/image', '/fal-ai/flux-pro/v1/fill'],
+    );
+  });
+
+  it('falls back to a circle around the point when SAM 3 fails or finds nothing', async () => {
+    const fox = await say('A red fox asleep in tall grass');
+    await finished(fox.json.creationId);
+    for (const marker of ['sam-fail', 'sam-empty']) {
+      const r = await say(`Fix this paw ${marker}`, { targetId: fox.json.creationId, marks: [{ tool: 'point', at: [0.5, 0.5] }] });
+      const c = await finished(r.json.creationId);
+      assert.equal(c.status, 'done', c.error);
+      assert.ok(c.notes.some((n: string) => /Could not pick out the paw/.test(n)), JSON.stringify(c.notes));
+      // A 500 is never billed; an empty mask was.
+      assert.equal(c.costUsd, marker === 'sam-fail' ? 0.05 : 0.055);
+    }
+  });
+
+  it('adds something at a point without SAM 3, and sends text to GPT Image 2 with a mask', async () => {
+    const fox = await say('A red fox asleep in tall grass');
+    await finished(fox.json.creationId);
+    const kite = await finished((await say('Add a kite here', { targetId: fox.json.creationId, marks: [{ tool: 'point', at: [0.7, 0.2] }] })).json.creationId);
+    assert.equal(kite.model.id, 'flux-fill-pro');
+    assert.equal(kite.costUsd, 0.05);
+    assert.ok(!fal.submits().some((s) => s.path === '/fal-ai/sam-3/image'));
+
+    const sign = await finished((await say('Add a sign that says "OPEN" here', { targetId: fox.json.creationId, marks: boxMark })).json.creationId);
+    assert.equal(sign.status, 'done', sign.error);
+    assert.equal(sign.model.id, 'gpt-image-2-mask');
+    assert.match(sign.routeReason, /Readable text: “OPEN”/);
+    assert.equal(sign.costUsd, 0.08);
+    const submit = fal.submits().find((s) => s.path === '/openai/gpt-image-2/edit')!;
+    assert.ok(submit.body.mask_image_url);
+    const size = submit.body.image_size as { width: number; height: number };
+    assert.equal(size.width % 16, 0);
+    assert.ok(size.width * size.height >= 655_360);
+  });
+
+  it('marks an attached photo too, sent as JSON in the form', async () => {
+    const bytes = await sharp({ create: { width: 900, height: 600, channels: 3, background: '#335577' } }).jpeg().toBuffer();
+    const form = new FormData();
+    form.set('image', new File([new Uint8Array(bytes)], 'photo.jpg', { type: 'image/jpeg' }));
+    form.set('text', 'Remove this lamp');
+    form.set('marks', JSON.stringify([{ tool: 'brush', size: 0.06, points: [[0.2, 0.3], [0.25, 0.4], [0.3, 0.5]] }]));
+    for (const [k, v] of Object.entries(chips)) form.set(k, v);
+    const r = await call(request('/api/chat', { form, cookies: unlocked() }));
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    assert.equal(r.json.user.marked.width, 900);
+    assert.match(JSON.stringify(agentCalls().at(-1)!.body.messages), /Marked area: a brushed area in the middle left, about \d+% of the image, on the attached photo/);
+    const c = await finished(r.json.creationId);
+    assert.equal(c.status, 'done', c.error);
+    assert.equal(c.model.id, 'flux-fill-pro');
+    assert.deepEqual([c.image.width, c.image.height], [900, 600]);
+  });
+
+  it('keeps it a marked edit when the agent is down, with the visitor\'s words', async () => {
+    const fox = await say('A red fox asleep in tall grass');
+    await finished(fox.json.creationId);
+    const r = await say('Fix the tail [agent-down]', { targetId: fox.json.creationId, marks: boxMark });
+    assert.equal(r.json.agent.action, 'edit');
+    assert.match(r.json.agent.text, /marked area only/);
+    const c = await finished(r.json.creationId);
+    assert.equal(c.model.id, 'flux-fill-pro');
+    assert.deepEqual(c.marks, boxMark);
+  });
+
+  it('turns down marks with nothing to mark or that do not read, before spending', async () => {
+    assert.equal((await say('Fix the tail', { marks: boxMark })).status, 400);
+    assert.equal((await say('Fix the tail', { targetId: 'x', marks: [{ tool: 'point', at: [2, 2] }] })).status, 400);
+    const form = new FormData();
+    form.set('image', new File([new Uint8Array(await sharp({ create: { width: 64, height: 64, channels: 3, background: '#fff' } }).jpeg().toBuffer())], 'p.jpg', { type: 'image/jpeg' }));
+    form.set('text', 'Fix it');
+    form.set('marks', '{not json');
+    const bad = await call(request('/api/chat', { form, cookies: unlocked() }));
+    assert.equal(bad.status, 400);
+    assert.match(bad.json.message, /marks could not be read/);
+    assert.equal(mock.requests.length, 0);
+    assert.equal(fal.requests.length, 0);
+  });
+
+  it('says so instead of a marked edit when the budget has no room for one', async () => {
+    const fox = await say('A red fox asleep in tall grass');
+    await finished(fox.json.creationId);
+    // After the fox ($0.012): room for the message's own check, but not for the edit plus three SAM 3 calls.
+    process.env.FAL_DAILY_SPEND_CAP_USD = '0.08';
+    try {
+      const r = await say('Fix this paw', { targetId: fox.json.creationId, marks: [{ tool: 'point', at: [0.3, 0.6] }] });
+      assert.equal(r.status, 429, JSON.stringify(r.json));
+    } finally {
+      process.env.FAL_DAILY_SPEND_CAP_USD = '1';
+    }
+  });
+});

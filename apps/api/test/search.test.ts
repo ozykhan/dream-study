@@ -48,6 +48,7 @@ describe('search helpers', () => {
     leftUsd: 0.4,
     search: 'open',
     research: null,
+    marks: null,
     ...over,
   });
   const answer = (json: Record<string, unknown>) => parseAgentAnswer(JSON.stringify(json));

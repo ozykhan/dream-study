@@ -1,5 +1,6 @@
 // Prompts the app writes for the image models.
 
+import type { MaskModelId } from '@dream-study/contract/models';
 import type { Critique } from './critic';
 
 /**
@@ -18,4 +19,14 @@ export function reimagineEditPrompt(originalPrompt: string, critique?: Critique 
   if (critique?.watermark === 'app') parts.push("Leave out the app's watermark badge.");
   parts.push(`It should match this description, with any words in it spelled exactly as written: ${originalPrompt.trim()}`);
   return parts.join(' ');
+}
+
+/**
+ * The prompt for an edit of a marked area. The agent writes what the area should show; FLUX.1 Fill
+ * [pro] takes that as a description of the fill, GPT Image 2 as an instruction about the mask.
+ */
+export function maskEditPrompt(model: MaskModelId, area: string): string {
+  const what = area.trim().replace(/[.\s]+$/, '');
+  if (model === 'flux-fill-pro') return `${what}. Match the surrounding image: the same style, light, colours and perspective.`;
+  return `Change only the masked area so it shows: ${what}. Match the rest of the image in style, light, colours and perspective, and leave everything outside the mask exactly as it is.`;
 }

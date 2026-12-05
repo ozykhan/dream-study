@@ -3,7 +3,7 @@ import { Effect } from 'effect';
 import { query } from './db';
 import { creations, type Creation } from './db/schema';
 import { imageUrls } from './images';
-import { anyModel, type AnyModelId } from '@dream-study/contract/models';
+import { anyModel, formatUsd, type AnyModelId } from '@dream-study/contract/models';
 import type { CreationView } from '@dream-study/contract/views';
 import { getStyle } from '@dream-study/contract/styles';
 
@@ -50,6 +50,11 @@ export const creationView = Effect.fn('creationView')(function* (c: Creation, vi
   if (c.meta?.croppedFrom) notes.push(`Cropped to ${c.aspect} from ${c.meta.croppedFrom}`);
   if (c.meta?.sizeFallback) notes.push(`Singular turned down ${c.aspect}, so it was rendered square and cropped`);
   if (typeof c.meta?.seedNote === 'string') notes.push(c.meta.seedNote);
+  const region = c.meta?.region;
+  const info = c.meta?.regionInfo;
+  if (region) notes.push('Only the marked area was redone; the rest is the original image');
+  if (region && info && info.segmented > 0) notes.push(`SAM 3 picked out the ${region.object ?? 'object'} under ${info.segmented === 1 ? 'the point' : `${info.segmented} points`} (${formatUsd(info.segmentUsd)})`);
+  if (region && info && info.fallbacks > 0) notes.push(`Could not pick out the ${region.object ?? 'object'}, so a circle around the point was used`);
   return {
     id: c.id,
     kind: c.kind,
@@ -78,6 +83,7 @@ export const creationView = Effect.fn('creationView')(function* (c: Creation, vi
     featured: c.featured,
     notes,
     mine: !!visitorId && c.visitorId === visitorId,
+    marks: region?.marks ?? null,
   } satisfies CreationView;
 });
 

@@ -3,6 +3,7 @@
 
 import { Effect, Schema, SchemaGetter } from 'effect';
 import { isAspect, type AspectId } from './aspect';
+import { Marks } from './marks';
 import { isStyleId } from './styles';
 
 /** Trims a string on the way in. */
@@ -63,6 +64,8 @@ export const ChatBody = Schema.Struct({
   action: Schema.optional(Schema.NullOr(Schema.Literals(['create', 'edit']))),
   /** The thread the message goes to (a ChatView's `thread`, as text); the visitor's latest thread when missing. */
   thread: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(12)))),
+  /** Marks on the clicked image or the attached photo: the change goes only there. */
+  marks: Schema.optional(Schema.NullOr(Marks)),
 });
 export const UnlockBody = Schema.Struct({ code: Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(200)) });
 export const AlbumBody = Schema.Struct({

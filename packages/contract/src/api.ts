@@ -58,6 +58,8 @@ export const ChatForm = Schema.Struct({
   targetId: formField,
   action: formField,
   thread: formField,
+  /** The marks on the photo, as JSON (ChatBody's `marks`). */
+  marks: formField,
 }).pipe(upload);
 
 const Creations = Schema.Struct({ creations: Schema.Array(CreationView) });

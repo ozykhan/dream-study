@@ -64,6 +64,7 @@ export function fakeAgent(content: string): string {
   const latest = content.match(/^Latest image: image (\S+)/m)?.[1] ?? null;
   const clicked = content.match(/^Clicked image: image (\S+)/m)?.[1] ?? null;
   const photo = /^Photo attached: yes/m.test(content);
+  const marked = /^Marked area: /m.test(content);
   const lower = text.toLowerCase();
   if (text.includes('[agent-garbage]')) return 'Sure! I will make a lovely picture of that for you.';
 
@@ -79,6 +80,29 @@ export function fakeAgent(content: string): string {
     JSON.stringify({ action, prompt: '', target: null, settings, reply: '', alternative: null, suggestions: [], subject: '', ...extra }) +
     '\n```';
 
+  if (marked && !/\?\s*$/.test(text)) {
+    // A marked edit: what the area should show, and whether it is about the thing at the marks.
+    const spot = /\b(add|put|place)\b/i.test(text);
+    const thing = text.match(/\b(?:this|the|that)\s+([a-z]+)/i)?.[1]?.toLowerCase() ?? null;
+    const markers = text.match(/\[[^\]]+\]/g)?.join(' ') ?? '';
+    const words = text.replace(/\[[^\]]+\]/g, '').trim();
+    return (
+      'Here is my answer:\n```json\n' +
+      JSON.stringify({
+        action: 'edit',
+        prompt: `${spot ? words.replace(/^(?:add|put|place)\s+/i, '').replace(/\s+(?:here|there)\b/i, '') : `a natural, well-formed ${thing ?? 'detail'}`}${markers ? ` ${markers}` : ''}`,
+        target: clicked,
+        settings: {},
+        reply: spot ? 'Adding it in the marked spot.' : '',
+        alternative: null,
+        suggestions: ['Make it brighter', 'Add a shadow', 'Undo the change'],
+        subject: '',
+        area: text.includes('[agent-no-area]') ? undefined : spot ? 'spot' : 'object',
+        object: spot || text.includes('[agent-no-area]') ? null : `${thing ?? 'detail'}${/sam-(fail|empty)/.exec(text)?.[0] ? ` ${/sam-(fail|empty)/.exec(text)![0]}` : ''}`,
+      }) +
+      '\n```'
+    );
+  }
   if (/\?\s*$/.test(text) || /^(why|what|how|which|who)\b/i.test(text)) {
     return answer('answer', {
       reply: 'GPT Image 2 is for fiddly objects such as instruments, or three or more people. This one comes out well on FLUX.2 [dev], at a third of the price and less than half the wait.',

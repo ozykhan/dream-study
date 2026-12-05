@@ -6,11 +6,61 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import sharp from 'sharp';
-import { mockImage } from './mock-image';
+import { mockDisc, mockImage, mockPatch } from './mock-image';
 
 export const TEST_FAL_KEY = 'test-fal-key';
 
-const ENDPOINTS = new Set(['fal-ai/flux-2', 'openai/gpt-image-2', 'fal-ai/flux-2/edit', 'fal-ai/nano-banana-2/edit']);
+const ENDPOINTS = new Set([
+  'fal-ai/flux-2',
+  'openai/gpt-image-2',
+  'fal-ai/flux-2/edit',
+  'fal-ai/nano-banana-2/edit',
+  'fal-ai/flux-pro/v1/fill',
+  'openai/gpt-image-2/edit',
+  'fal-ai/sam-3/image',
+]);
+const FILL = 'fal-ai/flux-pro/v1/fill';
+const GPT_EDIT = 'openai/gpt-image-2/edit';
+const SAM = 'fal-ai/sam-3/image';
+
+/** The size of an image sent inline as a data URI, or null. */
+async function sizeOf(uri: unknown): Promise<[number, number] | null> {
+  if (typeof uri !== 'string' || !uri.startsWith('data:')) return null;
+  const meta = await sharp(Buffer.from(uri.slice(uri.indexOf(',') + 1), 'base64'))
+    .metadata()
+    .catch(() => null);
+  return meta?.width && meta.height ? [meta.width, meta.height] : null;
+}
+
+/**
+ * The mask models and SAM 3: FLUX.1 Fill [pro] answers at the image's size, GPT Image 2 at the size
+ * asked; both refuse a mask of another size. SAM 3 answers a disc around the first point
+ * (sam-empty in its prompt: an empty mask, sam-fail: a 500).
+ */
+async function regionResult(job: Job): Promise<Reply> {
+  const prompt = String(job.body.prompt ?? '');
+  const bad = (msg: string, loc: string) => ({ status: 422, body: { detail: [{ loc: ['body', loc], msg, type: 'value_error' }] } });
+  if (job.endpoint === SAM) {
+    if (prompt.includes('sam-fail')) return { status: 500, body: { detail: 'Internal server error', error_type: 'internal_error' } };
+    const size = await sizeOf(job.body.image_url);
+    const point = (job.body.point_prompts as Array<{ x: number; y: number }> | undefined)?.[0];
+    if (!size || !point) return bad('image_url and point_prompts are required', 'image_url');
+    const png = await mockDisc(size[0], size[1], point.x, point.y, prompt.includes('sam-empty') ? 0 : 0.12);
+    const mask = { url: `data:image/png;base64,${png.toString('base64')}`, content_type: 'image/png', width: size[0], height: size[1] };
+    return { status: 200, body: { masks: [mask], image: mask, metadata: [{}] } };
+  }
+  const image = await sizeOf(job.endpoint === FILL ? job.body.image_url : (job.body.image_urls as unknown[] | undefined)?.[0]);
+  const mask = await sizeOf(job.endpoint === FILL ? job.body.mask_url : job.body.mask_image_url);
+  if (!image) return bad('image is required', job.endpoint === FILL ? 'image_url' : 'image_urls');
+  if (!mask) return bad('mask is required', job.endpoint === FILL ? 'mask_url' : 'mask_image_url');
+  if (mask[0] !== image[0] || mask[1] !== image[1]) return bad('Mask must match the dimensions of the input image', 'mask_url');
+  const asked = job.body.image_size as { width?: number; height?: number } | undefined;
+  const [w, h] = job.endpoint === GPT_EDIT && asked?.width && asked.height ? [asked.width, asked.height] : image;
+  if (job.endpoint === GPT_EDIT && (w % 16 !== 0 || h % 16 !== 0 || w * h < 655_360)) return bad('image_size must be multiples of 16 and at least 655,360 pixels', 'image_size');
+  const bytes = await mockPatch(Math.round(w / 4), Math.round(h / 4), prompt);
+  const out = { url: `data:image/jpeg;base64,${bytes.toString('base64')}`, content_type: 'image/jpeg', width: w, height: h };
+  return { status: 200, body: job.endpoint === FILL ? { images: [out], seed: 7, has_nsfw_concepts: [false], prompt, timings: {} } : { images: [out] } };
+}
 /** FLUX.2 [dev] (text to image and edit) has a safety checker that flags instead of failing. */
 const isFlux = (endpoint: string) => endpoint.startsWith('fal-ai/flux-2');
 /** FLUX.2 and GPT Image 2 take image_size; Nano Banana takes aspect_ratio. */
@@ -32,6 +82,13 @@ function dims(endpoint: string, body: Record<string, unknown>): [number, number]
 
 async function result(job: Job): Promise<Reply> {
   const prompt = String(job.body.prompt ?? '');
+  if (job.endpoint === FILL || job.endpoint === GPT_EDIT || job.endpoint === SAM) {
+    if (prompt.includes('[fal-policy]')) {
+      return { status: 422, body: { detail: [{ loc: ['body', 'prompt'], msg: 'The content could not be processed because it violated content policy.', type: 'content_policy_violation' }] } };
+    }
+    if (prompt.includes('[fal-500]')) return { status: 500, body: { detail: 'Internal server error', error_type: 'internal_error' } };
+    return regionResult(job);
+  }
   if (prompt.includes('[fal-policy]')) {
     return { status: 422, body: { detail: [{ loc: ['body', 'prompt'], msg: 'The content could not be processed because it violated content policy.', type: 'content_policy_violation' }] } };
   }

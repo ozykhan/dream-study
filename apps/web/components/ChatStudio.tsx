@@ -5,11 +5,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatSeconds, formatUsd } from '@dream-study/contract/models';
 import { IDEAS } from '@dream-study/contract/presets';
 import { settingsChanges } from '@dream-study/contract/settings-reply';
-import type { ChatAlternative, ChatMessageView, ChatResearch, ChatSent, ChatThread, ChatView, CreationView } from '@dream-study/contract/views';
+import type { Mark } from '@dream-study/contract/marks';
+import type { ChatAlternative, ChatMarked, ChatMessageView, ChatResearch, ChatSent, ChatThread, ChatView, CreationView } from '@dream-study/contract/views';
 import { refreshBudget, useBudget } from './BudgetPill';
 import { ChatBar, PriceLine, type Chips, type Photo } from './ChatBar';
 import { ModelPill } from './CreationCard';
 import { Icon, type IconName } from './Icon';
+import { MarkEditor, MarksOverlay, type MarkImage } from './Marks';
 import { shapeOf } from './shape';
 import { shrinkPhoto } from './shrinkPhoto';
 import { ThreadRail } from './ThreadRail';
@@ -17,7 +19,7 @@ import { elapsedMs, isPending, usePolledCreation, useTicker } from './useCreatio
 
 const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 
-type Target = { id: string; subject: string; thumbUrl: string | null };
+type Target = { id: string; subject: string; thumbUrl: string | null; image: MarkImage | null };
 
 /** "6 s of about 16 s" while an image renders; "Choosing a model" before. */
 function progressText(c: CreationView, elapsed: number): string {
@@ -105,6 +107,7 @@ function ImageTurn(props: {
   hero: boolean;
   selected: boolean;
   onSelect?: (t: Target) => void;
+  onMark?: (t: Target) => void;
   onOpen: (v: Viewing) => void;
   alternative: ChatAlternative | null;
   onAlternative?: (a: ChatAlternative) => void;
@@ -114,8 +117,9 @@ function ImageTurn(props: {
   const c = creation ?? props.initial;
   const subject = props.m.subject ?? 'image';
   const done = c.status === 'done' && !!c.image;
-  const target: Target = { id: c.id, subject, thumbUrl: c.image?.thumbUrl ?? null };
+  const target: Target = { id: c.id, subject, thumbUrl: c.image?.thumbUrl ?? null, image: c.image ? { url: c.image.url, width: c.image.width, height: c.image.height } : null };
   const pick = done && c.mine && props.onSelect ? () => props.onSelect!(target) : undefined;
+  const mark = done && c.mine && props.onMark ? () => props.onMark!(target) : undefined;
   return (
     <div className={props.hero ? 'turn turn-agent turn-hero' : 'turn turn-agent'}>
       <div className="turn-row">
@@ -142,6 +146,12 @@ function ImageTurn(props: {
               <button type="button" className="turn-open turn-edit" aria-pressed={props.selected} title="Make your next message a change to this image" onClick={pick}>
                 <Icon name="pencil" size={12} />
                 {props.selected ? 'Editing' : 'Edit'}
+              </button>
+            )}
+            {mark && (
+              <button type="button" className="turn-open turn-edit" title="Mark the part of this image to change" onClick={mark}>
+                <Icon name="brush" size={12} />
+                Mark
               </button>
             )}
             {done && (
@@ -173,13 +183,28 @@ function ImageTurn(props: {
   );
 }
 
-function UserTurn({ text, photo, note }: { text: string; photo: string | null; note: string | null }) {
+/** The image a message marked, small and in its own shape, with the marks over it. */
+function MarkedThumb({ m }: { m: ChatMarked }) {
+  return (
+    <span className="bubble-marked" style={{ '--r': (m.width / m.height).toFixed(4) } as React.CSSProperties}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={m.image.thumbUrl} alt="The image with the marked area" />
+      <MarksOverlay marks={m.marks} width={m.width} height={m.height} />
+    </span>
+  );
+}
+
+function UserTurn({ text, photo, note, marked }: { text: string; photo: string | null; note: string | null; marked: ChatMarked | null }) {
   return (
     <div className="turn turn-user">
-      <div className={text.length <= 40 && !photo ? 'bubble bubble-compact' : 'bubble'}>
-        {photo && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img className="bubble-photo" src={photo} alt="The photo sent with this message" />
+      <div className={text.length <= 40 && !photo && !marked ? 'bubble bubble-compact' : 'bubble'}>
+        {marked ? (
+          <MarkedThumb m={marked} />
+        ) : (
+          photo && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img className="bubble-photo" src={photo} alt="The photo sent with this message" />
+          )
         )}
         {text}
       </div>
@@ -214,7 +239,7 @@ function ideaIcon(idea: string): IconName {
 type Viewing = { c: CreationView; target: Target | null };
 
 /** An image full size over the page, with Edit (when it can be changed) and the creation page. */
-function Lightbox({ v, editing, onEdit, onClose }: { v: Viewing; editing: boolean; onEdit: (t: Target) => void; onClose: () => void }) {
+function Lightbox({ v, editing, onEdit, onMark, onClose }: { v: Viewing; editing: boolean; onEdit: (t: Target) => void; onMark: (t: Target) => void; onClose: () => void }) {
   const close = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     close.current?.focus();
@@ -242,6 +267,12 @@ function Lightbox({ v, editing, onEdit, onClose }: { v: Viewing; editing: boolea
               <button type="button" className="btn btn-sm btn-primary" onClick={() => onEdit(v.target!)}>
                 <Icon name="pencil" size={14} />
                 {editing ? 'Editing this image' : 'Edit this image'}
+              </button>
+            )}
+            {v.target?.image && (
+              <button type="button" className="btn btn-sm" onClick={() => onMark(v.target!)}>
+                <Icon name="brush" size={14} />
+                Mark an area
               </button>
             )}
             <Link href={`/creations/${c.id}`} className="btn btn-sm">
@@ -279,7 +310,10 @@ export function ChatStudio(props: {
   const [text, setText] = useState(props.initial.text);
   const [photo, setPhoto] = useState<Photo | null>(null);
   const [target, setTarget] = useState<Target | null>(null);
-  const [sending, setSending] = useState<{ text: string; photo: string | null } | null>(null);
+  // Marks on the picked image or the photo, and whether the editor is open.
+  const [marks, setMarks] = useState<Mark[] | null>(null);
+  const [marking, setMarking] = useState(false);
+  const [sending, setSending] = useState<{ text: string; photo: string | null; marked: ChatMarked | null } | null>(null);
   const [error, setError] = useState('');
   const [viewing, setViewing] = useState<Viewing | null>(null);
   const closeViewer = useCallback(() => setViewing(null), []);
@@ -287,6 +321,10 @@ export function ChatStudio(props: {
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const budget = useBudget();
+  // The image the marks go on: the attached photo, else the picked image.
+  const markable: MarkImage | null = photo ? { url: photo.url, width: photo.width, height: photo.height } : (target?.image ?? null);
+  const markedNow: ChatMarked | null =
+    marks && markable ? { image: { url: markable.url, thumbUrl: photo ? photo.url : (target?.thumbUrl ?? markable.url) }, width: markable.width, height: markable.height, marks } : null;
 
   useEffect(() => () => (photo ? URL.revokeObjectURL(photo.url) : undefined), [photo]);
   // The thread stays at the bottom while it grows (a reply arrives, an image finishes) or the bar
@@ -327,7 +365,8 @@ export function ChatStudio(props: {
     const img = new Image();
     img.onload = () => {
       // The edit keeps the photo's shape unless the message names a ratio, so the aspect chip stays as it is for the next new image.
-      setPhoto({ file, url });
+      setPhoto({ file, url, width: img.naturalWidth, height: img.naturalHeight });
+      setMarks(null);
       input.current?.focus();
     };
     img.onerror = () => {
@@ -344,7 +383,9 @@ export function ChatStudio(props: {
     setError('');
     const usedPhoto = photo;
     const targetId = opts.targetId !== undefined ? opts.targetId : (target?.id ?? null);
-    setSending({ text: message, photo: usedPhoto?.url ?? null });
+    // Marks go with the image they were drawn on: the photo, or the picked image when the message is about it.
+    const withMarks = opts.targetId === undefined ? markedNow : null;
+    setSending({ text: message, photo: usedPhoto?.url ?? null, marked: withMarks });
     setText('');
     try {
       const fields: Record<string, string> = { text: message, styleId: chips.styleId, aspect: chips.aspect, model: chips.model };
@@ -356,9 +397,11 @@ export function ChatStudio(props: {
         const form = new FormData();
         form.set('image', await shrinkPhoto(usedPhoto.file), 'photo.jpg');
         for (const [k, v] of Object.entries(fields)) form.set(k, v);
+        if (withMarks) form.set('marks', JSON.stringify(withMarks.marks));
         init = { method: 'POST', body: form };
       } else {
-        init = { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(fields) };
+        const body = withMarks ? { ...fields, marks: withMarks.marks } : fields;
+        init = { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
       }
       const res = await fetch('/api/chat', init);
       const j = (await res.json().catch(() => null)) as (ChatSent & { message?: string }) | null;
@@ -380,6 +423,7 @@ export function ChatStudio(props: {
       setChips({ styleId: j.chips.styleId, aspect: j.chips.aspect as Chips['aspect'], model: j.chips.model });
       setPhoto(null);
       setTarget(null);
+      setMarks(null);
       refreshBudget();
     } catch {
       setError('Could not reach the server. Try again.');
@@ -391,18 +435,29 @@ export function ChatStudio(props: {
 
   const selectTarget = (t: Target) => {
     setTarget((cur) => (cur?.id === t.id ? null : t));
+    setMarks(null);
     input.current?.focus();
   };
+
+  /** Opens the mark editor on an image of the thread, which becomes the one the next message changes. */
+  const markTarget = (t: Target) => {
+    if (target?.id !== t.id || photo) setMarks(null);
+    setPhoto(null);
+    setTarget(t);
+    setMarking(true);
+  };
+
 
   const lastAgent = [...messages].reverse().find((m) => m.role === 'agent');
   const ideas = suggestions.length > 0 ? suggestions : IDEAS.slice(0, 3);
   const edit = !!photo || !!target;
+  const marked = !!markedNow;
   const left = edit && photo ? budget?.photos?.leftUsd : budget?.leftUsd;
   const heroId = [...messages].reverse().find((m) => m.role === 'agent' && m.creation)?.id;
   // What the next image costs, under the bar on wide screens and in the bar's options panel on phones.
   const spend = (
     <>
-      <PriceLine model={chips.model} edit={edit} />
+      <PriceLine model={chips.model} edit={edit} marked={marked} />
       {left != null && (
         // The top bar's chip says this on wide screens; narrow ones have no room for it there.
         <span className="chat-left">
@@ -440,7 +495,7 @@ export function ChatStudio(props: {
             )}
             {messages.map((m) =>
               m.role === 'user' ? (
-                <UserTurn key={m.id} text={m.text} photo={m.photo?.thumbUrl ?? null} note={m.note} />
+                <UserTurn key={m.id} text={m.text} photo={m.photo?.thumbUrl ?? null} note={m.note} marked={m.marked ?? null} />
               ) : m.creation ? (
                 <ImageTurn
                   key={m.id}
@@ -449,6 +504,7 @@ export function ChatStudio(props: {
                   hero={m.id === heroId}
                   selected={target?.id === m.creation.id}
                   onSelect={selectTarget}
+                  onMark={markTarget}
                   onOpen={setViewing}
                   alternative={m.id === lastAgent?.id ? m.alternative : null}
                   onAlternative={(a) => send(a.text, { action: a.action, targetId: a.targetId })}
@@ -468,7 +524,7 @@ export function ChatStudio(props: {
             )}
             {sending ? (
               <>
-                <UserTurn text={sending.text} photo={sending.photo} note={null} />
+                <UserTurn text={sending.text} photo={sending.photo} note={null} marked={sending.marked} />
                 <p className="turn turn-text turn-thinking" aria-live="polite">
                   Thinking
                   <span className="dots" aria-hidden>
@@ -493,9 +549,18 @@ export function ChatStudio(props: {
             setChips={setChips}
             photo={photo}
             onPickPhoto={pickPhoto}
-            onClearPhoto={() => setPhoto(null)}
+            onClearPhoto={() => {
+              setPhoto(null);
+              setMarks(null);
+            }}
             target={target}
-            onClearTarget={() => setTarget(null)}
+            onClearTarget={() => {
+              setTarget(null);
+              setMarks(null);
+            }}
+            marked={marked}
+            onMark={markable ? () => setMarking(true) : undefined}
+            onClearMarks={() => setMarks(null)}
             thumbs={thumbs}
             busy={!!sending}
             onSend={() => send(text)}
@@ -521,7 +586,27 @@ export function ChatStudio(props: {
             setViewing(null);
             selectTarget(t);
           }}
+          onMark={(t) => {
+            setViewing(null);
+            markTarget(t);
+          }}
           onClose={closeViewer}
+        />
+      )}
+      {marking && markable && (
+        <MarkEditor
+          image={markable}
+          subject={photo ? 'photo' : (target?.subject ?? 'image')}
+          initial={marks}
+          onDone={(m) => {
+            setMarks(m);
+            setMarking(false);
+            input.current?.focus();
+          }}
+          onCancel={() => {
+            setMarking(false);
+            input.current?.focus();
+          }}
         />
       )}
     </div>

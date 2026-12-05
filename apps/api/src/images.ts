@@ -27,7 +27,7 @@ export type Prepared = {
 };
 
 /** One sharp pipeline as an Effect; whatever sharp throws becomes an ImageError. */
-const withSharp = <A>(message: string, f: () => Promise<A>) => Effect.tryPromise({ try: f, catch: (cause) => new ImageError({ message, cause }) });
+export const withSharp = <A>(message: string, f: () => Promise<A>) => Effect.tryPromise({ try: f, catch: (cause) => new ImageError({ message, cause }) });
 
 const notAnImage = () => new ImageError({ message: 'not a JPEG, PNG or WebP image' });
 
@@ -108,17 +108,19 @@ export const loadImageBytes = (id: string) =>
  * A photo ready to send for an edit: at most one megapixel (fal resizes FLUX.2 inputs to that and
  * bills per megapixel), as a JPEG data URI.
  */
-export const editSourceUri = (bytes: Buffer) =>
+export const editSource = (bytes: Buffer) =>
   withSharp('could not prepare the photo for the edit', async () => {
     const meta = await sharp(bytes).metadata();
     const pixels = (meta.width ?? 1024) * (meta.height ?? 1024);
     const scale = Math.min(1, Math.sqrt(1_000_000 / pixels));
-    const out = await sharp(bytes)
+    const { data, info } = await sharp(bytes)
       .resize({ width: Math.max(1, Math.floor((meta.width ?? 1024) * scale)), height: Math.max(1, Math.floor((meta.height ?? 1024) * scale)), fit: 'inside' })
       .jpeg({ quality: 90, mozjpeg: true })
-      .toBuffer();
-    return `data:image/jpeg;base64,${out.toString('base64')}`;
+      .toBuffer({ resolveWithObject: true });
+    return { uri: `data:image/jpeg;base64,${data.toString('base64')}`, width: info.width, height: info.height };
   });
+
+export const editSourceUri = (bytes: Buffer) => Effect.map(editSource(bytes), (s) => s.uri);
 
 /** A small JPEG of a photo for the classifier to look at. */
 export const previewUri = (bytes: Buffer) =>

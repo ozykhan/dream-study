@@ -8,7 +8,19 @@ import { query } from './db';
 import { creations, labRuns, reimaginings, type CreationKind, type ModelChoice } from './db/schema';
 import { refuse } from './errors';
 import { Jobs } from './jobs';
-import { BEST_EDIT_MODEL, BEST_MODEL, EDIT_MODELS, FAST_EDIT_MODEL, FAST_MODEL, IMAGE_MODELS } from '@dream-study/contract/models';
+import {
+  BEST_EDIT_MODEL,
+  BEST_MASK_MODEL,
+  BEST_MODEL,
+  EDIT_MODELS,
+  FAST_EDIT_MODEL,
+  FAST_MASK_MODEL,
+  FAST_MODEL,
+  IMAGE_MODELS,
+  MASK_MODELS,
+  SEGMENT_MODEL,
+} from '@dream-study/contract/models';
+import { segmentCalls, type Region } from '@dream-study/contract/marks';
 import { getPreset } from '@dream-study/contract/presets';
 import { reimagineEditPrompt } from './prompts';
 import { runCreation } from './render';
@@ -21,15 +33,22 @@ export type Who = { visitorId: string; ip: string | null };
 /** The classifier call that every render makes through Singular, rounded up. */
 export const ROUTE_ESTIMATE_USD = 0.001;
 
-/** Worst-case image cost: auto is counted at the dearer model until it has picked. */
-export function estimateFor(choice: ModelChoice, edit = false): number {
+/** A marked edit: how many points it may send to SAM 3 to pick out the thing under them. */
+export type Marked = { segments: number };
+
+/**
+ * Worst-case image cost: auto is counted at the dearer model until it has picked. A marked edit
+ * is counted on the mask models, plus a SAM 3 call for each point it may pick out.
+ */
+export function estimateFor(choice: ModelChoice, edit = false, marked: Marked | null = null): number {
+  if (edit && marked) return MASK_MODELS[choice === 'fast' ? FAST_MASK_MODEL : BEST_MASK_MODEL].pricePerImageUsd + marked.segments * SEGMENT_MODEL.pricePerCallUsd;
   if (edit) return EDIT_MODELS[choice === 'fast' ? FAST_EDIT_MODEL : BEST_EDIT_MODEL].pricePerImageUsd;
   return IMAGE_MODELS[choice === 'fast' ? FAST_MODEL : BEST_MODEL].pricePerImageUsd;
 }
 
 /** What one render can cost, per provider: the image on fal, and the classifier call on Singular. */
-export function spendFor(choice: ModelChoice, edit: boolean): Spend {
-  return { fal: estimateFor(choice, edit), singular: ROUTE_ESTIMATE_USD };
+export function spendFor(choice: ModelChoice, edit: boolean, marked: Marked | null = null): Spend {
+  return { fal: estimateFor(choice, edit, marked), singular: ROUTE_ESTIMATE_USD };
 }
 
 /** fal is set up. Every image needs it, from a prompt or from a photo. */
@@ -83,6 +102,8 @@ type CreateInput = {
   sourceImageId?: string | null;
   /** What the model gets, when it differs from the prompt with its style. */
   finalPrompt?: string;
+  /** An edit of a marked area of the source: only that area changes. */
+  region?: Region | null;
 };
 
 /** Checks, then queues one render. The router and the render run in the background. Returns the creation's id. */
@@ -90,8 +111,10 @@ export const createCreation = Effect.fn('createCreation')(function* (input: Crea
   yield* checkPrompt(input.prompt);
   const edit = !!input.sourceImageId;
   if (!(yield* photosEnabled)) return yield* imagesOff(edit);
-  const estimateUsd = estimateFor(input.choice, edit);
-  yield* checkLimits({ visitorId: who.visitorId, ip: who.ip, spend: spendFor(input.choice, edit), images: 1 });
+  const region = edit ? (input.region ?? null) : null;
+  const marked = region ? { segments: segmentCalls(region) } : null;
+  const estimateUsd = estimateFor(input.choice, edit, marked);
+  yield* checkLimits({ visitorId: who.visitorId, ip: who.ip, spend: spendFor(input.choice, edit, marked), images: 1 });
 
   const id = randomUUID();
   yield* query((db) =>
@@ -110,6 +133,7 @@ export const createCreation = Effect.fn('createCreation')(function* (input: Crea
       sourceImageId: input.sourceImageId ?? null,
       status: 'routing',
       estimateUsd,
+      meta: region ? { region } : null,
     }),
   );
   yield* startRender(id);

@@ -6,7 +6,9 @@
 
 export type ImageModelId = 'flux-2-dev' | 'gpt-image-2';
 export type EditModelId = 'flux-2-edit' | 'nano-banana-2-edit';
-export type AnyModelId = ImageModelId | EditModelId;
+/** Edits of a marked area: the model gets the image and a mask, and paints only inside the mask. */
+export type MaskModelId = 'flux-fill-pro' | 'gpt-image-2-mask';
+export type AnyModelId = ImageModelId | EditModelId | MaskModelId;
 export type Tier = 'fast' | 'best';
 export type Provider = 'singular' | 'fal';
 
@@ -38,7 +40,15 @@ export type EditModel = ModelBase & {
   pricing: string;
 };
 
-export type AnyModel = ImageModel | EditModel;
+export type MaskModel = ModelBase & {
+  id: MaskModelId;
+  provider: 'fal';
+  /** fal's model id. */
+  endpoint: string;
+  pricing: string;
+};
+
+export type AnyModel = ImageModel | EditModel | MaskModel;
 
 /** Text to image, through fal. Sources: fal.ai/models/fal-ai/flux-2 and fal.ai/models/openai/gpt-image-2 (read 2026-12-04). */
 export const IMAGE_MODELS: Record<ImageModelId, ImageModel> = {
@@ -136,10 +146,51 @@ export const EDIT_MODELS: Record<EditModelId, EditModel> = {
   },
 };
 
+/**
+ * Edits of a marked area, through fal. The server sends a crop around the marks (at most 1 MP) and
+ * a mask of them, then pastes the result back inside the marks only. Sources:
+ * fal.ai/models/fal-ai/flux-pro/v1/fill and fal.ai/models/openai/gpt-image-2/edit (read 2026-12-05).
+ */
+export const MASK_MODELS: Record<MaskModelId, MaskModel> = {
+  'flux-fill-pro': {
+    id: 'flux-fill-pro',
+    tier: 'fast',
+    label: 'FLUX.1 Fill [pro]',
+    maker: 'Black Forest Labs',
+    provider: 'fal',
+    endpoint: 'fal-ai/flux-pro/v1/fill',
+    // $0.05 per megapixel, rounded up; the crop sent is at most 1 MP.
+    pricePerImageUsd: 0.05,
+    pricing: '$0.05 per megapixel',
+    // Not measured yet: a guess until six renders have finished (typicalSeconds in apps/api/src/views.ts).
+    measuredSeconds: [8, 20],
+    strengths: 'Paints only inside the marked area and blends its edge',
+  },
+  'gpt-image-2-mask': {
+    id: 'gpt-image-2-mask',
+    tier: 'best',
+    label: 'GPT Image 2 edit',
+    maker: 'OpenAI',
+    provider: 'fal',
+    endpoint: 'openai/gpt-image-2/edit',
+    // Token-billed: medium quality is about $0.06 at 1 MP out, plus the image and mask going in.
+    pricePerImageUsd: 0.08,
+    pricing: 'about $0.08 an edit at medium quality (fal bills it by tokens)',
+    // Not measured yet: GPT Image 2 took 30 to 42 s from a prompt, so edits are guessed alike.
+    measuredSeconds: [30, 45],
+    strengths: 'Text and fiddly objects inside the marked area, slower and pricier',
+  },
+};
+
+/** Picks out the object under a tapped point, so the edit covers that thing and not a circle. Source: fal.ai/models/fal-ai/sam-3/image (read 2026-12-05). */
+export const SEGMENT_MODEL = { label: 'SAM 3', maker: 'Meta', endpoint: 'fal-ai/sam-3/image', pricePerCallUsd: 0.005 } as const;
+
 export const FAST_MODEL: ImageModelId = 'flux-2-dev';
 export const BEST_MODEL: ImageModelId = 'gpt-image-2';
 export const FAST_EDIT_MODEL: EditModelId = 'flux-2-edit';
 export const BEST_EDIT_MODEL: EditModelId = 'nano-banana-2-edit';
+export const FAST_MASK_MODEL: MaskModelId = 'flux-fill-pro';
+export const BEST_MASK_MODEL: MaskModelId = 'gpt-image-2-mask';
 
 export function modelForTier(tier: Tier): ImageModel {
   return IMAGE_MODELS[tier === 'fast' ? FAST_MODEL : BEST_MODEL];
@@ -147,6 +198,10 @@ export function modelForTier(tier: Tier): ImageModel {
 
 export function editModelForTier(tier: Tier): EditModel {
   return EDIT_MODELS[tier === 'fast' ? FAST_EDIT_MODEL : BEST_EDIT_MODEL];
+}
+
+export function maskModelForTier(tier: Tier): MaskModel {
+  return MASK_MODELS[tier === 'fast' ? FAST_MASK_MODEL : BEST_MASK_MODEL];
 }
 
 /** A text-to-image model (fal), or null. */
@@ -159,9 +214,14 @@ export function editModel(id: string | null | undefined): EditModel | null {
   return id && id in EDIT_MODELS ? EDIT_MODELS[id as EditModelId] : null;
 }
 
+/** A marked-area edit model (fal), or null. */
+export function maskModel(id: string | null | undefined): MaskModel | null {
+  return id && id in MASK_MODELS ? MASK_MODELS[id as MaskModelId] : null;
+}
+
 /** Any model the app knows, or null. */
 export function anyModel(id: string | null | undefined): AnyModel | null {
-  return imageModel(id) ?? editModel(id);
+  return imageModel(id) ?? editModel(id) ?? maskModel(id);
 }
 
 export type ChatRates = { inPerMillionUsd: number; outPerMillionUsd: number };

@@ -11,10 +11,11 @@ import { Effect } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
 import { Api, CurrentVisitor, type ChatForm } from '@dream-study/contract/api';
 import { isAspect, type AspectId } from '@dream-study/contract/aspect';
+import { describeMarks, pointCount, type Marks } from '@dream-study/contract/marks';
 import { anyModel } from '@dream-study/contract/models';
 import { getStyle } from '@dream-study/contract/styles';
 import type { ChatChips as ChipsView, ChatMessageView, ChatThread } from '@dream-study/contract/views';
-import { createCreation, estimateFor, imagesOff, photosEnabled, spendFor, type Who } from '../actions';
+import { createCreation, estimateFor, imagesOff, photosEnabled, spendFor, type Marked, type Who } from '../actions';
 import {
   AGENT_ESTIMATE_USD,
   AGENT_HISTORY,
@@ -142,14 +143,21 @@ function agentImage(c: Creation, subject: string | undefined): AgentImage {
 }
 
 /** The settings line under a user message, from the reply to it. */
-function noteFor(reply: ChatMessage | undefined, subjects: Map<string, string>): string | null {
+function noteFor(reply: ChatMessage | undefined, subjects: Map<string, string>, marked: boolean): string | null {
   if (!reply?.creationId || !reply.settings) return null;
   const style = getStyle(reply.settings.styleId);
   if (reply.action === 'edit') {
     const target = reply.meta?.targetId ? `the ${subjects.get(reply.meta.targetId) || 'earlier image'}` : 'your photo';
+    if (marked) return `Edit of ${target} · marked area`;
     return style.id === 'none' ? `Edit of ${target}` : `Edit of ${target} · ${style.name}`;
   }
   return `${style.name} · ${reply.settings.aspect} · ${MODEL_WORD[reply.settings.model] ?? 'Auto'}`;
+}
+
+/** The marks a user message carried, on the image they were drawn on. */
+function markedView(m: ChatMeta['marked']): ChatMessageView['marked'] {
+  const urls = m ? imageUrls(m.imageId) : null;
+  return m && urls ? { image: urls, width: m.width, height: m.height, marks: m.marks } : null;
 }
 
 /** The pages' view of a conversation. */
@@ -171,8 +179,9 @@ const chatViews = Effect.fn('chatViews')(function* (rows: ChatMessage[], visitor
         text: r.text,
         createdAt: r.createdAt.toISOString(),
         action: r.role === 'agent' ? (r.action ?? null) : null,
-        note: r.role === 'user' ? noteFor(replies.get(r.id), subjects) : null,
+        note: r.role === 'user' ? noteFor(replies.get(r.id), subjects, !!r.meta?.marked) : null,
         photo: r.role === 'user' ? imageUrls(r.meta?.photoImageId ?? null) : null,
+        marked: r.role === 'user' ? markedView(r.meta?.marked) : null,
         creation: c ? yield* creationView(c, visitorId) : null,
         subject: c ? (subjects.get(c.id) ?? null) : null,
         research: r.role === 'agent' ? (r.meta?.research ?? null) : null,
@@ -221,19 +230,25 @@ const clickedImage = Effect.fn('clickedImage')(function* (id: string, visitorId:
 });
 
 /** Whether an edit could go ahead now: fal set up, and its budget and the limits leave room for one. */
-const editsState = Effect.fn('editsState')(function* (who: Who, model: ChatChips['model']) {
+const editsState = Effect.fn('editsState')(function* (who: Who, model: ChatChips['model'], marked: Marked | null) {
   if (!(yield* photosEnabled)) return 'off' satisfies EditsState;
-  return yield* checkLimits({ ...who, spend: { fal: estimateFor(model, true) }, images: 1 }).pipe(
+  return yield* checkLimits({ ...who, spend: { fal: estimateFor(model, true, marked) }, images: 1 }).pipe(
     Effect.as<EditsState>('open'),
     Effect.catchTag('Refusal', () => Effect.succeed<EditsState>('used_up')),
   );
 });
 
 /** What a message can spend at most before the agent has picked: the agent calls (two with a search) and the image it may start. */
-function messageSpend(model: ChatChips['model'], photo: boolean, search: SearchState) {
-  const image = spendFor(model, photo);
+function messageSpend(model: ChatChips['model'], photo: boolean, search: SearchState, marked: Marked | null) {
+  const image = spendFor(model, photo || !!marked, marked);
   return { ...image, singular: (image.singular ?? 0) + AGENT_ESTIMATE_USD * (search === 'open' ? 2 : 1) };
 }
+
+/** The `marks` field of a form, as JSON; missing is null. */
+const readMarksField = (raw: string | undefined) =>
+  raw === undefined
+    ? Effect.succeed(null)
+    : Effect.try({ try: () => JSON.parse(raw) as unknown, catch: () => refuse(400, 'invalid', 'The marks could not be read. Mark the area again.') });
 
 /** How many of the pages a search read the chat links to. */
 const SOURCES_SHOWN = 3;
@@ -293,19 +308,33 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                   targetId: field(form.targetId) ?? null,
                   action: field(form.action) ?? null,
                   thread: field(form.thread) ?? null,
+                  marks: yield* readMarksField(field(form.marks)),
                 })
               : (payload as typeof ChatBody.Type);
+            const marks: Marks | null = body.marks && body.marks.length > 0 ? body.marks : null;
             const chips: ChatChips = { styleId: body.styleId, aspect: body.aspect, model: body.model };
             const photoBytes = form ? yield* readUpload(form.image) : null;
             const photo = !!photoBytes && photoBytes.length > 0;
             if (!(yield* photosEnabled)) return yield* imagesOff(photo);
 
+            if (marks && !photo && !body.targetId) return yield* refuse(400, 'invalid', 'Pick the image the marks are on.');
+            const marked: Marked | null = marks ? { segments: pointCount(marks) } : null;
+
             // 1. Every limit first, counting the image the message might start, so a refused message spends nothing.
             yield* checkMessageLimit(who.visitorId);
             const clicked = body.targetId && !photo ? yield* clickedImage(body.targetId, who.visitorId) : null;
             const search = yield* searchState(who.visitorId);
-            yield* checkLimits({ ...who, spend: messageSpend(chips.model, photo, search), images: 1 });
+            yield* checkLimits({ ...who, spend: messageSpend(chips.model, photo, search, marked), images: 1 });
             const stored = photo ? yield* storeUpload(photoBytes, 'photo') : null;
+            // The image the marks are on, with its size.
+            const markedOn = marks
+              ? stored
+                ? { imageId: stored.imageId, width: stored.width, height: stored.height }
+                : clicked?.imageId && clicked.width && clicked.height
+                  ? { imageId: clicked.imageId, width: clicked.width, height: clicked.height }
+                  : null
+              : null;
+            if (marks && !markedOn) return yield* refuse(409, 'invalid', 'That image has nothing to mark. Pick one that finished.');
 
             // 2. The user message, in the thread it was sent from.
             const conversation = yield* pickConversation(who.visitorId, body.thread);
@@ -316,7 +345,10 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
               role: 'user' as const,
               text: body.text,
               settings: chips satisfies ChatSettings,
-              meta: (stored ? { photoImageId: stored.imageId } : {}) satisfies ChatMeta,
+              meta: {
+                ...(stored ? { photoImageId: stored.imageId } : {}),
+                ...(marks && markedOn ? { marked: { ...markedOn, marks } } : {}),
+              } satisfies ChatMeta,
             };
             yield* query((db) => db.insert(chatMessages).values(userRow));
 
@@ -352,11 +384,13 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                 clicked: clickedView,
                 images,
                 history,
-                edits: photo ? 'open' : hasEditable ? yield* editsState(who, chips.model) : 'open',
+                edits: photo ? 'open' : hasEditable ? yield* editsState(who, chips.model, marked) : 'open',
                 forced: body.action ?? null,
                 leftUsd: (yield* budget()).leftUsd,
-                search,
+                // A marked edit makes its own prompt from the marks; a web search would not help it.
+                search: marks ? 'off' : search,
                 research: null,
+                marks: marks && markedOn ? { described: describeMarks(marks, markedOn.width / markedOn.height), points: pointCount(marks) } : null,
               };
               plan = yield* runAgent(ctx).pipe(
                 Effect.catchTags({
@@ -394,6 +428,9 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
             let creationId: string | null = null;
             const used: ChatSettings = { ...chips, ...plan.named };
             const target = plan.targetId ? (byId.get(plan.targetId) ?? null) : null;
+            // A marked edit redoes only the marked area: no style, and the image keeps its shape.
+            const region = plan.region && marks && action === 'edit' ? { marks, area: plan.region.area, object: plan.region.object } : null;
+            if (region) used.styleId = 'none';
             if (action === 'create' || action === 'edit') {
               const sourceImageId = action === 'edit' ? (stored?.imageId ?? target?.imageId ?? null) : null;
               if (action === 'edit' && !sourceImageId) action = 'create';
@@ -401,7 +438,10 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
               const aspect: AspectId =
                 action === 'edit' ? (plan.named.aspect ?? stored?.aspect ?? (target && isAspect(target.aspect) ? target.aspect : chips.aspect)) : (used.aspect as AspectId);
               used.aspect = aspect;
-              const started = yield* createCreation({ prompt: plan.prompt, styleId: used.styleId, aspect, choice: used.model, sourceImageId: action === 'edit' ? sourceImageId : null }, who).pipe(
+              const started = yield* createCreation(
+                { prompt: plan.prompt, styleId: used.styleId, aspect, choice: used.model, sourceImageId: action === 'edit' ? sourceImageId : null, region: action === 'edit' ? region : null },
+                who,
+              ).pipe(
                 Effect.map((id): string | Refusal => id),
                 // A refusal now (the rewritten prompt hit the word rules, or a limit ran out meanwhile) becomes the reply.
                 Effect.catchTag('Refusal', (r) => (r.status === 400 ? Effect.fail(r) : Effect.succeed(r))),

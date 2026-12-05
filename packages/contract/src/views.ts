@@ -2,6 +2,7 @@
 // client decodes with them, so both sides agree on every field. Dates travel as ISO strings.
 
 import { Schema } from 'effect';
+import { Marks } from './marks';
 
 export const CreationKind = Schema.Literals(['create', 'reimagine', 'lab', 'seed']);
 export type CreationKind = typeof CreationKind.Type;
@@ -54,6 +55,8 @@ export const CreationView = Schema.Struct({
   notes: Schema.Array(Schema.String),
   /** Made by the browser asking. */
   mine: Schema.Boolean,
+  /** An edit of a marked area: the marks on the source image. Optional, so a backend from before marks still fits. */
+  marks: Schema.optional(Schema.NullOr(Marks)),
 });
 export type CreationView = typeof CreationView.Type;
 
@@ -184,6 +187,10 @@ export const ChatResearch = Schema.Struct({
 });
 export type ChatResearch = typeof ChatResearch.Type;
 
+/** Marks a visitor drew with a message, and the image they are on, for showing them in the bubble. */
+export const ChatMarked = Schema.Struct({ image: ImageUrls, width: Schema.Number, height: Schema.Number, marks: Marks });
+export type ChatMarked = typeof ChatMarked.Type;
+
 /** One message in the visitor's conversation with the image agent. */
 export const ChatMessageView = Schema.Struct({
   id: Schema.String,
@@ -203,6 +210,8 @@ export const ChatMessageView = Schema.Struct({
   alternative: Schema.NullOr(ChatAlternative),
   /** Agent messages: the web search behind the prompt, if the agent ran one. Optional, so a backend from before search still fits. */
   research: Schema.optional(Schema.NullOr(ChatResearch)),
+  /** User messages: the marks sent with it, on the image they were drawn on. Optional, so a backend from before marks still fits. */
+  marked: Schema.optional(Schema.NullOr(ChatMarked)),
 });
 export type ChatMessageView = typeof ChatMessageView.Type;
 

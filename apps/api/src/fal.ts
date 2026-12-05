@@ -11,7 +11,16 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http';
 import { planSize, type AspectId } from '@dream-study/contract/aspect';
 import { AppConfig } from './config';
 import { FalError, type ModelErrorCode } from './errors';
-import { EDIT_MODELS, GPT_IMAGE_QUALITY, IMAGE_MODELS, type EditModelId, type ImageModelId } from '@dream-study/contract/models';
+import {
+  EDIT_MODELS,
+  GPT_IMAGE_QUALITY,
+  IMAGE_MODELS,
+  MASK_MODELS,
+  SEGMENT_MODEL,
+  type EditModelId,
+  type ImageModelId,
+  type MaskModelId,
+} from '@dream-study/contract/models';
 
 const FRIENDLY: Record<ModelErrorCode, string> = {
   no_key: 'Making images is off: the server has no fal key set.',
@@ -117,11 +126,65 @@ export function buildImageInput(modelId: ImageModelId, args: { prompt: string; w
   return { ...common, enable_safety_checker: true };
 }
 
+/**
+ * What each marked-area model takes. Both get a crop of the image and a mask of the same size,
+ * white where to paint. FLUX.1 Fill [pro] answers at the crop's size; GPT Image 2 is told it.
+ */
+export function buildMaskInput(
+  modelId: MaskModelId,
+  args: { prompt: string; imageUri: string; maskUri: string; width: number; height: number },
+): Record<string, unknown> {
+  if (modelId === 'flux-fill-pro') {
+    return {
+      prompt: args.prompt,
+      image_url: args.imageUri,
+      mask_url: args.maskUri,
+      num_images: 1,
+      output_format: 'jpeg',
+      safety_tolerance: '2',
+      sync_mode: true,
+    };
+  }
+  return {
+    prompt: args.prompt,
+    image_urls: [args.imageUri],
+    mask_image_url: args.maskUri,
+    image_size: { width: args.width, height: args.height },
+    quality: GPT_IMAGE_QUALITY,
+    num_images: 1,
+    output_format: 'jpeg',
+    sync_mode: true,
+  };
+}
+
+/** What SAM 3 takes to pick out the thing at one point (pixels on the image sent), named in a word or two. */
+export function buildSegmentInput(args: { imageUri: string; x: number; y: number; object: string }): Record<string, unknown> {
+  return {
+    image_url: args.imageUri,
+    prompt: args.object,
+    point_prompts: [{ x: Math.round(args.x), y: Math.round(args.y), label: 1, object_id: 1 }],
+    apply_mask: false,
+    return_multiple_masks: false,
+    output_format: 'png',
+    sync_mode: true,
+  };
+}
+
 export type FalResult = { bytes: Buffer; ms: number; requestId: string; description?: string };
 
-export type FalRunArgs = { endpoint: string; input: Record<string, unknown>; timeoutMs?: number; pollMs?: number };
+export type FalRunArgs = {
+  endpoint: string;
+  input: Record<string, unknown>;
+  timeoutMs?: number;
+  pollMs?: number;
+  /** Where the answer's file is; the first image by default. */
+  pick?: (json: FalAnswer) => string | undefined;
+};
+type FalAnswer = { images?: Array<{ url?: string }>; masks?: Array<{ url?: string }>; image?: { url?: string }; has_nsfw_concepts?: boolean[]; description?: string };
 export type ImageArgs = { model: ImageModelId; prompt: string; width: number; height: number; timeoutMs?: number; pollMs?: number };
 export type EditArgs = { model: EditModelId; prompt: string; imageUri: string; aspect: AspectId; timeoutMs?: number; pollMs?: number };
+export type MaskEditArgs = { model: MaskModelId; prompt: string; imageUri: string; maskUri: string; width: number; height: number; timeoutMs?: number };
+export type SegmentArgs = { imageUri: string; x: number; y: number; object: string; timeoutMs?: number };
 
 type Answer = { status: number; ok: boolean; text: string; errorType: string | null };
 
@@ -147,6 +210,10 @@ export class Fal extends Context.Service<
     generateImage(args: ImageArgs): Effect.Effect<FalResult, FalError>;
     /** One photo edit on the given model. */
     editImage(args: EditArgs): Effect.Effect<FalResult, FalError>;
+    /** One edit of a masked area: the result has the crop's size. */
+    maskEdit(args: MaskEditArgs): Effect.Effect<FalResult, FalError>;
+    /** A mask of the thing at a point (SAM 3), as image bytes. */
+    segment(args: SegmentArgs): Effect.Effect<FalResult, FalError>;
   }
 >()('dream-study/Fal') {
   static readonly layer = Layer.effect(
@@ -236,12 +303,12 @@ export class Fal extends Context.Service<
         // fal says 5xx errors are never charged and 422s may be.
         if (!out.ok) return yield* fail(out, out.status < 500);
         const json = yield* Effect.try({
-          try: () => JSON.parse(out.text) as { images?: Array<{ url?: string }>; has_nsfw_concepts?: boolean[]; description?: string },
+          try: () => JSON.parse(out.text) as FalAnswer,
           catch: () => bad(out),
         });
-        // FLUX.2's safety checker returns a black image and flags it instead of failing.
+        // FLUX's safety checker returns a black image and flags it instead of failing.
         if (json.has_nsfw_concepts?.[0] === true) return yield* falError('moderation', true, { status: 200, detail: 'has_nsfw_concepts' });
-        const url = json.images?.[0]?.url;
+        const url = args.pick ? args.pick(json) : json.images?.[0]?.url;
         if (!url) return yield* falError('no_image', true, { status: 200, detail: out.text.slice(0, 200) });
         let bytes = decodeDataUri(url);
         if (!bytes) {
@@ -264,7 +331,18 @@ export class Fal extends Context.Service<
       const editImage = (args: EditArgs) =>
         run({ endpoint: EDIT_MODELS[args.model].endpoint, input: buildEditInput(args.model, args), timeoutMs: args.timeoutMs, pollMs: args.pollMs });
 
-      return Fal.of({ run, generateImage, editImage });
+      const maskEdit = (args: MaskEditArgs) =>
+        run({ endpoint: MASK_MODELS[args.model].endpoint, input: buildMaskInput(args.model, args), timeoutMs: args.timeoutMs });
+
+      const segment = (args: SegmentArgs) =>
+        run({
+          endpoint: SEGMENT_MODEL.endpoint,
+          input: buildSegmentInput(args),
+          timeoutMs: args.timeoutMs ?? 60_000,
+          pick: (json) => json.masks?.[0]?.url ?? json.image?.url,
+        });
+
+      return Fal.of({ run, generateImage, editImage, maskEdit, segment });
     }),
   ).pipe(Layer.provide(FetchHttpClient.layer));
 }
