@@ -6,14 +6,19 @@
 
 import { Effect } from 'effect';
 import sharp from 'sharp';
-import { markShapes, OBJECT_RADIUS, shapesSvg, SPOT_RADIUS, type Mark, type MarkArea } from '@dream-study/contract/marks';
-import { ImageError } from './errors';
-import { withSharp } from './images';
+import { markShapes, OBJECT_RADIUS, segmentCalls, shapesSvg, SPOT_RADIUS, type Mark, type MarkArea, type PointMark, type Region } from '@dream-study/contract/marks';
+import { SEGMENT_MODEL, type MaskModelId } from '@dream-study/contract/models';
+import { ImageError, isModelError } from './errors';
+import { Fal } from './fal';
+import { editSource, withSharp } from './images';
 
 /** The largest crop sent, in pixels: FLUX.1 Fill [pro] bills per megapixel, rounded up. */
 export const CROP_MAX_PIXELS = 1_000_000;
 /** GPT Image 2 on fal takes at least this many pixels. */
 export const CROP_MIN_PIXELS = 655_360;
+/** How much the mask grows for the model, and how soft the pasted edge is, as shares of the short side. */
+export const GROW = 0.02;
+export const FEATHER = 0.006;
 
 /** A greyscale mask, one byte per pixel, 255 where the edit goes. */
 export type Mask = { data: Buffer; width: number; height: number };
@@ -197,3 +202,71 @@ export const imageSize = (bytes: Buffer) =>
   withSharp('could not read the image', () => sharp(bytes).metadata()).pipe(
     Effect.flatMap((m) => (m.width && m.height ? Effect.succeed({ width: m.width, height: m.height }) : Effect.fail(new ImageError({ message: 'image has no size' })))),
   );
+
+/** What a marked edit made, with what was sent, for the creation's notes and for checks. */
+export type MarkedEdit = {
+  /** The source with the model's answer pasted inside the mask, as JPEG. */
+  image: Buffer;
+  /** The model's answer for the crop, as it came back. */
+  answer: Buffer;
+  crop: Crop;
+  /** The grown mask at the source's size. */
+  mask: Mask;
+  sent: { imageUri: string; maskUri: string };
+  /** Points SAM 3 picked an object out for, and points that fell back to a circle. */
+  segmented: number;
+  fallbacks: number;
+};
+
+/**
+ * A marked edit with its provider calls: each point that is about the thing under it goes to SAM 3
+ * first (a circle around the point stands in when that fails), the mask grows, the crop and its
+ * mask go to the mask model and its answer is pasted back. SAM 3 calls are added to `spent` as
+ * they are made, so a failure after them still counts them. Null when the marks cover nothing.
+ */
+export const editMarkedArea = Effect.fn('editMarkedArea')(function* (args: {
+  source: Buffer;
+  region: Region;
+  model: MaskModelId;
+  prompt: string;
+  spent: { usd: number };
+}) {
+  const { source, region } = args;
+  const fal = yield* Fal;
+  const { width, height } = yield* imageSize(source);
+  const short = Math.min(width, height);
+  const segments = segmentCalls(region);
+  const points = region.marks.filter((m): m is PointMark => m.tool === 'point');
+  const drawn = segments > 0 ? region.marks.filter((m) => m.tool !== 'point') : region.marks;
+  let mask: Mask = yield* paintMarks(drawn, width, height, pointRadius(region.area));
+  let segmented = 0;
+  let fallbacks = 0;
+  if (segments > 0) {
+    const sent = yield* editSource(source);
+    for (const p of points) {
+      const picked = yield* fal.segment({ imageUri: sent.uri, x: p.at[0] * sent.width, y: p.at[1] * sent.height, object: region.object ?? '' }).pipe(
+        Effect.tap(() => Effect.sync(() => (args.spent.usd += SEGMENT_MODEL.pricePerCallUsd))),
+        Effect.flatMap((out) => objectMask(out.bytes, p.at, width, height)),
+        Effect.catch((err) =>
+          Effect.gen(function* () {
+            if (isModelError(err) && err.billed) args.spent.usd += SEGMENT_MODEL.pricePerCallUsd;
+            yield* Effect.logWarning('segment failed', String(err.message).slice(0, 300));
+            return null;
+          }),
+        ),
+      );
+      if (picked) segmented++;
+      else fallbacks++;
+      mask = unionMasks(mask, picked ?? (yield* paintMarks([p], width, height, OBJECT_RADIUS)));
+    }
+  }
+
+  const grown = yield* growMask(mask, GROW * short);
+  const bounds = maskBounds(grown);
+  if (!bounds) return null;
+  const crop = planCrop(bounds, width, height);
+  const cut = yield* cutRegion(source, grown, crop);
+  const out = yield* fal.maskEdit({ model: args.model, prompt: args.prompt, imageUri: cut.imageUri, maskUri: cut.maskUri, width: crop.outW, height: crop.outH });
+  const image = yield* pasteBack(source, out.bytes, grown, crop, FEATHER * short);
+  return { image, answer: out.bytes, crop, mask: grown, sent: cut, segmented, fallbacks } satisfies MarkedEdit;
+});

@@ -75,6 +75,7 @@ Each reads keys from `.env` and prints what it spent.
 | Script | What it does | Cost |
 |---|---|---|
 | `npm run probe` | Renders three sizes on each model on fal and times them, then checks the classifier and the classifier with a photo (`-- --no-images` for the classifier only) | about $0.22 |
+| `npm run probe:marks` | Checks marked edits on fal before they go live: SAM 3 on a point (named and unnamed), FLUX.1 Fill [pro] on a brushed spot and on a picked-out object, GPT Image 2 with a mask on a boxed sign. Saves the crops, masks, answers and results next to the report | about $0.20 |
 | `npm run reimagine-seeds` | Remakes the three Dream images on both fal edit models, with the critic | about $0.31 on fal |
 | `npm run style-thumbs` | Renders the style thumbnails in `apps/web/public/styles/` on fal, skipping styles that have one (`-- --only id,id` or `-- --force` to redo) | $0.012 a style, at most $0.25 a run |
 | `npm run eval` | The full eval. `-- --dry-run` prints the plan, `-- --only id,id` runs a few prompts. Resumes on the same day without paying twice, and stops at `EVAL_MAX_USD` (default $2.10) | about $1.65 (images on fal) |

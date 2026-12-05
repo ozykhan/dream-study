@@ -6,11 +6,11 @@ import { creations, type Creation, type CreationMeta } from './db/schema';
 import { critiqueImage } from './critic';
 import { type DbError, isModelError } from './errors';
 import { Fal } from './fal';
-import { editSource, editSourceUri, loadImageBytes, prepareImage, previewUri, saveImage } from './images';
-import { OBJECT_RADIUS, segmentCalls, type PointMark, type Region } from '@dream-study/contract/marks';
+import { editSourceUri, loadImageBytes, prepareImage, previewUri, saveImage } from './images';
+import { segmentCalls, type Region } from '@dream-study/contract/marks';
 import { editModel, IMAGE_MODELS, imageModel, maskModel, SEGMENT_MODEL, type ImageModelId } from '@dream-study/contract/models';
 import { maskEditPrompt, reimagineEditPrompt } from './prompts';
-import { cutRegion, growMask, imageSize, maskBounds, objectMask, paintMarks, pasteBack, planCrop, pointRadius, unionMasks, type Mask } from './regions';
+import { editMarkedArea } from './regions';
 import { routePrompt, type RouteResult } from './router';
 import { blockedMessage } from './safety';
 
@@ -147,10 +147,6 @@ const runEdit = Effect.fn('runEdit')(function* (c: Creation) {
   }).pipe(recordFailure(c, model.pricePerImageUsd, meta));
 });
 
-/** How much the mask grows for the model, and how soft the pasted edge is, as shares of the short side. */
-const GROW = 0.02;
-const FEATHER = 0.006;
-
 /**
  * An edit of a marked area (regions.ts). The router picks the mask model from the prompt and a
  * small copy of the image. A point that is about the thing under it goes to SAM 3 first, to pick
@@ -185,46 +181,14 @@ const runMarkedEdit = Effect.fn('runMarkedEdit')(function* (c: Creation, region:
       .where(eq(creations.id, c.id)),
   );
 
-  const fal = yield* Fal;
   // SAM 3 calls already made, counted even if the edit after them fails.
   const spent = { usd: 0 };
   yield* Effect.gen(function* () {
     const started = yield* Clock.currentTimeMillis;
-    const { width, height } = yield* imageSize(source);
-    const short = Math.min(width, height);
-    const points = region.marks.filter((m): m is PointMark => m.tool === 'point');
-    const drawn = segments > 0 ? region.marks.filter((m) => m.tool !== 'point') : region.marks;
-    let mask: Mask = yield* paintMarks(drawn, width, height, pointRadius(region.area));
-    let segmented = 0;
-    let fallbacks = 0;
-    if (segments > 0) {
-      const sent = yield* editSource(source);
-      for (const p of points) {
-        const picked = yield* fal.segment({ imageUri: sent.uri, x: p.at[0] * sent.width, y: p.at[1] * sent.height, object: region.object ?? '' }).pipe(
-          Effect.tap(() => Effect.sync(() => (spent.usd += SEGMENT_MODEL.pricePerCallUsd))),
-          Effect.flatMap((out) => objectMask(out.bytes, p.at, width, height)),
-          Effect.catch((err) =>
-            Effect.gen(function* () {
-              if (isModelError(err) && err.billed) spent.usd += SEGMENT_MODEL.pricePerCallUsd;
-              yield* Effect.logWarning(`segment ${c.id}`, String(err.message).slice(0, 300));
-              return null;
-            }),
-          ),
-        );
-        if (picked) segmented++;
-        else fallbacks++;
-        mask = unionMasks(mask, picked ?? (yield* paintMarks([p], width, height, OBJECT_RADIUS)));
-      }
-    }
-
-    const grown = yield* growMask(mask, GROW * short);
-    const bounds = maskBounds(grown);
-    if (!bounds) return yield* markFailed(c, 'The marks cover nothing on this image.');
-    const crop = planCrop(bounds, width, height);
-    const cut = yield* cutRegion(source, grown, crop);
-    const out = yield* fal.maskEdit({ model: model.id, prompt: finalPrompt, imageUri: cut.imageUri, maskUri: cut.maskUri, width: crop.outW, height: crop.outH });
-    const pasted = yield* pasteBack(source, out.bytes, grown, crop, FEATHER * short);
-    const prepared = yield* prepareImage(pasted, null);
+    const edited = yield* editMarkedArea({ source, region, model: model.id, prompt: finalPrompt, spent });
+    if (!edited) return yield* markFailed(c, 'The marks cover nothing on this image.');
+    const { crop, segmented, fallbacks } = edited;
+    const prepared = yield* prepareImage(edited.image, null);
     const imageId = yield* saveImage(prepared);
     const renderMs = (yield* Clock.currentTimeMillis) - started;
     const regionInfo = { crop: `${crop.width}x${crop.height} at ${crop.left},${crop.top}, sent at ${crop.outW}x${crop.outH}`, segmented, fallbacks, segmentUsd: spent.usd };
@@ -243,7 +207,7 @@ const runMarkedEdit = Effect.fn('runMarkedEdit')(function* (c: Creation, region:
         })
         .where(eq(creations.id, c.id)),
     );
-  }).pipe(recordFailure(c, model.pricePerImageUsd, meta, spent));
+  }).pipe(recordFailure(c, model.pricePerImageUsd, meta, spent), Effect.annotateLogs('creation', c.id));
 });
 
 const markBlocked = (c: Creation, route: Extract<RouteResult, { blocked: true }>) =>
