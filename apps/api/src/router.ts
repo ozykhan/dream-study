@@ -36,7 +36,7 @@ export type RouteDecision = {
 };
 
 export type RouteResult =
-  | { blocked: true; reason: string; source: RouteSource }
+  | { blocked: true; reason: string; source: RouteSource; /** The safety check never answered, so nothing was decided about the content. */ unchecked?: boolean }
   | ({ blocked: false } & RouteDecision);
 
 // ---------- rules ----------
@@ -177,10 +177,17 @@ export function classifierMessages(prompt: string, image?: string): ChatMessage[
   ];
 }
 
+/**
+ * Room for the classifier's answer and whatever the model writes before it. Haiku 5.5 on Singular
+ * can spend a few hundred tokens first: at 300, an answer about a photo edit was cut off and the
+ * edit went ahead on rules alone (2026-12-05). The agent has the same lesson (AGENT_MAX_TOKENS).
+ */
+export const CLASSIFIER_MAX_TOKENS = 1000;
+
 /** `image` is a data URI of the photo being edited, for edits. */
 export const classifyPrompt = Effect.fn('classifyPrompt')(function* (prompt: string, creationId?: string, image?: string) {
   const { routerModel } = yield* AppConfig.pipe(Effect.orDie);
-  const result = yield* recordedChat('route', { model: routerModel, maxTokens: 300, messages: classifierMessages(prompt, image) }, creationId);
+  const result = yield* recordedChat('route', { model: routerModel, maxTokens: CLASSIFIER_MAX_TOKENS, messages: classifierMessages(prompt, image) }, creationId);
   return yield* Effect.try({
     try: () => parseClassifierAnswer(result.text, result.finishReason),
     catch: (err) => err as UnreadableAnswer,
@@ -248,7 +255,8 @@ export function mergeSignals(rules: Signals, answer: ClassifierAnswer): Signals 
  * Safety and model choice for one prompt. `choice` is what the user picked: auto, fast or best.
  * The classifier runs for every choice because it is also the safety check. For an edit,
  * `image` is a small data URI of the photo, for the classifier to look at. Never fails: if the
- * classifier does not answer, the rules decide.
+ * classifier does not answer, the rules decide, except for an edit of an image: the rules can't
+ * see it, so the classifier gets a second try and, if that fails too, the edit is not made.
  */
 export const routePrompt = Effect.fn('routePrompt')(function* (
   prompt: string,
@@ -263,7 +271,13 @@ export const routePrompt = Effect.fn('routePrompt')(function* (
   let decision: RouteDecision = decide(rules, 'rules', mode);
 
   if (opts.classify !== false) {
-    const answer = yield* classifyPrompt(prompt, opts.creationId, mode === 'generate' ? undefined : opts.image).pipe(Effect.option);
+    const image = mode === 'generate' ? undefined : opts.image;
+    const ask = classifyPrompt(prompt, opts.creationId, image).pipe(Effect.option);
+    let answer = yield* ask;
+    if (Option.isNone(answer) && image) {
+      answer = yield* ask;
+      if (Option.isNone(answer)) return { blocked: true, reason: 'the safety check did not answer', source: 'classifier', unchecked: true } satisfies RouteResult;
+    }
     if (Option.isSome(answer)) {
       if (!answer.value.safe) {
         return blocked(answer.value.unsafe_reason?.trim() || 'not allowed here', 'classifier');

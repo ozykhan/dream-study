@@ -28,6 +28,8 @@ function progressText(c: CreationView, elapsed: number): string {
   const about = c.expectedSeconds ? Math.round((c.expectedSeconds[0] + c.expectedSeconds[1]) / 2) : null;
   // No-break spaces keep "16 s" on one line in the small placeholder.
   const so = `${Math.round(elapsed / 1000)}\u00a0s`;
+  // fal can keep a render in its queue while the model starts (94 s once, against about 6 s of drawing).
+  if (c.waiting) return `Waiting for the model to start, ${so}`;
   return about ? `${so} of about ${about}\u00a0s` : `${so} so far`;
 }
 
@@ -66,7 +68,7 @@ function TurnImage({
   if (pending) {
     const elapsed = elapsedMs(c, now, 0);
     const hi = (c.expectedSeconds?.[1] ?? 30) * 1000;
-    const progress = c.status === 'running' ? Math.min(0.95, elapsed / hi) : 0.04;
+    const progress = c.status === 'running' && !c.waiting ? Math.min(0.95, elapsed / hi) : 0.04;
     return (
       <div className="turn-img turn-waiting" style={shapeOf(c)} aria-live="polite">
         <span className="spinner" aria-hidden />

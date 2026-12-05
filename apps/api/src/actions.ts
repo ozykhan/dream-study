@@ -8,6 +8,7 @@ import { query } from './db';
 import { creations, labRuns, reimaginings, type CreationKind, type ModelChoice } from './db/schema';
 import { refuse } from './errors';
 import { Jobs } from './jobs';
+import type { Lang } from './lang';
 import {
   BEST_EDIT_MODEL,
   BEST_MASK_MODEL,
@@ -30,8 +31,11 @@ import { applyStyle } from '@dream-study/contract/styles';
 
 export type Who = { visitorId: string; ip: string | null };
 
-/** The classifier call that every render makes through Singular, rounded up. */
-export const ROUTE_ESTIMATE_USD = 0.001;
+/**
+ * The classifier call that every render makes through Singular, rounded up: at most about $0.0006
+ * (a 512 px photo and up to 1,000 tokens out on Haiku 5.5), and an edit can ask twice.
+ */
+export const ROUTE_ESTIMATE_USD = 0.0015;
 
 /** A marked edit: how many points it may send to SAM 3 to pick out the thing under them. */
 export type Marked = { segments: number };
@@ -104,6 +108,8 @@ type CreateInput = {
   finalPrompt?: string;
   /** An edit of a marked area of the source: only that area changes. */
   region?: Region | null;
+  /** The visitor's language, for the reason line under the image. */
+  lang?: Lang;
 };
 
 /** Checks, then queues one render. The router and the render run in the background. Returns the creation's id. */
@@ -133,7 +139,7 @@ export const createCreation = Effect.fn('createCreation')(function* (input: Crea
       sourceImageId: input.sourceImageId ?? null,
       status: 'routing',
       estimateUsd,
-      meta: region ? { region } : null,
+      meta: region || input.lang === 'tr' ? { ...(region ? { region } : {}), ...(input.lang === 'tr' ? { lang: 'tr' as const } : {}) } : null,
     }),
   );
   yield* startRender(id);

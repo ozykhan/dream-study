@@ -10,7 +10,7 @@ import { and, desc, eq, inArray, max } from 'drizzle-orm';
 import { Effect } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
 import { Api, CurrentVisitor, type ChatForm } from '@dream-study/contract/api';
-import { isAspect, type AspectId } from '@dream-study/contract/aspect';
+import { closestAspect, isAspect, type AspectId } from '@dream-study/contract/aspect';
 import { describeMarks, pointCount, type Marks } from '@dream-study/contract/marks';
 import { anyModel } from '@dream-study/contract/models';
 import { getStyle } from '@dream-study/contract/styles';
@@ -33,9 +33,10 @@ import {
 import { boardBrief, chatBoard, getOwnBoard, setThreadBoard, threadBoard } from '../boards';
 import { budget, checkLimits, checkMessageLimit } from '../budget';
 import { query } from '../db';
-import { chatMessages, creations, type ChatMessage, type ChatMeta, type ChatSettings, type Creation } from '../db/schema';
+import { chatMessages, creations, images as imagesTable, type ChatMessage, type ChatMeta, type ChatSettings, type Creation } from '../db/schema';
 import { refuse, type Refusal } from '../errors';
-import { imageUrls } from '../images';
+import { imageUrls, previewUri } from '../images';
+import { messageLang } from '../lang';
 import { getCreation } from '../queries';
 import { blockedMessage, checkPromptRules } from '../safety';
 import { ChatBody, decodeBody } from '../schemas';
@@ -94,6 +95,42 @@ function agentImage(c: Creation, subject: string | undefined): AgentImage {
     ready: c.status === 'done' && !!c.imageId,
   };
 }
+
+/** The size of stored images, by id. */
+const imageSizes = (ids: string[]) =>
+  ids.length === 0
+    ? Effect.succeed(new Map<string, { width: number; height: number }>())
+    : query((db) => db.select({ id: imagesTable.id, width: imagesTable.width, height: imagesTable.height }).from(imagesTable).where(inArray(imagesTable.id, ids))).pipe(
+        Effect.map((rows) => new Map(rows.map((r) => [r.id, { width: r.width, height: r.height }]))),
+      );
+
+/**
+ * The photos sent in a conversation, as the agent knows them: "photo-1", "photo-2" in the order
+ * they were sent, each with the agent's words for it, so a later message can edit one again.
+ * Keyed by the user row that carried it.
+ */
+const conversationPhotos = Effect.fn('conversationPhotos')(function* (rows: ChatMessage[]) {
+  const sent = rows.filter((r) => r.role === 'user' && r.meta?.photoImageId);
+  const sizes = yield* imageSizes(sent.map((r) => r.meta!.photoImageId!));
+  const out = new Map<string, AgentImage>();
+  sent.forEach((r, i) => {
+    const imageId = r.meta!.photoImageId!;
+    const size = sizes.get(imageId);
+    if (!size) return;
+    out.set(r.id, {
+      id: `photo-${i + 1}`,
+      subject: r.meta?.photoSubject || 'photo',
+      prompt: '',
+      styleId: 'none',
+      aspect: closestAspect(size.width, size.height),
+      model: null,
+      status: 'done',
+      ready: true,
+      photoImageId: imageId,
+    });
+  });
+  return out;
+});
 
 /** The settings line under a user message, from the reply to it. */
 function noteFor(reply: ChatMessage | undefined, subjects: Map<string, string>, marked: boolean): string | null {
@@ -316,12 +353,17 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
             // 3. The agent, unless the word rules turn the message down first (then nothing is spent).
             const rows = yield* conversationRows(who.visitorId, conversation);
             const byId = yield* creationsById([...rows.flatMap((r) => (r.creationId ? [r.creationId] : [])), ...(clicked ? [clicked.id] : [])]);
+            // Photos sent before this message; the one sent with it is the photo being edited.
+            const photoOf = yield* conversationPhotos(rows.filter((r) => r.id !== userRow.id));
             const images = rows.flatMap((r) => {
+              const p = photoOf.get(r.id);
+              if (p) return [p];
               const c = r.creationId ? byId.get(r.creationId) : undefined;
               return c && c.visitorId === who.visitorId ? [agentImage(c, r.meta?.subject)] : [];
             });
             const imageFor = new Map(images.map((i) => [i.id, i]));
             const clickedView = clicked ? (imageFor.get(clicked.id) ?? agentImage(clicked, undefined)) : null;
+            const lang = messageLang(body.text);
 
             let plan: AgentPlan;
             let research: ChatMeta['research'] | null = null;
@@ -334,7 +376,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                 .slice(-AGENT_HISTORY)
                 .map((r) =>
                   r.role === 'user'
-                    ? { role: 'user', text: r.text, photo: !!r.meta?.photoImageId }
+                    ? { role: 'user', text: r.text, photo: !!r.meta?.photoImageId, photoImage: photoOf.get(r.id) ?? null }
                     : { role: 'agent', text: r.text, action: r.action ?? null, image: r.creationId ? (imageFor.get(r.creationId) ?? null) : null },
                 );
               const hasEditable = images.some((i) => i.ready) || !!clickedView;
@@ -343,6 +385,9 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                 text: body.text,
                 chips,
                 photo,
+                // The agent sees the photo, as the classifier does; without it, it would guess (2026-12-05: it took a screenshot for the cats drawn before).
+                photoUri: photoBytes && photo ? yield* previewUri(photoBytes).pipe(Effect.orElseSucceed(() => null)) : null,
+                lang,
                 clicked: clickedView,
                 images,
                 history,
@@ -385,24 +430,40 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
               }
             }
 
+            // The agent's words for the photo, so a later message can point back at it.
+            if (stored && plan.photoSubject) {
+              const meta: ChatMeta = { ...userRow.meta, photoSubject: plan.photoSubject };
+              yield* query((db) => db.update(chatMessages).set({ meta }).where(eq(chatMessages.id, userRow.id)));
+            }
+
             // 4. At most one image, through the same path as the Create button.
             let action = plan.action;
             let reply = plan.reply;
             let creationId: string | null = null;
             const used: ChatSettings = { ...chips, ...plan.named };
             const target = plan.targetId ? (byId.get(plan.targetId) ?? null) : null;
+            // An earlier photo the agent chose to edit again.
+            const photoTarget = plan.targetId ? ([...photoOf.values()].find((p) => p.id === plan.targetId) ?? null) : null;
             // A marked edit redoes only the marked area: no style, and the image keeps its shape.
             const region = plan.region && marks && action === 'edit' ? { marks, area: plan.region.area, object: plan.region.object } : null;
             if (region) used.styleId = 'none';
             if (action === 'create' || action === 'edit') {
-              const sourceImageId = action === 'edit' ? (stored?.imageId ?? target?.imageId ?? null) : null;
+              const sourceImageId = action === 'edit' ? (stored?.imageId ?? target?.imageId ?? photoTarget?.photoImageId ?? null) : null;
               if (action === 'edit' && !sourceImageId) action = 'create';
               // An edit keeps the shape of what it edits unless the message names a ratio.
-              const aspect: AspectId =
-                action === 'edit' ? (plan.named.aspect ?? stored?.aspect ?? (target && isAspect(target.aspect) ? target.aspect : chips.aspect)) : (used.aspect as AspectId);
+              const kept = stored?.aspect ?? (target && isAspect(target.aspect) ? target.aspect : photoTarget && isAspect(photoTarget.aspect) ? photoTarget.aspect : chips.aspect);
+              const aspect: AspectId = action === 'edit' ? (plan.named.aspect ?? kept) : (used.aspect as AspectId);
               used.aspect = aspect;
               const started = yield* createCreation(
-                { prompt: plan.prompt, styleId: used.styleId, aspect, choice: used.model, sourceImageId: action === 'edit' ? sourceImageId : null, region: action === 'edit' ? region : null },
+                {
+                  prompt: plan.prompt,
+                  styleId: used.styleId,
+                  aspect,
+                  choice: used.model,
+                  sourceImageId: action === 'edit' ? sourceImageId : null,
+                  region: action === 'edit' ? region : null,
+                  lang,
+                },
                 who,
               ).pipe(
                 Effect.map((id): string | Refusal => id),

@@ -3,6 +3,7 @@ import { Effect } from 'effect';
 import { query } from './db';
 import { creations, type Creation } from './db/schema';
 import { imageUrls } from './images';
+import { reasonIn } from './lang';
 import { anyModel, formatUsd, type AnyModelId } from '@dream-study/contract/models';
 import type { CreationView } from '@dream-study/contract/views';
 import { getStyle } from '@dream-study/contract/styles';
@@ -42,6 +43,9 @@ export const typicalSeconds = Effect.fn('typicalSeconds')(function* (modelId: An
   return value;
 });
 
+/** A wait at fal this long gets a note on the image. */
+const QUEUE_NOTE_MS = 5_000;
+
 export const creationView = Effect.fn('creationView')(function* (c: Creation, visitorId: string | null) {
   const m = anyModel(c.model);
   const urls = imageUrls(c.imageId);
@@ -55,6 +59,8 @@ export const creationView = Effect.fn('creationView')(function* (c: Creation, vi
   if (region) notes.push('Only the marked area was redone; the rest is the original image');
   if (region && info && info.segmented > 0) notes.push(`SAM 3 picked out the ${region.object ?? 'object'} under ${info.segmented === 1 ? 'the point' : `${info.segmented} points`} (${formatUsd(info.segmentUsd)})`);
   if (region && info && info.fallbacks > 0) notes.push(`Could not pick out the ${region.object ?? 'object'}, so a circle around the point was used`);
+  const queuedMs = typeof c.meta?.queuedMs === 'number' ? c.meta.queuedMs : 0;
+  if (queuedMs >= QUEUE_NOTE_MS) notes.push(`fal took ${Math.round(queuedMs / 1000)} s to start on it`);
   return {
     id: c.id,
     kind: c.kind,
@@ -68,7 +74,7 @@ export const creationView = Effect.fn('creationView')(function* (c: Creation, vi
     model: m ? { id: m.id, label: m.label, maker: m.maker, tier: m.tier, provider: c.provider } : null,
     source: imageUrls(c.sourceImageId),
     fixes: Array.isArray(c.meta?.fixes) ? c.meta.fixes.filter((f): f is string => typeof f === 'string') : null,
-    routeReason: c.routeReason,
+    routeReason: reasonIn(c.routeReason, c.meta?.lang),
     routeSource: c.routeSource,
     costUsd: c.costUsd,
     estimateUsd: c.estimateUsd,
@@ -84,6 +90,7 @@ export const creationView = Effect.fn('creationView')(function* (c: Creation, vi
     notes,
     mine: !!visitorId && c.visitorId === visitorId,
     marks: region?.marks ?? null,
+    waiting: c.status === 'running' && c.meta?.queued === true,
   } satisfies CreationView;
 });
 

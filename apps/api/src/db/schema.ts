@@ -272,6 +272,8 @@ export type ChatMeta = {
   chips?: ChatSettings;
   /** User rows: the photo sent with the message (an image id). */
   photoImageId?: string;
+  /** User rows with a photo: the agent's words for what the photo shows, so later messages can point at it. */
+  photoSubject?: string;
   /** Agent rows: the user row it answers. */
   replyTo?: string;
   /** Agent rows: the image that was edited (a creation id), when it was one of the visitor's. */
@@ -305,6 +307,12 @@ export type CreationMeta = {
   watermark?: 'app' | 'other';
   /** An edit of a marked area: the marks, and what the agent took them to mean. */
   region?: Region;
+  /** The visitor wrote in Turkish: the reason line is shown in Turkish (lang.ts). */
+  lang?: 'tr';
+  /** How long fal kept the render waiting before it started on it, in ms. */
+  queuedMs?: number;
+  /** While running: fal has not started on it yet. */
+  queued?: boolean;
   /** A marked edit: how the area was found ("brush", "segmented", "circle"), the crop sent and what picking out objects cost. */
   regionInfo?: { crop: string; segmented: number; fallbacks: number; segmentUsd: number };
   [key: string]: unknown;

@@ -57,6 +57,8 @@ export const CreationView = Schema.Struct({
   mine: Schema.Boolean,
   /** An edit of a marked area: the marks on the source image. Optional, so a backend from before marks still fits. */
   marks: Schema.optional(Schema.NullOr(Marks)),
+  /** Running, but fal has not started on it yet (it is waiting for the model to start). Optional, for older backends. */
+  waiting: Schema.optional(Schema.Boolean),
 });
 export type CreationView = typeof CreationView.Type;
 

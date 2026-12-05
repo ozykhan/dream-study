@@ -8,6 +8,7 @@ import { cropBox, planSize } from '@dream-study/contract/aspect';
 import { CritiqueUnreadable, parseCritique } from '../src/critic';
 import { scoreText } from '../src/evals';
 import { buildEditInput, buildImageInput, classifyFal, decodeDataUri, toDataUri } from '../src/fal';
+import { messageLang, reasonIn } from '../src/lang';
 import { editSourceUri, prepareImage, sniffImageType } from '../src/images';
 import { chatCostUsd, formatSeconds, formatUsd, IMAGE_MODELS } from '@dream-study/contract/models';
 import { decide, objectName, ruleSignals } from '../src/router';
@@ -422,5 +423,79 @@ describe('chat agent answers', () => {
     assert.match(String(user.content), /^Latest image: image lighthouse/m);
     assert.match(String(user.content), /<<<\na dog on the beach\n>>>$/);
     assert.doesNotMatch(JSON.stringify([system, user]), /test-key|SINGULAR|FAL_KEY/);
+  });
+
+  // A friend's test on 2026-12-05: a screenshot sent "in cartoon style, in space" was taken for the
+  // cats drawn before it, and "the picture I sent" got "you haven't sent one".
+  const photo = (n: number, subject: string): AgentImage => ({ ...image(`photo-${n}`), subject, prompt: '', model: null, photoImageId: `img-${n}` });
+
+  it('shows the agent the photo sent with the message, and asks it what the photo shows', () => {
+    const [system, user] = agentMessages(ctx({ photo: true, photoUri: 'data:image/jpeg;base64,AAAA' }));
+    assert.ok(Array.isArray(user.content));
+    const parts = user.content as Array<{ type: string; text?: string; image_url?: { url: string } }>;
+    assert.match(parts[0].text!, /^Photo attached: yes, shown below the message$/m);
+    assert.equal(parts[1].image_url!.url, 'data:image/jpeg;base64,AAAA');
+    assert.match(String(system.content), /"photo": ""\}/);
+    const p = planFromAnswer(answer({ action: 'edit', prompt: 'Put the scene in outer space', subject: 'two friends', photo: 'Two friends at a cafe.' }), ctx({ photo: true }));
+    assert.equal(p.action, 'edit');
+    assert.equal(p.photoSubject, 'Two friends at a cafe');
+    // Without a photo, there is nothing to name.
+    assert.equal(planFromAnswer(answer({ action: 'create', prompt: 'A fox', photo: 'a fox' }), ctx()).photoSubject, null);
+  });
+
+  it('lists the photos sent earlier and edits one when the agent names it, never by default', () => {
+    const images = [photo(1, 'two friends at a cafe'), image('fox'), image('lighthouse')];
+    const user = String(agentMessages(ctx({ images, history: [{ role: 'user', text: 'Make this cartoon', photo: true, photoImage: images[0] }] }))[1].content);
+    assert.match(user, /^Photos sent earlier: photo photo-1 the visitor sent \("two friends at a cafe"; 1:1\)$/m);
+    assert.match(user, /^visitor \(with photo photo-1, "two friends at a cafe"\): Make this cartoon$/m);
+    assert.match(user, /^Latest image: image lighthouse/m);
+    const named = planFromAnswer(answer({ action: 'edit', prompt: 'Put it in space', target: 'photo-1' }), ctx({ images, text: 'the picture I sent' }));
+    assert.equal(named.targetId, 'photo-1');
+    assert.equal(named.subject, 'two friends at a cafe');
+    // "make it night" with no target edits the latest image the app made, not the photo.
+    assert.equal(planFromAnswer(answer({ action: 'edit', prompt: 'Make it night' }), ctx({ images: [image('fox'), photo(1, 'a cafe')] })).targetId, 'fox');
+  });
+
+  it('tells the agent to answer in the visitor\'s language and prompt the model in English', () => {
+    const system = String(agentMessages(ctx())[0].content);
+    assert.match(system, /write "reply" and "suggestions" in the language of the visitor's message\. Write "prompt", "subject" and "photo" in English/);
+    assert.match(system, /Never ask which image the visitor means or ask them to send a photo again/);
+  });
+
+  it("writes the server's own replies in Turkish for a message in Turkish", () => {
+    assert.match(fallbackPlan(ctx({ lang: 'tr' })).reply, /^Bunu planlayamadım/);
+    assert.match(fallbackPlan(ctx()).reply, /^I couldn't plan this one/);
+    const p = planFromAnswer(answer({ action: 'edit', prompt: 'Make it night' }), ctx({ lang: 'tr', edits: 'used_up' }));
+    assert.equal(p.action, 'answer');
+    assert.match(p.reply, /^Bugünün görsel bütçesinde/);
+  });
+});
+
+describe('the visitor\'s language', () => {
+  it('reads Turkish from its letters or its common words', () => {
+    assert.equal(messageLang('Bana gri bir Norveç orman kedisiyle bir sarman kedi çiz'), 'tr');
+    assert.equal(messageLang('Tamam sana attığımı yap'), 'tr');
+    assert.equal(messageLang('Bu resmi cizgifilm stilinde uzayda yap'), 'tr');
+    assert.equal(messageLang('A red fox asleep in tall grass'), 'en');
+    assert.equal(messageLang('Make it night, bitte'), 'en');
+    assert.equal(messageLang('Un café à Paris, très français'), 'en');
+  });
+
+  it('puts the routing reason in Turkish, and leaves it as it is otherwise', () => {
+    const fast = 'No fiddly objects or groups of people, so the fast model is enough';
+    assert.equal(reasonIn(fast, 'tr'), 'Ayrıntılı nesne ya da kalabalık yok, bu yüzden hızlı model yeterli');
+    assert.equal(reasonIn(fast, 'en'), fast);
+    assert.equal(reasonIn(fast, undefined), fast);
+    assert.equal(reasonIn(null, 'tr'), null);
+    assert.equal(reasonIn(`${fast} (rules only: the classifier did not answer)`, 'tr'), 'Ayrıntılı nesne ya da kalabalık yok, bu yüzden hızlı model yeterli (yalnızca kurallar: sınıflandırıcı yanıt vermedi)');
+    assert.equal(reasonIn('Specific object: violin', 'tr'), 'Ayrıntılı nesne: violin');
+    assert.equal(reasonIn('4 people with their own details', 'tr'), 'Her biri ayrı ayrıntılı 4 kişi');
+    assert.equal(reasonIn('Readable text: “OPEN”', 'tr'), 'Okunur yazı: “OPEN”');
+    assert.equal(reasonIn('Readable text “OPEN”: in the evals the fast model spelled every word right', 'tr'), 'Okunur yazı “OPEN”: testlerde hızlı model her kelimeyi doğru yazdı');
+    assert.equal(
+      reasonIn('Your pick. Auto would use FLUX.2 [dev] (no fiddly objects or groups of people, so the fast model is enough)', 'tr'),
+      'Model sizin seçiminiz. Otomatik olsa FLUX.2 [dev] kullanılırdı (ayrıntılı nesne ya da kalabalık yok, bu yüzden hızlı model yeterli)',
+    );
+    assert.equal(reasonIn('Something new', 'tr'), 'Something new');
   });
 });

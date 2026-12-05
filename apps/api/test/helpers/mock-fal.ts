@@ -68,7 +68,7 @@ const isFlux = (endpoint: string) => endpoint.startsWith('fal-ai/flux-2');
 const takesSize = (endpoint: string) => isFlux(endpoint) || endpoint === 'openai/gpt-image-2';
 
 export type FalRecorded = { method: string; path: string; body: Record<string, unknown>; headers: http.IncomingHttpHeaders; at: number };
-type Job = { endpoint: string; body: Record<string, unknown>; readyAt: number; cancelled: boolean };
+type Job = { endpoint: string; body: Record<string, unknown>; readyAt: number; startsAt: number; cancelled: boolean };
 type Reply = { status: number; body: unknown };
 
 function dims(endpoint: string, body: Record<string, unknown>): [number, number] {
@@ -147,7 +147,10 @@ export async function startMockFal() {
       }
       const id = `req-${++seq}`;
       const slow = prompt.match(/\[slow:(\d+)\]/);
-      jobs.set(id, { endpoint, body, readyAt: Date.now() + (slow ? Number(slow[1]) : 30), cancelled: false });
+      // [queued:ms] keeps the request IN_QUEUE that long first, as when fal starts a model.
+      const queued = prompt.match(/\[queued:(\d+)\]/);
+      const startsAt = Date.now() + (queued ? Number(queued[1]) : 0);
+      jobs.set(id, { endpoint, body, startsAt, readyAt: startsAt + (slow ? Number(slow[1]) : 30), cancelled: false });
       const app = endpoint.split('/').slice(0, 2).join('/');
       return send({
         status: 200,
@@ -172,7 +175,8 @@ export async function startMockFal() {
       return send(ready ? { status: 400, body: { status: 'ALREADY_COMPLETED' } } : { status: 202, body: { status: 'CANCELLATION_REQUESTED' } });
     }
     if (m[5] === '/status') {
-      return send(ready ? { status: 200, body: { status: 'COMPLETED', request_id: m[4] } } : { status: 202, body: { status: 'IN_PROGRESS', request_id: m[4] } });
+      if (ready) return send({ status: 200, body: { status: 'COMPLETED', request_id: m[4] } });
+      return send(Date.now() < job.startsAt ? { status: 202, body: { status: 'IN_QUEUE', request_id: m[4], queue_position: 0 } } : { status: 202, body: { status: 'IN_PROGRESS', request_id: m[4] } });
     }
     if (!ready) return send({ status: 400, body: { detail: 'Request is still in progress' } });
     return send(await result(job));

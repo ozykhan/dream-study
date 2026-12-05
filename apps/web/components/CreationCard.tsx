@@ -7,6 +7,7 @@ import { elapsedMs, isPending, useTicker } from './useCreation';
 
 function statusText(c: CreationView, elapsed: number): string {
   if (c.status === 'routing') return c.source ? 'Checking the photo and choosing a model' : 'Choosing a model';
+  if (c.waiting) return `Waiting for the model to start, ${formatSeconds(elapsed)} so far`;
   return `${c.source ? 'Editing' : 'Rendering'}, ${formatSeconds(elapsed)} so far`;
 }
 
@@ -39,7 +40,7 @@ export function CreationCard({
   const now = useTicker(pending);
   const elapsed = elapsedMs(c, now, serverOffset);
   const hi = c.expectedSeconds?.[1] ?? 30;
-  const progress = c.status === 'running' ? Math.min(0.95, elapsed / (hi * 1000)) : 0.04;
+  const progress = c.status === 'running' && !c.waiting ? Math.min(0.95, elapsed / (hi * 1000)) : 0.04;
 
   return (
     <article className="ccard" aria-live={pending ? 'polite' : undefined}>

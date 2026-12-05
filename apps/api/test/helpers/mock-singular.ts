@@ -53,6 +53,8 @@ function mockSubject(text: string): string {
  * the server sends (apps/api/src/agent.ts, agentMessages). Markers pick the failure cases:
  * [agent-down] (a 503), [agent-garbage] (no JSON), [agent-many] (asks for four images),
  * [agent-stranger] (names a target that is not the visitor's), [agent-unsafe] (a prompt the word rules block).
+ * A photo shown with the message is "a blue test card" (the tests send a plain blue photo); "the photo I sent"
+ * edits the latest photo listed under "Photos sent earlier".
  * A message about "the aesthetics of <Name>" asks for a web search when search is available; with
  * results in hand, the prompt is built from their traits ([agent-garbage-after-search] answers prose instead).
  */
@@ -64,6 +66,8 @@ export function fakeAgent(content: string): string {
   const latest = content.match(/^Latest image: image (\S+)/m)?.[1] ?? null;
   const clicked = content.match(/^Clicked image: image (\S+)/m)?.[1] ?? null;
   const photo = /^Photo attached: yes/m.test(content);
+  const photoShown = /^Photo attached: yes, shown below the message/m.test(content);
+  const earlierPhotos = [...(content.match(/^Photos sent earlier: (.*)$/m)?.[1] ?? '').matchAll(/photo (photo-\d+) the visitor sent/g)].map((m) => m[1]);
   const marked = /^Marked area: /m.test(content);
   const lower = text.toLowerCase();
   if (text.includes('[agent-garbage]')) return 'Sure! I will make a lovely picture of that for you.';
@@ -116,6 +120,14 @@ export function fakeAgent(content: string): string {
     .replace(/[^a-z0-9]+/g, '');
   if (Object.keys(settings).length > 0 && !photo && rest === '') return answer('settings', { reply: '' });
   const suggestions = ['Make it night', 'Try it at 16:9', 'Add a ship'];
+  if (!photo && earlierPhotos.length > 0 && /\b(?:photo|picture) I sent\b|\bmy photo\b/i.test(text)) {
+    return answer('edit', {
+      prompt: `${text.replace(/\[[^\]]+\]/g, '').trim()}, keep everything else the same`,
+      target: earlierPhotos[earlierPhotos.length - 1],
+      suggestions,
+      subject: '',
+    });
+  }
   const editWords = /^(make|add|turn|change|give|remove|put|now make|zoom|swap)\b/i;
   if (photo || ((clicked || latest) && editWords.test(text.trim()))) {
     return answer('edit', {
@@ -124,6 +136,7 @@ export function fakeAgent(content: string): string {
       alternative: 'create',
       suggestions,
       subject: photo ? 'photo' : '',
+      ...(photoShown ? { photo: 'a blue test card' } : {}),
     });
   }
   const markers = text.match(/\[[^\]]+\]/g)?.filter((m) => !m.startsWith('[agent-')).join(' ') ?? '';
@@ -156,11 +169,19 @@ export function fakeAgent(content: string): string {
   });
 }
 
+/** Prompts whose classifier call has already failed once ([router-once]). */
+const failedOnce = new Set<string>();
+
 function defaultChat(body: Record<string, unknown>): Reply {
   const prompt = promptOf(body);
   const system = systemOf(body);
   const usage = { prompt_tokens: 240, completion_tokens: 60, total_tokens: 300 };
   if (prompt.includes('[router-down]') && system.includes('You check prompts')) {
+    return { status: 503, body: { status: 'failure', message: 'upstream unavailable' } };
+  }
+  // [router-once]: the classifier fails the first time it sees this prompt, then answers.
+  if (prompt.includes('[router-once]') && system.includes('You check prompts') && !failedOnce.has(prompt)) {
+    failedOnce.add(prompt);
     return { status: 503, body: { status: 'failure', message: 'upstream unavailable' } };
   }
   if (prompt.includes('[agent-down]') && system.includes('You are the image agent')) {

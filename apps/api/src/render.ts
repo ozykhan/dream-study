@@ -46,13 +46,14 @@ export const runCreation = Effect.fn('runCreation')(function* (id: string) {
   yield* query((db) =>
     db
       .update(creations)
-      .set({ status: 'running', model: modelId, estimateUsd: model.pricePerImageUsd, startedAt: new Date(), meta: { ...meta, size: plan.size } })
+      .set({ status: 'running', model: modelId, estimateUsd: model.pricePerImageUsd, startedAt: new Date(), meta: { ...meta, size: plan.size, queued: true } })
       .where(eq(creations.id, id)),
   );
 
   const fal = yield* Fal;
+  const onStart = yield* startedAtFal(id, { ...meta, size: plan.size });
   yield* Effect.gen(function* () {
-    const out = yield* fal.generateImage({ model: modelId, prompt: c.finalPrompt, width: plan.width, height: plan.height });
+    const out = yield* fal.generateImage({ model: modelId, prompt: c.finalPrompt, width: plan.width, height: plan.height, onStart });
     const prepared = yield* prepareImage(out.bytes, aspectRatio(aspect));
     const imageId = yield* saveImage(prepared);
     yield* query((db) =>
@@ -66,7 +67,7 @@ export const runCreation = Effect.fn('runCreation')(function* (id: string) {
           renderMs: out.ms,
           costUsd: model.pricePerImageUsd,
           finishedAt: new Date(),
-          meta: { ...meta, size: plan.size, ...(prepared.croppedFrom ? { croppedFrom: prepared.croppedFrom } : {}) },
+          meta: { ...meta, size: plan.size, queuedMs: out.queuedMs, ...(prepared.croppedFrom ? { croppedFrom: prepared.croppedFrom } : {}) },
         })
         .where(eq(creations.id, id)),
     );
@@ -119,14 +120,15 @@ const runEdit = Effect.fn('runEdit')(function* (c: Creation) {
         routeReason: route.reason,
         estimateUsd: model.pricePerImageUsd,
         startedAt: new Date(),
-        meta,
+        meta: { ...meta, queued: true },
       })
       .where(eq(creations.id, c.id)),
   );
 
   const fal = yield* Fal;
+  const onStart = yield* startedAtFal(c.id, meta);
   yield* Effect.gen(function* () {
-    const out = yield* fal.editImage({ model: model.id, prompt: finalPrompt, imageUri, aspect });
+    const out = yield* fal.editImage({ model: model.id, prompt: finalPrompt, imageUri, aspect, onStart });
     const prepared = yield* prepareImage(out.bytes, aspectRatio(aspect));
     const imageId = yield* saveImage(prepared);
     yield* query((db) =>
@@ -140,7 +142,7 @@ const runEdit = Effect.fn('runEdit')(function* (c: Creation) {
           renderMs: out.ms,
           costUsd: model.pricePerImageUsd,
           finishedAt: new Date(),
-          meta: { ...meta, ...(prepared.croppedFrom ? { croppedFrom: prepared.croppedFrom } : {}) },
+          meta: { ...meta, queuedMs: out.queuedMs, ...(prepared.croppedFrom ? { croppedFrom: prepared.croppedFrom } : {}) },
         })
         .where(eq(creations.id, c.id)),
     );
@@ -210,13 +212,27 @@ const runMarkedEdit = Effect.fn('runMarkedEdit')(function* (c: Creation, region:
   }).pipe(recordFailure(c, model.pricePerImageUsd, meta, spent), Effect.annotateLogs('creation', c.id));
 });
 
+/**
+ * What runs when fal starts on a render: the creation stops saying it waits for the model. It
+ * carries the database with it, since fal's client has none, and never fails the render.
+ */
+const startedAtFal = (id: string, meta: CreationMeta) =>
+  Effect.map(Effect.context<Db>(), (ctx) =>
+    query((db) => db.update(creations).set({ meta: { ...meta, queued: false } }).where(eq(creations.id, id))).pipe(Effect.ignore, Effect.provideContext(ctx)),
+  );
+
+/** An edit the safety check never answered for: not made, and nothing charged, so it can be sent again. */
+export const UNCHECKED_EDIT = "The safety check didn't answer, so this edit wasn't made. Nothing was charged. Send it again in a moment.";
+
 const markBlocked = (c: Creation, route: Extract<RouteResult, { blocked: true }>) =>
-  query((db) =>
-    db
-      .update(creations)
-      .set({ status: 'blocked', error: blockedMessage(route.reason), routeSource: route.source, costUsd: 0, finishedAt: new Date() })
-      .where(eq(creations.id, c.id)),
-  ).pipe(Effect.asVoid);
+  route.unchecked
+    ? markFailed(c, UNCHECKED_EDIT)
+    : query((db) =>
+        db
+          .update(creations)
+          .set({ status: 'blocked', error: blockedMessage(route.reason), routeSource: route.source, costUsd: 0, finishedAt: new Date() })
+          .where(eq(creations.id, c.id)),
+      ).pipe(Effect.asVoid);
 
 const markFailed = (c: Creation, message: string) =>
   query((db) => db.update(creations).set({ status: 'failed', error: message, costUsd: 0, finishedAt: new Date() }).where(eq(creations.id, c.id))).pipe(

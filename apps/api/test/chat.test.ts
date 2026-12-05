@@ -254,6 +254,85 @@ describe('chat edits and photos', () => {
   });
 });
 
+// From a friend's test on 2026-12-05, in Turkish on a phone: the agent couldn't see a photo she sent,
+// couldn't go back to it, mixed languages, and one photo edit went ahead without the safety check.
+describe('photos, language and slow starts', () => {
+  const userContent = (call: { body: Record<string, unknown> }) =>
+    (call.body.messages as Array<{ role: string; content: unknown }>).find((m) => m.role === 'user')!.content;
+
+  it('shows the agent the photo, and edits a photo sent earlier when a later message means it', async () => {
+    const first = await sayWithPhoto('Make this cartoon style, in space', { styleId: 'none' });
+    assert.equal(first.status, 202, JSON.stringify(first.json));
+    const parts = userContent(agentCalls()[0]) as Array<{ type: string; image_url?: { url: string } }>;
+    assert.ok(Array.isArray(parts), 'the photo goes with the message');
+    assert.match(parts.find((p) => p.type === 'image_url')!.image_url!.url, /^data:image\/jpeg;base64,/);
+    await finished(first.json.creationId);
+    // A new image in between, so the photo is not the latest image.
+    await finished((await say('A lighthouse on a cliff')).json.creationId);
+    mock.reset();
+    fal.reset();
+
+    const again = await say('Now do the photo I sent in watercolour');
+    assert.equal(again.status, 202, JSON.stringify(again.json));
+    assert.equal(again.json.agent.action, 'edit');
+    assert.equal(again.json.user.note, 'Edit of your photo · Watercolour');
+    const text = String(userContent(agentCalls()[0]));
+    assert.match(text, /^Photos sent earlier: photo photo-1 the visitor sent \("blue test card"; 3:2\)$/m);
+    assert.match(text, /^visitor \(with photo photo-1, "blue test card"\): Make this cartoon style, in space$/m);
+    const c = await finished(again.json.creationId);
+    assert.equal(c.status, 'done', c.error);
+    assert.equal(c.source.url, first.json.user.photo.url);
+    assert.equal(c.aspect, '3:2');
+  });
+
+  it('writes its own lines in Turkish for a message in Turkish', async () => {
+    const r = await say('Bana gri bir kedi çiz');
+    const c = await finished(r.json.creationId);
+    assert.equal(c.routeReason, 'Ayrıntılı nesne ya da kalabalık yok, bu yüzden hızlı model yeterli');
+    const system = String((agentCalls()[0].body.messages as Array<{ content: unknown }>)[0].content);
+    assert.match(system, /write "reply" and "suggestions" in the language of the visitor's message/);
+    const down = await say('Bana bir çaydanlık çiz [agent-down]');
+    assert.match(down.json.agent.text, /^Bunu planlayamadım/);
+    // English stays English.
+    const en = await finished((await say('A grey cat on a windowsill')).json.creationId);
+    assert.equal(en.routeReason, 'No fiddly objects or groups of people, so the fast model is enough');
+  });
+
+  it("doesn't edit a photo when the safety check never answers, after asking it twice", async () => {
+    const r = await sayWithPhoto('Turn it into a night scene [router-down]');
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    const c = await finished(r.json.creationId);
+    assert.equal(c.status, 'failed');
+    assert.match(c.error, /safety check didn't answer, so this edit wasn't made\. Nothing was charged/);
+    assert.equal(c.costUsd, 0);
+    assert.equal(fal.submits().length, 0);
+    const routes = (await (await getDb()).select().from(llmCalls)).filter((x) => x.purpose === 'route');
+    assert.equal(routes.length, 2);
+  });
+
+  it('edits once the safety check answers on its second try', async () => {
+    const c = await finished((await sayWithPhoto('Turn it into a night scene [router-once]')).json.creationId);
+    assert.equal(c.status, 'done', c.error);
+    assert.equal(c.routeSource, 'classifier');
+  });
+
+  it('says it is waiting for the model while fal keeps the render queued, and keeps the wait', async () => {
+    const r = await say('A red fox in the snow [queued:1200] [slow:100]');
+    let waiting = false;
+    for (let i = 0; i < 60 && !waiting; i++) {
+      const v = (await call(request(`/api/creations/${r.json.creationId}`, { cookies: unlocked() }))).json.creation;
+      waiting = v.status === 'running' && v.waiting === true;
+      if (!waiting) await new Promise((done) => setTimeout(done, 20));
+    }
+    assert.ok(waiting, 'shown as waiting while fal has not started');
+    const c = await finished(r.json.creationId);
+    assert.equal(c.status, 'done', c.error);
+    assert.equal(c.waiting, false);
+    const [row] = (await (await getDb()).select().from(creations)).filter((x) => x.id === c.id);
+    assert.ok(typeof row.meta?.queuedMs === 'number' && row.meta.queuedMs >= 1000, JSON.stringify(row.meta));
+  });
+});
+
 describe('chat fallbacks and safety', () => {
   it("falls back to the visitor's own words and the chips when the agent's answer can't be read", async () => {
     const r = await say('A teapot on a windowsill [agent-garbage]', { styleId: 'anime', aspect: '4:3' });

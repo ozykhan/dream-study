@@ -170,7 +170,11 @@ export function buildSegmentInput(args: { imageUri: string; x: number; y: number
   };
 }
 
-export type FalResult = { bytes: Buffer; ms: number; requestId: string; description?: string };
+/** `queuedMs`: how long the request waited in fal's queue before a model started on it. */
+export type FalResult = { bytes: Buffer; ms: number; queuedMs: number; requestId: string; description?: string };
+
+/** Runs once when fal starts on a request (it leaves the queue). It must not fail. */
+export type OnStart = Effect.Effect<void>;
 
 export type FalRunArgs = {
   endpoint: string;
@@ -179,10 +183,11 @@ export type FalRunArgs = {
   pollMs?: number;
   /** Where the answer's file is; the first image by default. */
   pick?: (json: FalAnswer) => string | undefined;
+  onStart?: OnStart;
 };
 type FalAnswer = { images?: Array<{ url?: string }>; masks?: Array<{ url?: string }>; image?: { url?: string }; has_nsfw_concepts?: boolean[]; description?: string };
-export type ImageArgs = { model: ImageModelId; prompt: string; width: number; height: number; timeoutMs?: number; pollMs?: number };
-export type EditArgs = { model: EditModelId; prompt: string; imageUri: string; aspect: AspectId; timeoutMs?: number; pollMs?: number };
+export type ImageArgs = { model: ImageModelId; prompt: string; width: number; height: number; timeoutMs?: number; pollMs?: number; onStart?: OnStart };
+export type EditArgs = { model: EditModelId; prompt: string; imageUri: string; aspect: AspectId; timeoutMs?: number; pollMs?: number; onStart?: OnStart };
 export type MaskEditArgs = { model: MaskModelId; prompt: string; imageUri: string; maskUri: string; width: number; height: number; timeoutMs?: number };
 export type SegmentArgs = { imageUri: string; x: number; y: number; object: string; timeoutMs?: number };
 
@@ -266,6 +271,8 @@ export class Fal extends Context.Service<
 
         let state = 'IN_QUEUE';
         let misses = 0;
+        // When fal started on it: a request can wait in the queue for a model to start (94 s on 2026-12-05, against about 6 s of drawing).
+        let startedAt: number | null = null;
         for (;;) {
           if ((yield* Clock.currentTimeMillis) > deadline) {
             // Ask fal to drop it, without waiting for the answer.
@@ -295,6 +302,10 @@ export class Fal extends Context.Service<
           }
           misses = 0;
           state = statusOf(st.text) ?? state;
+          if (state !== 'IN_QUEUE' && startedAt === null) {
+            startedAt = yield* Clock.currentTimeMillis;
+            if (args.onStart) yield* args.onStart;
+          }
           if (state === 'COMPLETED') break;
         }
 
@@ -322,14 +333,14 @@ export class Fal extends Context.Service<
         }
         if (bytes.length === 0) return yield* falError('no_image', true, { status: 200 });
         const ms = (yield* Clock.currentTimeMillis) - started;
-        return { bytes, ms, requestId: submit.request_id, description: json.description } satisfies FalResult;
+        return { bytes, ms, queuedMs: (startedAt ?? started) - started, requestId: submit.request_id, description: json.description } satisfies FalResult;
       });
 
       const generateImage = (args: ImageArgs) =>
-        run({ endpoint: IMAGE_MODELS[args.model].endpoint, input: buildImageInput(args.model, args), timeoutMs: args.timeoutMs, pollMs: args.pollMs });
+        run({ endpoint: IMAGE_MODELS[args.model].endpoint, input: buildImageInput(args.model, args), timeoutMs: args.timeoutMs, pollMs: args.pollMs, onStart: args.onStart });
 
       const editImage = (args: EditArgs) =>
-        run({ endpoint: EDIT_MODELS[args.model].endpoint, input: buildEditInput(args.model, args), timeoutMs: args.timeoutMs, pollMs: args.pollMs });
+        run({ endpoint: EDIT_MODELS[args.model].endpoint, input: buildEditInput(args.model, args), timeoutMs: args.timeoutMs, pollMs: args.pollMs, onStart: args.onStart });
 
       const maskEdit = (args: MaskEditArgs) =>
         run({ endpoint: MASK_MODELS[args.model].endpoint, input: buildMaskInput(args.model, args), timeoutMs: args.timeoutMs });
