@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { eq } from 'drizzle-orm';
 import sharp from 'sharp';
-import { REFERENCE_HOURLY_LIMIT, colorName, guessTag, paletteFromPixels, parseReading, splitNote } from '../src/boards';
+import { READ_MAX_TOKENS, REFERENCE_HOURLY_LIMIT, colorName, guessTag, paletteFromPixels, parseReading, splitNote } from '../src/boards';
 import { boardPins, boards, chatMessages, creations, images, llmCalls, threadBoards } from '../src/db/schema';
 import { waitForJobs } from '../src/runtime';
 import { call, getDb, locked, OTHER, request, setupApp, unlocked } from './helpers/app';
@@ -168,6 +168,8 @@ describe('boards', () => {
     assert.equal(reads.length, 1);
     // The model saw the image.
     assert.match(JSON.stringify(mock.chats().at(-1)!.body.messages), /data:image\/jpeg;base64/);
+    // With room for the JSON after any text the model writes first (300 cut captions off live).
+    assert.equal(mock.chats().at(-1)!.body.max_tokens, READ_MAX_TOKENS);
 
     // The visitor's own line stays as the caption, and a tag it names stays too.
     r = await reference(id, 'the rough wet rock texture');
