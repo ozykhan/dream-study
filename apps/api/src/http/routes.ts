@@ -8,6 +8,7 @@ import { HttpApiBuilder, HttpApiScalar } from 'effect/http-api';
 import { Api } from '@dream-study/contract/api';
 import { liveEnv, WebUrl } from '../config';
 import { AlbumsHandlers } from './albums';
+import { BoardsHandlers } from './boards';
 import { ChatHandlers } from './chat';
 import { CreationsHandlers } from './creations';
 import { EvalsHandlers } from './evals';
@@ -17,7 +18,7 @@ import { MiddlewareLayer } from './middleware';
 import { ReimagineHandlers } from './reimagine';
 import { SessionHandlers } from './session';
 
-const Handlers = Layer.mergeAll(SessionHandlers, CreationsHandlers, ChatHandlers, AlbumsHandlers, LabHandlers, ReimagineHandlers, ImagesHandlers, EvalsHandlers);
+const Handlers = Layer.mergeAll(SessionHandlers, CreationsHandlers, ChatHandlers, AlbumsHandlers, BoardsHandlers, LabHandlers, ReimagineHandlers, ImagesHandlers, EvalsHandlers);
 
 const ApiRoutes = HttpApiBuilder.layer(Api, { openapiPath: '/api/openapi.json' }).pipe(Layer.provide(Handlers), Layer.provide(MiddlewareLayer));
 

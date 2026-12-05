@@ -6,12 +6,13 @@ import { formatSeconds } from '@dream-study/contract/models';
 import { IDEAS } from '@dream-study/contract/presets';
 import { settingsChanges } from '@dream-study/contract/settings-reply';
 import type { Mark } from '@dream-study/contract/marks';
-import type { ChatAlternative, ChatMarked, ChatMessageView, ChatResearch, ChatSent, ChatThread, ChatView, CreationView } from '@dream-study/contract/views';
+import type { BoardSummary, ChatAlternative, ChatBoard, ChatMarked, ChatMessageView, ChatResearch, ChatSent, ChatThread, ChatView, CreationView } from '@dream-study/contract/views';
 import { refreshBudget, useBudget } from './BudgetPill';
 import { ChatBar, type Chips, type Photo } from './ChatBar';
 import { ModelPill } from './CreationCard';
 import { Icon, type IconName } from './Icon';
 import { MarkEditor, MarksOverlay, type MarkImage } from './Marks';
+import { PinToBoard } from './PinToBoard';
 import { shapeOf } from './shape';
 import { shrinkPhoto } from './shrinkPhoto';
 import { ThreadRail } from './ThreadRail';
@@ -278,6 +279,7 @@ function Lightbox({ v, editing, onEdit, onMark, onClose }: { v: Viewing; editing
                 Mark an area
               </button>
             )}
+            {c.mine && <PinToBoard creationId={c.id} />}
             <Link href={`/creations/${c.id}`} className="btn btn-sm">
               Open page
               <Icon name="open" size={14} />
@@ -303,9 +305,12 @@ export function ChatStudio(props: {
   chat: ChatView;
   /** The visitor's threads for the list beside the chat. */
   threads: ReadonlyArray<ChatThread>;
+  /** The visitor's moodboards, for the board chip. */
+  boards: ReadonlyArray<BoardSummary>;
   initial: { text: string; chips: Chips };
 }) {
   const thread = props.chat.thread ?? null;
+  const [board, setBoard] = useState<ChatBoard | null>(props.chat.board ?? null);
   const [threads, setThreads] = useState<ReadonlyArray<ChatThread>>(props.threads);
   const [messages, setMessages] = useState<ReadonlyArray<ChatMessageView>>(props.chat.messages);
   const [suggestions, setSuggestions] = useState<ReadonlyArray<string>>(props.chat.suggestions);
@@ -433,6 +438,23 @@ export function ChatStudio(props: {
       if (!opts.action) setText(message);
     } finally {
       setSending(null);
+    }
+  }
+
+  /** Links a moodboard to this thread, or none. */
+  async function pickBoard(boardId: string | null) {
+    setError('');
+    try {
+      const res = await fetch('/api/chat/board', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ boardId, thread: thread != null ? String(thread) : null }),
+      });
+      const j = (await res.json().catch(() => null)) as { board?: ChatBoard | null; message?: string } | null;
+      if (!res.ok || !j) return setError(j?.message ?? 'Could not change the board.');
+      setBoard(j.board ?? null);
+    } catch {
+      setError('Could not reach the server. Try again.');
     }
   }
 
@@ -564,6 +586,9 @@ export function ChatStudio(props: {
             onSend={() => send(text)}
             inputRef={input}
             spend={spend}
+            board={board}
+            boards={props.boards}
+            onBoard={pickBoard}
           />
           {error && (
             <p className="error-text chat-error" role="alert">

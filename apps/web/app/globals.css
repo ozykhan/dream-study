@@ -197,6 +197,9 @@ h3 {
 .nav a[aria-current='page']:hover {
   background: var(--accent-hover);
 }
+.nav-short {
+  display: none;
+}
 /* What is left to spend today, as in the design's balance chip. */
 .budget-chip {
   display: inline-flex;
@@ -2831,6 +2834,18 @@ html[data-rail-closed] .rail {
   display: flex;
   align-items: center;
 }
+.bar-settings {
+  gap: 6px;
+}
+/* The board chip sits right after the others on wide screens and gets its own row in the phone panel. */
+.bar-settings-row:has(+ .bar-board-row),
+.bar-settings-row:has(+ .bar-board-row) .bar-chips {
+  flex: 0 1 auto;
+}
+.bar-settings-row.bar-board-row,
+.bar-board-row .bar-chips {
+  flex: none;
+}
 .bar-chips {
   flex: 1;
   min-width: 0;
@@ -3133,7 +3148,7 @@ html[data-rail-closed] .rail {
 }
 
 @media (max-width: 640px) {
-  /* One row on a phone: toggle, wordmark, Create, Gallery, account. */
+  /* One row on a phone: toggle, wordmark, the three tabs, account. */
   .topbar-inner {
     grid-template-columns: auto auto auto;
     justify-content: space-between;
@@ -3172,13 +3187,42 @@ html[data-rail-closed] .rail {
   }
 }
 
-/* The narrowest phones (360 px). */
-@media (max-width: 380px) {
-  .brand {
-    font-size: 20px;
+/* Phones: Moodboard is Boards, so the wordmark and three tabs fit one row. */
+@media (max-width: 480px) {
+  .nav-long {
+    display: none;
+  }
+  .nav-short {
+    display: inline;
   }
   .nav {
     gap: 10px;
+  }
+  .nav a[aria-current='page'] {
+    padding: 0 10px;
+  }
+}
+
+/* The narrowest phones (360 px). */
+@media (max-width: 380px) {
+  .topbar-inner {
+    padding: 0 10px;
+  }
+  .brand {
+    font-size: 18px;
+    letter-spacing: -0.3px;
+  }
+  .nav {
+    gap: 8px;
+  }
+  .nav a[aria-current='page'] {
+    padding: 0 9px;
+  }
+}
+/* 320 px: no room for the wordmark beside three tabs; Create is one tap away. */
+@media (max-width: 345px) {
+  .brand {
+    display: none;
   }
 }
 
@@ -3604,5 +3648,649 @@ html[data-rail-closed] .rail {
   .mark-actions .btn {
     flex: 1;
     min-height: 42px;
+  }
+}
+
+/* ---------- moodboards ---------- */
+
+/* The board page shares Create's frame: the rail on the left, the scroll area and the bar at the foot. */
+.board-page .chat-dock > * {
+  width: min(1080px, 100% - 48px);
+}
+.board-wrap {
+  width: min(1080px, 100% - 48px);
+  margin: 0 auto;
+  padding: 36px 0 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.board-intro {
+  margin: 12vh 0 0;
+}
+.board-intro h1 {
+  font-style: normal;
+}
+.rail-form {
+  display: grid;
+  gap: 8px;
+  margin-top: -8px;
+}
+.rail-form .input {
+  padding: 8px 10px;
+  font-size: 13px;
+}
+.rail-foot {
+  margin: auto 0 0;
+  padding: 14px 8px 0;
+  border-top: 1px solid var(--border-subtle);
+  display: grid;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 16px;
+}
+.rail-foot div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+.rail-foot dt {
+  flex-shrink: 0;
+  color: var(--faint);
+  white-space: nowrap;
+}
+.rail-foot dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rail-foot a {
+  color: var(--text);
+}
+
+.board-head {
+  display: grid;
+  gap: 8px;
+}
+.board-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 15px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.board-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--dim);
+}
+.board-dot[data-on] {
+  background: var(--ok);
+  box-shadow: 0 0 8px rgb(52 211 153 / 0.6);
+}
+.board-head-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+}
+.board-titles {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+.board-name {
+  width: 100%;
+  padding: 0 0 2px;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font-style: normal;
+  font-size: 40px;
+  line-height: 48px;
+  letter-spacing: -0.8px;
+  outline: none;
+  text-overflow: ellipsis;
+}
+.board-name:hover,
+.board-name:focus {
+  border-bottom-color: var(--border-2);
+}
+.board-desc {
+  width: min(560px, 100%);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14.5px;
+  line-height: 1.4;
+  resize: none;
+  overflow: hidden;
+  outline: none;
+}
+.board-desc::placeholder {
+  color: var(--dim);
+}
+.board-desc:focus {
+  color: var(--text);
+}
+.board-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.board-btn {
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 24px;
+  gap: 8px;
+}
+.board-delete {
+  height: 40px;
+  min-width: 40px;
+  border-radius: 24px;
+  justify-content: center;
+  color: var(--faint);
+}
+
+.board-filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.board-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.board-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 24px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+.board-tab span {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--faint);
+}
+.board-tab:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+.board-tab[aria-selected='true'] {
+  color: var(--text);
+  background: var(--accent-soft);
+  border-color: rgb(108 60 233 / 0.45);
+}
+.board-palette {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--faint);
+}
+.board-palette span:first-child {
+  margin-right: 6px;
+}
+.swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 0.14);
+}
+
+.board-empty {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 28px;
+  border: 1px dashed var(--border-2);
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: 14px;
+}
+.board-empty b {
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* Pins in columns, each in its image's own shape. */
+.board-grid {
+  columns: 3 260px;
+  column-gap: 18px;
+}
+.pin {
+  position: relative;
+  break-inside: avoid;
+  margin-bottom: 18px;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: visible;
+  animation: turn-in 240ms ease both;
+}
+.pin.is-hero {
+  border-color: rgb(108 60 233 / 0.7);
+  box-shadow: 0 10px 36px var(--accent-glow);
+}
+.pin-img {
+  position: relative;
+  border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+.pin-img img {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.pin-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  background: rgb(3 0 3 / 0.72);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 15px;
+  color: var(--text);
+}
+.pin-tools {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  gap: 6px;
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+.pin:hover .pin-tools,
+.pin:focus-within .pin-tools {
+  opacity: 1;
+}
+.pin-tool {
+  height: 26px;
+  min-width: 26px;
+  padding: 0 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  background: rgb(3 0 3 / 0.72);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.pin-tool:hover {
+  background: rgb(3 0 3 / 0.9);
+  text-decoration: none;
+}
+.pin-menu {
+  position: relative;
+}
+.pin-menu-pop {
+  left: auto;
+  right: 0;
+  min-width: 220px;
+}
+.menu-item svg {
+  color: var(--faint);
+}
+.menu-danger {
+  color: var(--danger);
+}
+.menu-danger svg {
+  color: var(--danger);
+}
+.pin-body {
+  padding: 14px 16px 14px;
+  display: grid;
+  gap: 10px;
+}
+.pin-caption {
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--text);
+}
+.pin-faint {
+  color: var(--faint);
+}
+.pin-reading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.pin-reading .spinner,
+.bar-send .spinner {
+  width: 14px;
+  height: 14px;
+  border-width: 2px;
+}
+.pin-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pin-model,
+.pin-tag {
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.pin-model {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.pin-tag {
+  background: var(--surface-3);
+  color: var(--muted);
+}
+.pin-meta {
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pin-note {
+  padding: 18px 18px 20px;
+  gap: 10px;
+  background: linear-gradient(180deg, var(--surface-2), var(--surface));
+}
+.pin-tools-note {
+  top: 12px;
+  right: 12px;
+}
+.pin-eyebrow {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+}
+.pin-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: 24px;
+  line-height: 1.2;
+  letter-spacing: -0.3px;
+}
+.pin-text {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.pin-edit {
+  display: grid;
+  gap: 8px;
+}
+.pin-edit textarea {
+  resize: none;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.pin-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* The bar at the foot: + for a reference, the note, Influence, Palette and Pin. */
+.board-bar {
+  padding: 10px 10px 10px 12px;
+  gap: 10px;
+}
+.board-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.board-input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 14.5px;
+  outline: none;
+}
+.board-input::placeholder {
+  color: var(--dim);
+}
+.board-chips {
+  flex: none;
+  display: flex;
+  gap: 8px;
+}
+.bar-target-img {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+.board-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+}
+
+/* The board chip on Create, and its menu. */
+.bar-board-name {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bar-menu-note {
+  padding: 6px 10px 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--faint);
+}
+.bar-menu-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  font-size: 12.5px;
+  color: var(--accent-text);
+}
+
+/* Pin to a board: a button on creation pages and the lightbox, a round pin on Gallery tiles. */
+.tile-link {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.pin-to-board {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  background: rgb(3 0 3 / 0.72);
+  color: var(--text);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 150ms ease, background 150ms ease;
+}
+.tile-sq:hover .pin-to-board,
+.pin-to-board:focus-visible,
+.pin-to-board[aria-expanded='true'],
+.pin-to-board[data-pinned] {
+  opacity: 1;
+}
+.pin-to-board:hover {
+  background: var(--accent);
+}
+@media (hover: none) {
+  .pin-to-board {
+    opacity: 1;
+  }
+}
+.pin-pop {
+  position: fixed;
+  z-index: 120;
+  width: 260px;
+  padding: 8px;
+  display: grid;
+  gap: 2px;
+  box-shadow: var(--shadow);
+  text-align: left;
+}
+.pin-pop-label {
+  padding: 4px 9px 6px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.pin-pop .menu-item {
+  color: var(--text);
+}
+.pin-pop .check {
+  display: inline-flex;
+  color: var(--accent-text);
+}
+.pin-pop-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pin-pop-new {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+.pin-pop-new .input {
+  padding: 6px 9px;
+  font-size: 13px;
+}
+
+@media (max-width: 900px) {
+  .board-head-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+  }
+  .board-filters {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+@media (max-width: 640px) {
+  .board-wrap,
+  .board-page .chat-dock > * {
+    width: calc(100% - 28px);
+  }
+  .board-wrap {
+    padding-top: 22px;
+  }
+  .board-name {
+    font-size: 32px;
+    line-height: 40px;
+  }
+  .board-actions {
+    flex-wrap: wrap;
+  }
+  .board-btn {
+    flex: 1;
+    justify-content: center;
+    padding: 0 12px;
+  }
+  .board-grid {
+    columns: 2 150px;
+    column-gap: 12px;
+  }
+  .pin {
+    margin-bottom: 12px;
+  }
+  .pin-body {
+    padding: 12px;
+  }
+  .pin-title {
+    font-size: 20px;
+  }
+  .pin-tools {
+    opacity: 1;
+  }
+  .board-bar-row {
+    flex-wrap: wrap;
+  }
+  .board-input {
+    order: 1;
+    flex-basis: calc(100% - 82px);
+  }
+  .board-bar-row .bar-plus {
+    order: 0;
+  }
+  .board-bar-row .bar-send {
+    order: 2;
+  }
+  .board-chips {
+    order: 3;
+    width: 100%;
+  }
+  .board-foot span:last-child {
+    display: none;
+  }
+}
+@media (max-width: 420px) {
+  .board-grid {
+    columns: 1;
   }
 }

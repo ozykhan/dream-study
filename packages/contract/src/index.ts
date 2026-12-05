@@ -5,6 +5,7 @@
 
 export * from './api';
 export * from './aspect';
+export * from './boards';
 export * from './bodies';
 export * from './errors';
 export * from './evals';

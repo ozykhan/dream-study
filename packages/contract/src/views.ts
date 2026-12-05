@@ -116,6 +116,72 @@ export const AlbumView = Schema.Struct({
 });
 export type AlbumView = typeof AlbumView.Type;
 
+// ---------- moodboards ----------
+
+/** One pin on a board: an image (made here, or a reference the visitor uploaded) or a written note. */
+export const BoardPinView = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.Literals(['image', 'note']),
+  /** A PinTag for images (boards.ts), `note` for notes. */
+  tag: Schema.String,
+  /** Images: what it brings to the board, in a sentence. Notes: the text after the first sentence. Null while a reference is being read, or when it could not be. */
+  caption: Schema.NullOr(Schema.String),
+  /** Notes: the first sentence, shown as the note's title. */
+  title: Schema.NullOr(Schema.String),
+  /** The pin the agent leans on most. At most one per board. */
+  hero: Schema.Boolean,
+  image: Schema.NullOr(Schema.Struct({ url: Schema.String, thumbUrl: Schema.String, width: Schema.Number, height: Schema.Number })),
+  /** Images made here: the creation, for its page. */
+  creationId: Schema.NullOr(Schema.String),
+  /** Images made here: the model that made it ("FLUX.2 [dev]"). */
+  model: Schema.NullOr(Schema.String),
+  /** A short line under the caption: "16:9 · Realistic", "4:5 · Reference". */
+  meta: Schema.NullOr(Schema.String),
+  /** A reference the agent is still reading. */
+  reading: Schema.Boolean,
+  createdAt: Schema.String,
+});
+export type BoardPinView = typeof BoardPinView.Type;
+
+/** A board in a list: its name, how many pins, and the hero's (or the latest image's) thumbnail. */
+export const BoardSummary = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  pins: Schema.Number,
+  cover: Schema.NullOr(Schema.String),
+  updatedAt: Schema.String,
+  /** With `?creationId=`: the pin that holds that creation on this board, or null. */
+  pinId: Schema.optional(Schema.NullOr(Schema.String)),
+});
+export type BoardSummary = typeof BoardSummary.Type;
+
+/** A thread on Create that uses a board. */
+export const BoardThread = Schema.Struct({ id: Schema.Number, title: Schema.String });
+export type BoardThread = typeof BoardThread.Type;
+
+/** A whole board, its pins hero first and then the newest first. */
+export const BoardView = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  description: Schema.NullOr(Schema.String),
+  /** How closely linked threads follow the board: 25, 50, 75 or 100. */
+  influence: Schema.Number,
+  /** Linked threads keep to the palette's colours. */
+  paletteLocked: Schema.Boolean,
+  /** Up to five colours from the board's images, as #rrggbb, darkest first. */
+  palette: Schema.Array(Schema.String),
+  pins: Schema.Array(BoardPinView),
+  /** The threads that use this board, the latest first. */
+  threads: Schema.Array(BoardThread),
+  createdAt: Schema.String,
+  updatedAt: Schema.String,
+});
+export type BoardView = typeof BoardView.Type;
+
+/** The board a thread uses, as Create shows it. */
+export const ChatBoard = Schema.Struct({ id: Schema.String, name: Schema.String, palette: Schema.Array(Schema.String) });
+export type ChatBoard = typeof ChatBoard.Type;
+
 export const ProviderBudget = Schema.Struct({
   spentUsd: Schema.Number,
   capUsd: Schema.Number,
@@ -225,6 +291,8 @@ export const ChatView = Schema.Struct({
   chips: Schema.optional(Schema.NullOr(ChatChips)),
   /** Which of the visitor's threads this is. Optional, so a backend from before threads still fits. */
   thread: Schema.optional(Schema.Number),
+  /** The moodboard this thread uses. Optional, so a backend from before boards still fits. */
+  board: Schema.optional(Schema.NullOr(ChatBoard)),
 });
 export type ChatView = typeof ChatView.Type;
 

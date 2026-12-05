@@ -6,11 +6,28 @@
 import { Context, Schema } from 'effect';
 import { Multipart } from 'effect/http';
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware, HttpApiSchema, HttpApiSecurity, OpenApi } from 'effect/http-api';
-import { AlbumBody, AlbumItemBody, ChatBody, CreateBody, EnhanceBody, LabBody, UnlockBody } from './bodies';
+import { AlbumBody, AlbumItemBody, BoardBody, BoardPatchBody, ChatBoardBody, ChatBody, CreateBody, EnhanceBody, LabBody, PinBody, PinPatchBody, UnlockBody } from './bodies';
 import { ACCESS_COOKIE, VISITOR_COOKIE } from './cookies';
 import { ApiErrors, BadRequest, Forbidden, PayloadTooLarge } from './errors';
 import { EvalReport } from './evals';
-import { AlbumSummary, AlbumView, Budget, ChatSent, ChatThread, ChatView, CreationView, LabRunView, Ok, ReimagineView, Session, Settings } from './views';
+import {
+  AlbumSummary,
+  AlbumView,
+  BoardPinView,
+  BoardSummary,
+  BoardView,
+  Budget,
+  ChatBoard,
+  ChatSent,
+  ChatThread,
+  ChatView,
+  CreationView,
+  LabRunView,
+  Ok,
+  ReimagineView,
+  Session,
+  Settings,
+} from './views';
 
 export { ACCESS_COOKIE, VISITOR_COOKIE };
 
@@ -61,6 +78,8 @@ export const ChatForm = Schema.Struct({
   /** The marks on the photo, as JSON (ChatBody's `marks`). */
   marks: formField,
 }).pipe(upload);
+/** A reference image for a board, with an optional line on what it should bring. */
+export const PinForm = Schema.Struct({ image: uploadField, text: formField }).pipe(upload);
 
 const Creations = Schema.Struct({ creations: Schema.Array(CreationView) });
 
@@ -103,6 +122,7 @@ export class ChatApi extends HttpApiGroup.make('chat')
       error: ApiErrors,
     }),
     HttpApiEndpoint.delete('reset', '/chat', { success: Ok }),
+    HttpApiEndpoint.put('board', '/chat/board', { payload: ChatBoardBody, success: Schema.Struct({ board: Schema.NullOr(ChatBoard) }), error: ApiErrors }),
   )
   .middleware(Access)
   .annotateMerge(
@@ -125,6 +145,35 @@ export class AlbumsApi extends HttpApiGroup.make('albums')
   )
   .middleware(Access)
   .annotateMerge(OpenApi.annotations({ title: 'Albums', description: "A browser's albums of its own and featured creations." })) {}
+
+const pinParams = { id: Schema.String, pin: Schema.String };
+const Board = Schema.Struct({ board: BoardView });
+
+export class BoardsApi extends HttpApiGroup.make('boards')
+  .add(
+    HttpApiEndpoint.get('list', '/boards', { query: { creationId: Schema.optional(Schema.String) }, success: Schema.Struct({ boards: Schema.Array(BoardSummary) }) }),
+    HttpApiEndpoint.post('create', '/boards', { payload: BoardBody, success: Schema.Struct({ board: BoardSummary }).pipe(HttpApiSchema.status(201)), error: ApiErrors }),
+    HttpApiEndpoint.get('get', '/boards/:id', { params: id, success: Board, error: ApiErrors }),
+    HttpApiEndpoint.patch('update', '/boards/:id', { params: id, payload: BoardPatchBody, success: Board, error: ApiErrors }),
+    HttpApiEndpoint.delete('remove', '/boards/:id', { params: id, success: Ok, error: ApiErrors }),
+    HttpApiEndpoint.post('pin', '/boards/:id/pins', {
+      params: id,
+      payload: [PinBody, PinForm],
+      success: Schema.Struct({ pin: BoardPinView, board: BoardView }).pipe(HttpApiSchema.status(201)),
+      error: ApiErrors,
+    }),
+    HttpApiEndpoint.patch('updatePin', '/boards/:id/pins/:pin', { params: pinParams, payload: PinPatchBody, success: Board, error: ApiErrors }),
+    HttpApiEndpoint.delete('unpin', '/boards/:id/pins/:pin', { params: pinParams, success: Board, error: ApiErrors }),
+    HttpApiEndpoint.post('use', '/boards/:id/use', { params: id, success: Schema.Struct({ thread: Schema.Number }), error: ApiErrors }),
+  )
+  .middleware(Access)
+  .annotateMerge(
+    OpenApi.annotations({
+      title: 'Boards',
+      description:
+        "A browser's moodboards: images made here, uploaded references and written notes. A thread on Create that uses a board gets prompts in its look. A multipart form with an `image` pins a reference; `use` links the board to a thread and returns it.",
+    }),
+  ) {}
 
 export class LabApi extends HttpApiGroup.make('lab')
   .add(
@@ -173,6 +222,7 @@ export class Api extends HttpApi.make('dream-study')
   .add(CreationsApi)
   .add(ChatApi)
   .add(AlbumsApi)
+  .add(BoardsApi)
   .add(LabApi)
   .add(ReimagineApi)
   .add(ImagesApi)

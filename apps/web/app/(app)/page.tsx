@@ -9,10 +9,11 @@ export default async function CreatePage({ searchParams }: { searchParams: Promi
   const one = (k: string) => (typeof sp[k] === 'string' ? (sp[k] as string) : '');
   // ?thread=3 opens an earlier thread from the list; without it, the one the visitor was last in.
   const thread = one('thread') || undefined;
-  const [{ photos }, chat, list] = await Promise.all([
+  const [{ photos }, chat, list, boards] = await Promise.all([
     getSettings(),
     api((c) => c.chat.get({ query: { thread } })),
     apiOr({ threads: [] }, (c) => c.chat.threads()),
+    apiOr({ boards: [] }, (c) => c.boards.list({ query: {} })),
   ]);
   // "Remix" on a creation page links here with its prompt and settings; otherwise the chips are where the last message left them.
   const last = chat.chips ?? null;
@@ -28,6 +29,7 @@ export default async function CreatePage({ searchParams }: { searchParams: Promi
       thumbs={styleThumbs()}
       chat={chat}
       threads={list.threads}
+      boards={boards.boards}
       initial={{
         text: one('prompt').slice(0, 1000),
         chips: {

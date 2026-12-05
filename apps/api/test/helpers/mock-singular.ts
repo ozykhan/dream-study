@@ -128,6 +128,9 @@ export function fakeAgent(content: string): string {
   }
   const markers = text.match(/\[[^\]]+\]/g)?.filter((m) => !m.startsWith('[agent-')).join(' ') ?? '';
   const words = text.replace(/\[[^\]]+\]/g, '').replace(/^now\s+/i, '').trim();
+  // A thread with a moodboard: the prompt takes the board's palette, and the reply says so.
+  const palette = content.match(/^Palette: ([^(\n]+?) \((locked|flexible)/m)?.[1] ?? null;
+  const boardBits = palette ? { look: `, ${palette} palette`, said: `I used the board's palette: ${palette}.` } : null;
   if (results !== null) {
     if (text.includes('[agent-garbage-after-search]')) return 'I read the pages and I think a desert would look great.';
     const subject = words.replace(/,?\s*(?:in|with) the (?:aesthetics?|look|style) of .*$/i, '').trim();
@@ -141,9 +144,11 @@ export function fakeAgent(content: string): string {
   }
   const searchFor = canSearch && look ? `${look[1]} film visual style${text.match(/\[(search-[a-z-]+)\]/)?.[1] ? ` ${text.match(/\[(search-[a-z-]+)\]/)![1]}` : ''}` : null;
   return answer('create', {
-    prompt: text.includes('[agent-unsafe]') ? `${words}, nude figure study` : `${words}, soft natural light, rich detail${markers ? ` ${markers}` : ''}`,
+    prompt: text.includes('[agent-unsafe]') ? `${words}, nude figure study` : `${words}, soft natural light, rich detail${boardBits?.look ?? ''}${markers ? ` ${markers}` : ''}`,
     alternative: latest ? 'edit' : null,
-    reply: latest ? `A new image rather than an edit, since this isn't a change to the ${content.match(/^Latest image: image \S+ \("([^"]+)"/m)?.[1] ?? 'last image'}.` : '',
+    reply: latest
+      ? `A new image rather than an edit, since this isn't a change to the ${content.match(/^Latest image: image \S+ \("([^"]+)"/m)?.[1] ?? 'last image'}.`
+      : (boardBits?.said ?? ''),
     suggestions,
     subject: mockSubject(words),
     ...(searchFor ? { search: searchFor } : {}),
@@ -161,12 +166,20 @@ function defaultChat(body: Record<string, unknown>): Reply {
   if (prompt.includes('[agent-down]') && system.includes('You are the image agent')) {
     return { status: 503, body: { status: 'failure', message: 'upstream unavailable' } };
   }
+  if (prompt.includes('[read-down]') && system.includes('You read reference images')) {
+    return { status: 503, body: { status: 'failure', message: 'upstream unavailable' } };
+  }
   if (prompt.includes('[critic-down]') && system.includes('You check an AI-made picture')) {
     return { status: 503, body: { status: 'failure', message: 'upstream unavailable' } };
   }
   let content: string;
   if (system.includes('You are the image agent')) {
     content = fakeAgent(prompt);
+  } else if (system.includes('You read reference images')) {
+    // A reference on a moodboard: [unsafe] in the visitor's line marks it unsafe, [read-garbage] answers prose.
+    content = prompt.includes('[read-garbage]')
+      ? 'What a moody picture!'
+      : JSON.stringify({ caption: 'Warm amber lamp light cutting through cold navy fog', tag: 'lighting', safe: !prompt.includes('[unsafe]') });
   } else if (system.includes('You read the writing in images')) {
     content = JSON.stringify({ text: ['MOCK TEXT'] });
   } else if (system.includes('You check an AI-made picture')) {

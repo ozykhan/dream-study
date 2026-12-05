@@ -3,6 +3,7 @@
 
 import { Effect, Schema, SchemaGetter } from 'effect';
 import { isAspect, type AspectId } from './aspect';
+import { BOARD_DESCRIPTION_MAX, BOARD_NAME_MAX, CAPTION_MAX, isInfluence, isReferenceTag, NOTE_MAX, type Influence, type ReferenceTag } from './boards';
 import { Marks } from './marks';
 import { isStyleId } from './styles';
 
@@ -72,3 +73,42 @@ export const AlbumBody = Schema.Struct({
   name: Trimmed.check(Schema.isMinLength(1, { message: 'Name the album.' }), Schema.isMaxLength(60, { message: 'Keep the name under 60 characters.' })),
 });
 export const AlbumItemBody = Schema.Struct({ creationId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80)) });
+
+// ---------- moodboards ----------
+
+const boardName = Trimmed.check(
+  Schema.isMinLength(1, { message: 'Name the board.' }),
+  Schema.isMaxLength(BOARD_NAME_MAX, { message: `Keep the name under ${BOARD_NAME_MAX} characters.` }),
+);
+const boardDescription = Schema.NullOr(Trimmed.check(Schema.isMaxLength(BOARD_DESCRIPTION_MAX, { message: `Keep the description under ${BOARD_DESCRIPTION_MAX} characters.` })));
+
+export const BoardBody = Schema.Struct({ name: boardName, description: Schema.optional(boardDescription) });
+
+/** A change to a board: any of its name, description, influence and palette lock. */
+export const BoardPatchBody = Schema.Struct({
+  name: Schema.optional(boardName),
+  description: Schema.optional(boardDescription),
+  influence: Schema.optional(Schema.Number.pipe(Schema.refine((n: number): n is Influence => isInfluence(n), { message: 'Influence is 25, 50, 75 or 100.' }))),
+  paletteLocked: Schema.optional(Schema.Boolean),
+});
+
+/** A pin from JSON: one of the visitor's images (`creationId`) or a written note (`note`). A reference image comes as a form instead (PinForm). */
+export const PinBody = Schema.Struct({
+  creationId: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80))),
+  note: Schema.optional(
+    Trimmed.check(Schema.isMinLength(1, { message: 'Write the note first.' }), Schema.isMaxLength(NOTE_MAX, { message: `Keep the note under ${NOTE_MAX} characters.` })),
+  ),
+});
+
+/** A change to a pin: make it the hero (or not), or rewrite its caption or tag. */
+export const PinPatchBody = Schema.Struct({
+  hero: Schema.optional(Schema.Boolean),
+  caption: Schema.optional(Trimmed.check(Schema.isMaxLength(CAPTION_MAX, { message: `Keep the caption under ${CAPTION_MAX} characters.` }))),
+  tag: Schema.optional(Schema.String.pipe(Schema.refine((t: string): t is ReferenceTag => isReferenceTag(t), { message: 'Unknown tag.' }))),
+});
+
+/** The board a thread on Create uses (null for none). `thread` is a ChatView's `thread`, as text; the current thread when missing. */
+export const ChatBoardBody = Schema.Struct({
+  thread: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(12)))),
+  boardId: Schema.NullOr(Schema.String.check(Schema.isMaxLength(80))),
+});

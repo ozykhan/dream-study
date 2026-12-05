@@ -41,7 +41,7 @@ export function closeDrawer() {
   window.dispatchEvent(new Event(CHANGE));
 }
 
-/** The button at the left of the top bar that shows or hides the threads. Only on Create. */
+/** The button at the left of the top bar that shows or hides the rail: the threads on Create, the boards on Moodboard. */
 export function RailToggle() {
   const path = usePathname();
   const [open, setOpenState] = useState(true);
@@ -57,12 +57,14 @@ export function RailToggle() {
       narrow.removeEventListener('change', sync);
     };
   }, []);
-  if (path !== '/') return null;
+  const boards = path === '/boards' || path.startsWith('/boards/');
+  if (path !== '/' && !boards) return null;
+  const what = boards ? 'boards' : 'threads';
   return (
     <button
       type="button"
       className="rail-toggle"
-      aria-label={open ? 'Hide the threads' : 'Show the threads'}
+      aria-label={open ? `Hide the ${what}` : `Show the ${what}`}
       aria-controls="thread-rail"
       aria-expanded={open}
       onClick={() => setOpen(!isOpen())}

@@ -7,6 +7,7 @@ import { formatWhen } from '@dream-study/contract/format';
 import { formatSeconds, formatUsd } from '@dream-study/contract/models';
 import type { CreationView } from '@dream-study/contract/views';
 import { AddToAlbum } from './AddToAlbum';
+import { PinToBoard } from './PinToBoard';
 import { ModelChip, SourceChip } from './Chips';
 import { shapeOf } from './shape';
 import { isPending, usePolledCreation } from './useCreation';
@@ -105,6 +106,7 @@ export function CreationDetail({ initial }: { initial: CreationView }) {
             </a>
           )}
           {c.status === 'done' && <AddToAlbum creationId={c.id} />}
+          {c.status === 'done' && c.image && <PinToBoard creationId={c.id} />}
           {!c.source && (
             <Link className="btn btn-sm" href={`/lab?${new URLSearchParams({ prompt: c.prompt }).toString()}`}>
               Compare in Lab

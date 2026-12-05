@@ -1,10 +1,11 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ASPECTS, type AspectId } from '@dream-study/contract/aspect';
 import { formatUsd, IMAGE_MODELS } from '@dream-study/contract/models';
 import { STYLES } from '@dream-study/contract/styles';
-import type { ChatMarked } from '@dream-study/contract/views';
+import type { BoardSummary, ChatBoard, ChatMarked } from '@dream-study/contract/views';
 import { Icon } from './Icon';
 import { MarksOverlay } from './Marks';
 
@@ -39,7 +40,7 @@ function StyleThumb({ id, thumbs, className }: { id: string; thumbs: Set<string>
   );
 }
 
-type Menu = 'style' | 'aspect' | 'model' | null;
+type Menu = 'style' | 'aspect' | 'model' | 'board' | null;
 
 /**
  * The chat bar: the text input on top, and under it + (attach a photo), the Style, Aspect and
@@ -68,6 +69,10 @@ export function ChatBar(props: {
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
   /** What is left today, shown inside the options panel on phones. */
   spend?: ReactNode;
+  /** The moodboard this thread uses, the visitor's boards to pick from, and how to change it. */
+  board?: ChatBoard | null;
+  boards?: ReadonlyArray<BoardSummary>;
+  onBoard?: (boardId: string | null) => void;
 }) {
   const [menu, setMenu] = useState<Menu>(null);
   const [options, setOptions] = useState(false);
@@ -262,7 +267,7 @@ export function ChatBar(props: {
             className="bar-chip bar-summary"
             aria-expanded={options}
             aria-controls="bar-options"
-            aria-label={`Options: ${style.name}, ${aspect.id}, ${model.chip}`}
+            aria-label={`Options: ${style.name}, ${aspect.id}, ${model.chip}${props.board ? `, moodboard ${props.board.name}` : ''}`}
             onClick={() => {
               setMenu(null);
               setOptions((o) => !o);
@@ -270,6 +275,7 @@ export function ChatBar(props: {
           >
             <Icon name="sliders" size={14} />
             {style.name} · {aspect.id}
+            {props.board && <Icon name="board" size={13} />}
           </button>
         </div>
         <div className="bar-settings" id="bar-options" data-open={options || undefined}>
@@ -291,6 +297,24 @@ export function ChatBar(props: {
               {chip('model', `Model: ${model.chip}`, <>{model.chip}</>, model.id !== 'auto' ? 'is-set' : '')}
             </div>
           </div>
+          {props.onBoard && (
+            <div className="bar-settings-row bar-board-row">
+              <span className="bar-settings-label" aria-hidden>
+                Moodboard
+              </span>
+              <div className="bar-chips">
+                {chip(
+                  'board',
+                  `Moodboard: ${props.board?.name ?? 'none'}`,
+                  <>
+                    <Icon name="board" size={13} />
+                    <span className="bar-board-name">{props.board ? props.board.name : 'Board'}</span>
+                  </>,
+                  props.board ? 'is-set bar-board' : 'bar-board',
+                )}
+              </div>
+            </div>
+          )}
           {props.spend && <p className="bar-est">{props.spend}</p>}
         </div>
         <button type="submit" className="bar-send" aria-label="Send" disabled={props.busy || !props.text.trim()}>
@@ -386,6 +410,45 @@ export function ChatBar(props: {
               <span className="bar-menu-hint">{m.hint}</span>
             </button>
           ))}
+        </div>
+      )}
+          {menu === 'board' && props.onBoard && (
+        <div className="bar-pop bar-menu bar-menu-wide" role="dialog" aria-label="Choose a moodboard" style={menuLeft(300)}>
+          <p className="bar-menu-note">The agent writes this thread&apos;s new images in the board&apos;s look.</p>
+          {(props.boards ?? []).map((b) => (
+            <button
+              key={b.id}
+              type="button"
+              className="bar-menu-item"
+              aria-pressed={b.id === props.board?.id}
+              onClick={() => {
+                props.onBoard!(b.id);
+                setMenu(null);
+              }}
+            >
+              <span className="bar-menu-label">{b.name}</span>
+              <span className="bar-menu-hint">
+                {b.pins} {b.pins === 1 ? 'pin' : 'pins'}
+              </span>
+            </button>
+          ))}
+          {props.board && (
+            <button
+              type="button"
+              className="bar-menu-item"
+              onClick={() => {
+                props.onBoard!(null);
+                setMenu(null);
+              }}
+            >
+              <span className="bar-menu-label">No board</span>
+              <span className="bar-menu-hint">Prompts from your words alone</span>
+            </button>
+          )}
+          <Link href={props.board ? `/boards/${props.board.id}` : '/boards'} className="bar-menu-link">
+            {props.board ? 'Open the board' : (props.boards ?? []).length === 0 ? 'Make a moodboard' : 'All boards'}
+            <Icon name="open" size={12} />
+          </Link>
         </div>
       )}
     </form>

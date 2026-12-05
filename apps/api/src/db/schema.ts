@@ -143,6 +143,64 @@ export const albumItems = pgTable(
   (t) => [primaryKey({ columns: [t.albumId, t.creationId] })],
 );
 
+/**
+ * A moodboard: images and notes whose look the chat agent carries into the prompts of the threads
+ * that use it. `palette` is worked out from its images whenever they change (boards.ts).
+ */
+export const boards = pgTable(
+  'boards',
+  {
+    id: text('id').primaryKey(),
+    visitorId: text('visitor_id').notNull(),
+    name: text('name').notNull(),
+    description: text('description'),
+    influence: integer('influence').notNull().default(75),
+    paletteLocked: boolean('palette_locked').notNull().default(false),
+    palette: jsonb('palette').$type<string[]>().notNull().default([]),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('boards_visitor_idx').on(t.visitorId, t.updatedAt)],
+);
+
+/**
+ * One pin on a board. An image pin holds either one of the visitor's creations or an uploaded
+ * reference (an image id); a note pin holds its text. A reference is read by the chat model once
+ * (`reading` until then), which writes its caption and tag.
+ */
+export const boardPins = pgTable(
+  'board_pins',
+  {
+    id: text('id').primaryKey(),
+    boardId: text('board_id').notNull(),
+    kind: text('kind').$type<'image' | 'note'>().notNull(),
+    creationId: text('creation_id'),
+    imageId: text('image_id'),
+    /** A PinTag for images, `note` for notes. */
+    tag: text('tag').notNull(),
+    caption: text('caption'),
+    /** A caption the visitor wrote, which the reading never replaces. */
+    captionByVisitor: boolean('caption_by_visitor').notNull().default(false),
+    note: text('note'),
+    hero: boolean('hero').notNull().default(false),
+    reading: boolean('reading').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [index('board_pins_board_idx').on(t.boardId, t.createdAt)],
+);
+
+/** The board a thread on Create uses: one per thread (a visitor's conversation number). */
+export const threadBoards = pgTable(
+  'thread_boards',
+  {
+    visitorId: text('visitor_id').notNull(),
+    conversation: integer('conversation').notNull(),
+    boardId: text('board_id').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.visitorId, t.conversation] }), index('thread_boards_board_idx').on(t.boardId)],
+);
+
 /** An old creation (a Dream image or an upload) and its re-render with today's routed model. */
 export const reimaginings = pgTable(
   'reimaginings',
@@ -253,3 +311,5 @@ export type Creation = typeof creations.$inferSelect;
 export type ImageRow = typeof images.$inferSelect;
 export type ChatMessage = typeof chatMessages.$inferSelect;
 export type WebSearch = typeof webSearches.$inferSelect;
+export type Board = typeof boards.$inferSelect;
+export type BoardPin = typeof boardPins.$inferSelect;

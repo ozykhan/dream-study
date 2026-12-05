@@ -6,7 +6,7 @@
 // asks for a web search, the server runs one (search.ts) and asks the agent again with the results.
 
 import { randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, inArray, max, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, max } from 'drizzle-orm';
 import { Effect } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
 import { Api, CurrentVisitor, type ChatForm } from '@dream-study/contract/api';
@@ -30,6 +30,7 @@ import {
   type ChatChips,
   type EditsState,
 } from '../agent';
+import { boardBrief, chatBoard, getOwnBoard, setThreadBoard, threadBoard } from '../boards';
 import { budget, checkLimits, checkMessageLimit } from '../budget';
 import { query } from '../db';
 import { chatMessages, creations, type ChatMessage, type ChatMeta, type ChatSettings, type Creation } from '../db/schema';
@@ -39,6 +40,7 @@ import { getCreation } from '../queries';
 import { blockedMessage, checkPromptRules } from '../safety';
 import { ChatBody, decodeBody } from '../schemas';
 import { searchState, webSearch, type Research, type SearchState } from '../search';
+import { conversationRows, pickConversation, startThread, threadTitles } from '../threads';
 import { readUpload, storeUpload } from '../uploads';
 import { creationView } from '../views';
 import { appHandlers } from './answer';
@@ -51,39 +53,8 @@ const MODEL_WORD = { auto: 'Auto', fast: 'Fast', best: 'Best' } as const;
 
 // ---------- reading the conversation ----------
 
-/** The visitor's highest thread number, 1 before the first. */
-const lastConversation = (visitorId: string) =>
-  query((db) =>
-    db
-      .select({ n: sql<number>`coalesce(max(${chatMessages.conversation}), 1)` })
-      .from(chatMessages)
-      .where(eq(chatMessages.visitorId, visitorId)),
-  ).pipe(Effect.map(([row]) => Number(row?.n ?? 1)));
-
-/**
- * The visitor's current thread: the one their latest row is in, so a message in an earlier thread
- * brings it back to the top, and "New thread" (a start row) moves to the new one. 1 before the first.
- */
-const currentConversation = (visitorId: string) =>
-  query((db) =>
-    db
-      .select({ n: chatMessages.conversation })
-      .from(chatMessages)
-      .where(eq(chatMessages.visitorId, visitorId))
-      .orderBy(desc(chatMessages.createdAt), desc(chatMessages.conversation))
-      .limit(1),
-  ).pipe(Effect.map(([row]) => Number(row?.n ?? 1)));
-
-/** A thread the visitor named (as text), when it is one of theirs; their current thread otherwise. */
-const pickConversation = Effect.fn('pickConversation')(function* (visitorId: string, asked: string | null | undefined) {
-  const n = Number(asked);
-  if (asked && Number.isInteger(n) && n >= 1 && n <= (yield* lastConversation(visitorId))) return n;
-  return yield* currentConversation(visitorId);
-});
-
 /** How many threads the list beside the chat shows. */
 const THREADS_SHOWN = 30;
-const TITLE_CHARS = 80;
 
 /** The visitor's threads with at least one message, the latest first, each titled by its first message. */
 const listThreads = Effect.fn('listThreads')(function* (visitorId: string) {
@@ -99,29 +70,11 @@ const listThreads = Effect.fn('listThreads')(function* (visitorId: string) {
       .limit(THREADS_SHOWN),
   );
   if (rows.length === 0) return [];
-  const firsts = yield* query((db) =>
-    db
-      .selectDistinctOn([chatMessages.conversation], { id: chatMessages.conversation, text: chatMessages.text })
-      .from(chatMessages)
-      .where(and(eq(chatMessages.visitorId, visitorId), eq(chatMessages.role, 'user'), inArray(chatMessages.conversation, rows.map((r) => r.id))))
-      .orderBy(chatMessages.conversation, asc(chatMessages.createdAt)),
-  );
-  const titles = new Map(firsts.map((f) => [f.id, f.text.replace(/\s+/g, ' ').trim().slice(0, TITLE_CHARS)]));
+  const titles = yield* threadTitles(visitorId, rows.map((r) => r.id));
   return rows.map(
     (r): ChatThread => ({ id: r.id, title: titles.get(r.id) || 'Untitled', updatedAt: (r.updatedAt instanceof Date ? r.updatedAt : new Date(String(r.updatedAt))).toISOString() }),
   );
 });
-
-/** The messages of one conversation, oldest first, a user message before the reply to it. */
-const conversationRows = (visitorId: string, conversation: number) =>
-  query((db) =>
-    db
-      .select()
-      .from(chatMessages)
-      .where(and(eq(chatMessages.visitorId, visitorId), eq(chatMessages.conversation, conversation), inArray(chatMessages.role, ['user', 'agent'])))
-      .orderBy(asc(chatMessages.createdAt))
-      .limit(400),
-  ).pipe(Effect.map((rows) => rows.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.role === 'user' ? -1 : 1) - (b.role === 'user' ? -1 : 1))));
 
 const creationsById = (ids: string[]) =>
   ids.length === 0
@@ -265,7 +218,8 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
             if (!visitorId) return { messages: [], suggestions: [], thread: 1 };
             const thread = yield* pickConversation(visitorId, q.thread);
             const rows = yield* conversationRows(visitorId, thread);
-            return { messages: yield* chatViews(rows, visitorId), suggestions: currentSuggestions(rows), chips: currentChips(rows), thread };
+            const board = chatBoard(yield* threadBoard(visitorId, thread));
+            return { messages: yield* chatViews(rows, visitorId), suggestions: currentSuggestions(rows), chips: currentChips(rows), thread, board };
           }),
         ),
       )
@@ -282,14 +236,21 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
           Effect.gen(function* () {
             const visitor = yield* CurrentVisitor;
             if (visitor.isNew) return { ok: true };
-            // The current thread is already new while it is empty.
-            if ((yield* conversationRows(visitor.id, yield* currentConversation(visitor.id))).length === 0) return { ok: true };
-            // A start row makes the new thread current before its first message. An empty last
-            // thread (left for an earlier one) is reused rather than numbered past.
-            const last = yield* lastConversation(visitor.id);
-            const n = (yield* conversationRows(visitor.id, last)).length > 0 ? last + 1 : last;
-            yield* query((db) => db.insert(chatMessages).values({ id: randomUUID(), visitorId: visitor.id, conversation: n, role: 'start' }));
+            yield* startThread(visitor.id);
             return { ok: true };
+          }),
+        ),
+      )
+      /** The board a thread uses: one of the visitor's boards, or none. */
+      .handle('board', ({ payload }) =>
+        answer(
+          Effect.gen(function* () {
+            const visitor = yield* CurrentVisitor;
+            const board = payload.boardId ? yield* getOwnBoard(payload.boardId, visitor.id) : null;
+            if (payload.boardId && !board) return yield* refuse(404, 'not_found', 'No such board.');
+            const thread = yield* pickConversation(visitor.id, payload.thread);
+            yield* setThreadBoard(visitor.id, thread, board?.id ?? null);
+            return { board: chatBoard(board) };
           }),
         ),
       )
@@ -377,6 +338,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                     : { role: 'agent', text: r.text, action: r.action ?? null, image: r.creationId ? (imageFor.get(r.creationId) ?? null) : null },
                 );
               const hasEditable = images.some((i) => i.ready) || !!clickedView;
+              const linked = yield* threadBoard(who.visitorId, conversation);
               const ctx: AgentContext = {
                 text: body.text,
                 chips,
@@ -390,6 +352,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                 // A marked edit makes its own prompt from the marks; a web search would not help it.
                 search: marks ? 'off' : search,
                 research: null,
+                board: linked ? yield* boardBrief(linked) : null,
                 marks: marks && markedOn ? { described: describeMarks(marks, markedOn.width / markedOn.height), points: pointCount(marks) } : null,
               };
               plan = yield* runAgent(ctx).pipe(

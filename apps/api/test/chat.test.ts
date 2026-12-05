@@ -307,7 +307,7 @@ describe('chat fallbacks and safety', () => {
     const chat = await call(request('/api/chat', { cookies: locked() }));
     assert.equal(chat.status, 403);
     const mine = await call(request('/api/chat', { cookies: unlocked() }));
-    assert.deepEqual(mine.json, { messages: [], suggestions: [], chips: null, thread: 1 });
+    assert.deepEqual(mine.json, { messages: [], suggestions: [], chips: null, thread: 1, board: null });
   });
 
   it('checks the message', async () => {
@@ -386,7 +386,7 @@ describe('chat conversations', () => {
     await finished(r.json.creationId);
     assert.equal((await call(request('/api/chat', { method: 'DELETE', cookies: unlocked() }))).status, 200);
     const chat = await call(request('/api/chat', { cookies: unlocked() }));
-    assert.deepEqual(chat.json, { messages: [], suggestions: [], chips: null, thread: 2 });
+    assert.deepEqual(chat.json, { messages: [], suggestions: [], chips: null, thread: 2, board: null });
     // A second reset of an empty conversation writes nothing.
     await call(request('/api/chat', { method: 'DELETE', cookies: unlocked() }));
     const starts = (await (await getDb()).select().from(chatMessages)).filter((m) => m.role === 'start');
@@ -450,7 +450,7 @@ describe('chat conversations', () => {
     await call(request('/api/chat', { method: 'DELETE', cookies: unlocked() }));
     await call(request('/api/chat', { method: 'DELETE', cookies: unlocked() }));
     const fresh = await call(request('/api/chat', { cookies: unlocked() }));
-    assert.deepEqual(fresh.json, { messages: [], suggestions: [], chips: null, thread: 3 });
+    assert.deepEqual(fresh.json, { messages: [], suggestions: [], chips: null, thread: 3, board: null });
     // Leaving the empty thread for an earlier one, then pressing New thread, reuses number 3.
     await say('Why not GPT Image 2?', { thread: '2' });
     await call(request('/api/chat', { method: 'DELETE', cookies: unlocked() }));
