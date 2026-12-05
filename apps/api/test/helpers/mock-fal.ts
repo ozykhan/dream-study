@@ -50,9 +50,10 @@ async function regionResult(job: Job): Promise<Reply> {
     return { status: 200, body: { masks: [mask], image: mask, metadata: [{}] } };
   }
   const image = await sizeOf(job.endpoint === FILL ? job.body.image_url : (job.body.image_urls as unknown[] | undefined)?.[0]);
-  const mask = await sizeOf(job.endpoint === FILL ? job.body.mask_url : job.body.mask_image_url);
+  // Both take the mask as mask_url (fal drops fields it doesn't know, so a wrong name would go unnoticed).
+  const mask = await sizeOf(job.body.mask_url);
   if (!image) return bad('image is required', job.endpoint === FILL ? 'image_url' : 'image_urls');
-  if (!mask) return bad('mask is required', job.endpoint === FILL ? 'mask_url' : 'mask_image_url');
+  if (!mask) return bad('mask is required', 'mask_url');
   if (mask[0] !== image[0] || mask[1] !== image[1]) return bad('Mask must match the dimensions of the input image', 'mask_url');
   const asked = job.body.image_size as { width?: number; height?: number } | undefined;
   const [w, h] = job.endpoint === GPT_EDIT && asked?.width && asked.height ? [asked.width, asked.height] : image;

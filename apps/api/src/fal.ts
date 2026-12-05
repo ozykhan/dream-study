@@ -148,7 +148,7 @@ export function buildMaskInput(
   return {
     prompt: args.prompt,
     image_urls: [args.imageUri],
-    mask_image_url: args.maskUri,
+    mask_url: args.maskUri,
     image_size: { width: args.width, height: args.height },
     quality: GPT_IMAGE_QUALITY,
     num_images: 1,

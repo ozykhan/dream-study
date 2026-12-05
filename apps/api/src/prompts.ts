@@ -28,5 +28,5 @@ export function reimagineEditPrompt(originalPrompt: string, critique?: Critique 
 export function maskEditPrompt(model: MaskModelId, area: string): string {
   const what = area.trim().replace(/[.\s]+$/, '');
   if (model === 'flux-fill-pro') return `${what}. Match the surrounding image: the same style, light, colours and perspective.`;
-  return `Change only the masked area so it shows: ${what}. Match the rest of the image in style, light, colours and perspective, and leave everything outside the mask exactly as it is.`;
+  return `Change only the masked area so it shows: ${what}. Keep anything new, and all of its words, fully inside the masked area. Match the rest of the image in style, light, colours and perspective, and leave everything outside the mask exactly as it is.`;
 }

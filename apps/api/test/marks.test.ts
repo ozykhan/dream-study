@@ -121,7 +121,8 @@ describe('marked edit maths', () => {
     assert.equal(fill.sync_mode, true);
     const gpt = buildMaskInput('gpt-image-2-mask', { prompt: 'p', imageUri: 'data:i', maskUri: 'data:m', width: 992, height: 992 });
     assert.deepEqual(gpt.image_urls, ['data:i']);
-    assert.equal(gpt.mask_image_url, 'data:m');
+    assert.equal(gpt.mask_url, 'data:m');
+    assert.equal(gpt.mask_image_url, undefined);
     assert.equal(gpt.quality, 'medium');
     assert.deepEqual(buildSegmentInput({ imageUri: 'data:i', x: 10.6, y: 20.2, object: 'hand' }).point_prompts, [{ x: 11, y: 20, label: 1, object_id: 1 }]);
   });
@@ -287,7 +288,7 @@ describe('marked edits in the chat', () => {
     assert.match(sign.routeReason, /Readable text: “OPEN”/);
     assert.equal(sign.costUsd, 0.08);
     const submit = fal.submits().find((s) => s.path === '/openai/gpt-image-2/edit')!;
-    assert.ok(submit.body.mask_image_url);
+    assert.ok(submit.body.mask_url);
     const size = submit.body.image_size as { width: number; height: number };
     assert.equal(size.width % 16, 0);
     assert.ok(size.width * size.height >= 655_360);
