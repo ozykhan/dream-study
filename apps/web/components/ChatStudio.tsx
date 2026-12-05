@@ -2,13 +2,13 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { formatSeconds, formatUsd } from '@dream-study/contract/models';
+import { formatSeconds } from '@dream-study/contract/models';
 import { IDEAS } from '@dream-study/contract/presets';
 import { settingsChanges } from '@dream-study/contract/settings-reply';
 import type { Mark } from '@dream-study/contract/marks';
 import type { ChatAlternative, ChatMarked, ChatMessageView, ChatResearch, ChatSent, ChatThread, ChatView, CreationView } from '@dream-study/contract/views';
 import { refreshBudget, useBudget } from './BudgetPill';
-import { ChatBar, PriceLine, type Chips, type Photo } from './ChatBar';
+import { ChatBar, type Chips, type Photo } from './ChatBar';
 import { ModelPill } from './CreationCard';
 import { Icon, type IconName } from './Icon';
 import { MarkEditor, MarksOverlay, type MarkImage } from './Marks';
@@ -99,7 +99,7 @@ function ResearchNote({ r }: { r: ChatResearch }) {
   );
 }
 
-/** An image turn: the image, the model, time and cost, why routing picked it, and the prompt it sent. */
+/** An image turn: the image, the model and time, why routing picked it, and the prompt it sent. */
 function ImageTurn(props: {
   m: ChatMessageView;
   initial: CreationView;
@@ -129,19 +129,7 @@ function ImageTurn(props: {
           {props.m.text && <p className="turn-say">{props.m.text}</p>}
           <div className="turn-facts">
             <ModelPill c={c} />
-            {done && (
-              <>
-                {c.renderMs != null && (
-                  <>
-                    <span className="turn-numbers">{formatSeconds(c.renderMs)}</span>
-                    <span className="turn-numbers" aria-hidden>
-                      ·
-                    </span>
-                  </>
-                )}
-                <span className="turn-numbers turn-cost">{formatUsd(c.costUsd)}</span>
-              </>
-            )}
+            {done && c.renderMs != null && <span className="turn-numbers">{formatSeconds(c.renderMs)}</span>}
             {pick && (
               <button type="button" className="turn-open turn-edit" aria-pressed={props.selected} title="Make your next message a change to this image" onClick={pick}>
                 <Icon name="pencil" size={12} />
@@ -259,7 +247,7 @@ function Lightbox({ v, editing, onEdit, onMark, onClose }: { v: Viewing; editing
             <ModelPill c={c} />
             <span className="turn-numbers">
               {c.image.width} × {c.image.height}
-              {c.renderMs != null && ` · ${formatSeconds(c.renderMs)}`} · {formatUsd(c.costUsd)}
+              {c.renderMs != null && ` · ${formatSeconds(c.renderMs)}`}
             </span>
           </span>
           <span className="lightbox-actions">
@@ -454,19 +442,14 @@ export function ChatStudio(props: {
   const marked = !!markedNow;
   const left = edit && photo ? budget?.photos?.leftUsd : budget?.leftUsd;
   const heroId = [...messages].reverse().find((m) => m.role === 'agent' && m.creation)?.id;
-  // What the next image costs, under the bar on wide screens and in the bar's options panel on phones.
-  const spend = (
-    <>
-      <PriceLine model={chips.model} edit={edit} marked={marked} />
-      {left != null && (
-        // The top bar's chip says this on wide screens; narrow ones have no room for it there.
-        <span className="chat-left">
-          {' '}
-          · <span className="cost">${left.toFixed(2)}</span> left today{edit && photo ? ' for photo edits' : ''}
-        </span>
-      )}
-    </>
-  );
+  // What is left today, in the bar's options panel on phones. The top bar's chip says it on wide
+  // screens; narrow ones have no room for it there.
+  const spend =
+    left != null ? (
+      <>
+        <span className="cost">${left.toFixed(2)}</span> left today{edit && photo ? ' for photo edits' : ''}
+      </>
+    ) : null;
   const ideasRow = (
     <div className="chat-ideas" aria-label={suggestions.length > 0 ? 'Follow-ups' : 'Ideas'}>
       {ideas.map((idea) => (
@@ -480,7 +463,7 @@ export function ChatStudio(props: {
 
   return (
     <div className="chat">
-      <ThreadRail threads={threads} current={thread} chips={chips} />
+      <ThreadRail threads={threads} current={thread} />
       <div className="chat-main">
         <div className="chat-scroll" ref={scroller}>
           <div className="chat-thread">
@@ -488,8 +471,8 @@ export function ChatStudio(props: {
               <div className="chat-intro">
                 <h1 className="serif-title">What should we make?</h1>
                 <p>
-                  Describe an image, ask for a change to the last one, or attach a photo with +. Each image goes to the model that suits it, and shows why, how long it took and
-                  what it cost.
+                  Describe an image, ask for a change to the last one, or attach a photo with +. Each image goes to the model that suits it, and shows why and how long it
+                  took.
                 </p>
               </div>
             )}
@@ -572,10 +555,7 @@ export function ChatStudio(props: {
               {error}
             </p>
           )}
-          <p className="chat-spend">
-            <span>{spend}</span>
-            <span className="chat-hint">Enter to send</span>
-          </p>
+          <p className="chat-spend">Enter to send</p>
         </div>
       </div>
       {viewing && (

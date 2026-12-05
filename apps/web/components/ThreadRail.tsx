@@ -3,7 +3,6 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { STYLES } from '@dream-study/contract/styles';
 import type { ChatThread } from '@dream-study/contract/views';
 import { Icon } from './Icon';
 
@@ -82,7 +81,7 @@ function ago(iso: string, now: number): string {
   return `${Math.floor(s / 86400)}d`;
 }
 
-export function ThreadRail({ threads, current, chips }: { threads: ReadonlyArray<ChatThread>; current: number | null; chips: { styleId: string; aspect: string } }) {
+export function ThreadRail({ threads, current }: { threads: ReadonlyArray<ChatThread>; current: number | null }) {
   const router = useRouter();
   // Times are worked out in the browser after it loads, so the server and the browser draw the same first page.
   const [now, setNow] = useState<number | null>(null);
@@ -99,7 +98,6 @@ export function ThreadRail({ threads, current, chips }: { threads: ReadonlyArray
     router.refresh();
   }
 
-  const style = STYLES.find((s) => s.id === chips.styleId) ?? STYLES[0];
   return (
     <>
       <aside className="rail" id="thread-rail" aria-label="Threads">
@@ -122,16 +120,6 @@ export function ThreadRail({ threads, current, chips }: { threads: ReadonlyArray
             </ul>
           </nav>
         )}
-        <div className="rail-footer">
-          <div className="rail-stat">
-            <span>Active style</span>
-            <span>{style.name}</span>
-          </div>
-          <div className="rail-stat">
-            <span>Active ratio</span>
-            <span>{chips.aspect}</span>
-          </div>
-        </div>
       </aside>
       <div className="rail-backdrop" onClick={closeDrawer} aria-hidden />
     </>
