@@ -3170,17 +3170,29 @@ html[data-rail-closed] .rail {
 }
 
 @media (max-width: 640px) {
+  /* One row on a phone: toggle, wordmark, Create, Gallery, account. */
   .topbar-inner {
     grid-template-columns: auto auto auto;
     justify-content: space-between;
-    padding: 0 16px;
-    gap: 12px;
+    padding: 0 14px;
+    gap: 8px;
+  }
+  .topbar-left {
+    gap: 6px;
+  }
+  .rail-toggle {
+    width: 30px;
+  }
+  .brand {
+    font-size: 22px;
+    letter-spacing: -0.4px;
   }
   .nav {
-    gap: 16px;
+    gap: 12px;
   }
   .nav a[aria-current='page'] {
-    padding: 0 16px;
+    height: 32px;
+    padding: 0 12px;
   }
   .studio-main {
     padding: 20px 16px;
@@ -3194,6 +3206,16 @@ html[data-rail-closed] .rail {
   }
   .side-by-side {
     grid-template-columns: 1fr;
+  }
+}
+
+/* The narrowest phones (360 px). */
+@media (max-width: 380px) {
+  .brand {
+    font-size: 20px;
+  }
+  .nav {
+    gap: 10px;
   }
 }
 
