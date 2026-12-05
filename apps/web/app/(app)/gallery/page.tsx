@@ -91,7 +91,7 @@ async function Showcase() {
   const { creations: items } = await api((c) => c.creations.featured({ query: { limit: '60' } }));
   return (
     <div style={{ display: 'grid', gap: 14 }}>
-      <p className="hint">Renders from the 2026-12-04 comparison: the same three prompts on FLUX.2 [dev] and GPT Image 2, through Singular.</p>
+      <p className="hint">From 2026-12-04: the Dream shop sign remade with two photo edit models, and three prompts older models got wrong, on FLUX.2 [dev] and GPT Image 2.</p>
       <Tiles items={items} />
     </div>
   );
