@@ -158,6 +158,8 @@ export const boards = pgTable(
     influence: integer('influence').notNull().default(75),
     paletteLocked: boolean('palette_locked').notNull().default(false),
     palette: jsonb('palette').$type<string[]>().notNull().default([]),
+    /** Which way of picking colours made `palette` (PALETTE_VERSION in boards.ts); older ones are worked out again on start. */
+    paletteVersion: integer('palette_version').notNull().default(0),
     createdAt: createdAt(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

@@ -6,9 +6,10 @@ import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { eq } from 'drizzle-orm';
 import sharp from 'sharp';
-import { READ_MAX_TOKENS, REFERENCE_HOURLY_LIMIT, colorName, guessTag, paletteFromPixels, parseReading, splitNote } from '../src/boards';
+import { PALETTE_VERSION, READ_MAX_TOKENS, REFERENCE_HOURLY_LIMIT, colorName, guessTag, paletteFromPixels, parseReading, splitNote } from '../src/boards';
 import { boardPins, boards, chatMessages, creations, images, llmCalls, threadBoards } from '../src/db/schema';
-import { waitForJobs } from '../src/runtime';
+import { runApp, waitForJobs } from '../src/runtime';
+import { startup } from '../src/startup';
 import { call, getDb, locked, OTHER, request, setupApp, unlocked } from './helpers/app';
 import type { MockSingular } from './helpers/mock-singular';
 
@@ -200,6 +201,25 @@ describe('boards', () => {
     assert.equal((await call(request(`/api/boards/${id}/pins`, { form, cookies: unlocked() }))).status, 415);
   });
 
+  it('work out a palette made the old way again on start, without moving the board', async () => {
+    const id = await newBoard();
+    assert.equal((await reference(id, undefined, '#2f6e9e')).status, 201);
+    await waitForJobs();
+    const fresh = (await getBoard(id)).json.board.palette;
+    assert.ok(fresh.length >= 1);
+    const db = await getDb();
+    const [row] = await db.select().from(boards).where(eq(boards.id, id));
+    assert.equal(row.paletteVersion, PALETTE_VERSION);
+
+    // As a board saved before this way of picking colours: greys, version 0.
+    await db.update(boards).set({ palette: ['#202121', '#747878', '#f4f4f4'], paletteVersion: 0 }).where(eq(boards.id, id));
+    await runApp(startup);
+    const [after] = await db.select().from(boards).where(eq(boards.id, id));
+    assert.deepEqual(after.palette, fresh);
+    assert.equal(after.paletteVersion, PALETTE_VERSION);
+    assert.equal(after.updatedAt.getTime(), row.updatedAt.getTime(), 'the board keeps its place in the list');
+  });
+
   it('keep one hero, shown first, and drop pins and boards cleanly', async () => {
     const id = await newBoard();
     const a = (await pin(id, { creationId: await made() })).json.pin.id;
@@ -331,6 +351,30 @@ describe('board helpers', () => {
     assert.deepEqual(paletteFromPixels([]), []);
     // A colour almost no pixel is near is left out.
     assert.equal(paletteFromPixels([...px('#000000', 999), ...px('#ffffff', 1)]).length, 1);
+  });
+
+  it('a palette shows the colours, not the white and grey around them', () => {
+    const px = (hex: string, n: number) =>
+      Array.from({ length: n }, () => ({ rgb: [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)] as [number, number, number], w: 1 }));
+    // A cut-out on white, a night sky in greys, and a few colours: the colours lead, one grey stays.
+    const palette = paletteFromPixels([
+      ...px('#ffffff', 600),
+      ...px('#3a3f44', 500),
+      ...px('#1c1d22', 400),
+      ...px('#8a8f90', 300),
+      ...px('#b5651d', 60),
+      ...px('#2f9e7a', 30),
+      ...px('#a8326e', 30),
+      ...px('#4b2f6e', 30),
+    ]);
+    assert.equal(palette.length, 5, JSON.stringify(palette));
+    const names = palette.map(colorName);
+    for (const want of ['#b5651d', '#2f9e7a', '#a8326e', '#4b2f6e']) assert.ok(palette.includes(want), `${want} in ${names.join(', ')}`);
+    // A board of black and white images still gets its greys.
+    assert.equal(paletteFromPixels([...px('#ffffff', 100), ...px('#3a3f44', 100), ...px('#8a8f90', 100), ...px('#111111', 100)]).length, 4);
+    // Five shades of one brown don't fill the palette when there are other colours.
+    const browns = paletteFromPixels([...px('#5d2a1f', 100), ...px('#6d3424', 100), ...px('#87462e', 100), ...px('#9a5636', 100), ...px('#2f6e9e', 40)]);
+    assert.ok(browns.includes('#2f6e9e'), browns.join(', '));
   });
 
   it('colours get plain names', () => {

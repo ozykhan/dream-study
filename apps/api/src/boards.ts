@@ -6,7 +6,7 @@
 // prompts it writes carry the board's look; no call per message is added for that.
 
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { Effect, Schema } from 'effect';
 import sharp from 'sharp';
 import { closestAspect } from '@dream-study/contract/aspect';
@@ -74,67 +74,148 @@ type Rgb = [number, number, number];
 
 const hex = ([r, g, b]: Rgb) => `#${[r, g, b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
 const fromHex = (h: string): Rgb => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-const dist2 = (a: Rgb, b: Rgb) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
-const luminance = ([r, g, b]: Rgb) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+type Lab = [number, number, number];
+
+/** sRGB (0-255) to OKLab, where distances follow how different colours look. */
+function oklab([r, g, b]: Rgb): Lab {
+  const lin = (v: number) => {
+    const c = v / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const [R, G, B] = [lin(r), lin(g), lin(b)];
+  const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B);
+  const m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B);
+  const s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+}
+const labDist2 = (a: Lab, b: Lab) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+const chroma = (c: Lab) => Math.hypot(c[1], c[2]);
 
 /**
- * Up to `k` colours that stand for weighted pixels, darkest first: k-means, started from colours
- * far apart so the same pixels always give the same palette. Near-identical colours are merged.
+ * Which way of picking colours made a board's palette. Bump it when paletteFromPixels changes, so
+ * boards saved before work theirs out again on the next start (refreshOldPalettes).
+ * 1: plain RGB clusters (greys won). 2: OKLab, greys counted down, distinct colours first.
+ */
+export const PALETTE_VERSION = 2;
+
+/** Below this OKLab chroma a colour reads as grey, white or black. */
+const NEUTRAL_CHROMA = 0.04;
+/** How much a grey pixel counts next to a fully coloured one (1.1): backgrounds and shadows don't drown the colours. */
+const NEUTRAL_WEIGHT = 0.1;
+/** From this OKLab chroma on, a pixel counts in full. */
+const FULL_CHROMA = 0.06;
+/** Colours closer than this in OKLab count as one. */
+const SAME_COLOUR = 0.08;
+/** How far apart (OKLab, lightness counted at 0.3) two picks must be before neither holds the other back. */
+const DISTINCT = 0.12;
+
+type Px = { rgb: Rgb; lab: Lab; w: number };
+type Group = { lab: Lab; rgb: Rgb; w: number };
+
+/** K-means in OKLab, started from the heaviest cells of a coarse grid so the same pixels always give the same groups. */
+function kMeans(px: ReadonlyArray<Px>, n: number): Group[] {
+  const cells = new Map<string, { lab: Lab; w: number }>();
+  for (const p of px) {
+    const key = `${Math.round(p.lab[0] * 8)}:${Math.round(p.lab[1] * 20)}:${Math.round(p.lab[2] * 20)}`;
+    const cell = cells.get(key) ?? { lab: [0, 0, 0] as Lab, w: 0 };
+    cell.lab = cell.lab.map((v, i) => v + p.lab[i] * p.w) as Lab;
+    cell.w += p.w;
+    cells.set(key, cell);
+  }
+  const centres: Lab[] = [];
+  for (const cell of [...cells.values()].sort((a, b) => b.w - a.w)) {
+    const lab = cell.lab.map((v) => v / cell.w) as Lab;
+    if (centres.every((c) => labDist2(c, lab) >= (SAME_COLOUR * 0.75) ** 2)) centres.push(lab);
+    if (centres.length === n) break;
+  }
+  let groups: Group[] = [];
+  for (let iter = 0; iter < 10 && centres.length > 0; iter++) {
+    const sums = centres.map(() => ({ lab: [0, 0, 0] as Lab, rgb: [0, 0, 0] as Rgb, w: 0 }));
+    for (const p of px) {
+      let ci = 0;
+      for (let i = 1; i < centres.length; i++) if (labDist2(centres[i], p.lab) < labDist2(centres[ci], p.lab)) ci = i;
+      const g = sums[ci];
+      for (let i = 0; i < 3; i++) {
+        g.lab[i] += p.lab[i] * p.w;
+        g.rgb[i] += p.rgb[i] * p.w;
+      }
+      g.w += p.w;
+    }
+    groups = sums.filter((g) => g.w > 0).map((g) => ({ lab: g.lab.map((v) => v / g.w) as Lab, rgb: g.rgb.map((v) => v / g.w) as Rgb, w: g.w }));
+    centres.splice(0, centres.length, ...groups.map((g) => g.lab));
+  }
+  return groups;
+}
+
+/**
+ * Up to `k` colours that stand for weighted pixels, darkest first. Pixels are grouped in OKLab
+ * (k-means from the heaviest cells of a coarse grid, so the same pixels always give the same
+ * palette), and grey pixels count for less: the white behind a cut-out or a dark night sky should
+ * not push out the colours a board is about. At most two greys make it in while three or more
+ * colours are there; a board of black and white images still gets its greys.
  */
 export function paletteFromPixels(points: ReadonlyArray<{ rgb: Rgb; w: number }>, k = PALETTE_SIZE): string[] {
   if (points.length === 0) return [];
-  const total = points.reduce((s, p) => s + p.w, 0);
-  const mean: Rgb = [0, 1, 2].map((i) => points.reduce((s, p) => s + p.rgb[i] * p.w, 0) / total) as Rgb;
-  const centres: Rgb[] = [];
-  let far = points[0].rgb;
-  for (const p of points) if (dist2(p.rgb, mean) > dist2(far, mean)) far = p.rgb;
-  centres.push([...far]);
-  while (centres.length < k) {
-    let best: Rgb | null = null;
-    let bestD = 0;
-    for (const p of points) {
-      const d = Math.min(...centres.map((c) => dist2(c, p.rgb)));
-      if (d > bestD) {
-        bestD = d;
-        best = p.rgb;
+  const px = points.map((p) => {
+    const lab = oklab(p.rgb);
+    return { rgb: p.rgb, lab, w: p.w * (NEUTRAL_WEIGHT + Math.min(chroma(lab) / FULL_CHROMA, 1)) };
+  });
+  const total = px.reduce((sum, p) => sum + p.w, 0);
+
+  // Greys and colours are grouped apart, so a small patch of colour (a cat's eyes) is not
+  // swallowed by the grey around it.
+  const isGrey = (lab: Lab) => chroma(lab) < NEUTRAL_CHROMA;
+  const groups = [...kMeans(px.filter((p) => !isGrey(p.lab)), 24), ...kMeans(px.filter((p) => isGrey(p.lab)), 6)];
+
+  // Fold shades that look alike into the heavier one, so one colour's weight isn't split.
+  const merged: Group[] = [];
+  for (const g of [...groups].sort((a, b) => b.w - a.w)) {
+    const into = merged.find((m) => labDist2(m.lab, g.lab) < SAME_COLOUR ** 2);
+    if (!into) {
+      merged.push({ ...g });
+      continue;
+    }
+    const w = into.w + g.w;
+    into.lab = into.lab.map((v, i) => (v * into.w + g.lab[i] * g.w) / w) as Lab;
+    into.rgb = into.rgb.map((v, i) => (v * into.w + g.rgb[i] * g.w) / w) as Rgb;
+    into.w = w;
+  }
+
+  // Pick greedily: the heaviest colour first, then whichever is heaviest once colours like the
+  // ones already picked count for less, so five shades of one brown don't fill the palette.
+  // Greys only fill the places colours can't: one grey at least, to anchor the dark or light end.
+  const ranked = merged.filter((g) => g.w / total >= 0.005);
+  const apart = (a: Lab, b: Lab) => Math.hypot((a[0] - b[0]) * 0.3, a[1] - b[1], a[2] - b[2]);
+  const pick = (greys: number) => {
+    const out: typeof ranked = [];
+    while (out.length < k) {
+      let best: (typeof ranked)[number] | null = null;
+      let bestScore = 0;
+      for (const g of ranked) {
+        if (out.includes(g)) continue;
+        if (chroma(g.lab) < NEUTRAL_CHROMA && out.filter((o) => chroma(o.lab) < NEUTRAL_CHROMA).length >= greys) continue;
+        const near = out.length === 0 ? Infinity : Math.min(...out.map((o) => apart(o.lab, g.lab)));
+        const score = g.w * Math.min(1, near / DISTINCT) ** 2;
+        if (score > bestScore) {
+          bestScore = score;
+          best = g;
+        }
       }
+      if (!best) break;
+      out.push(best);
     }
-    if (!best || bestD < 1) break;
-    centres.push([...best]);
-  }
-  let weights = centres.map(() => 0);
-  for (let iter = 0; iter < 12; iter++) {
-    const sums = centres.map(() => [0, 0, 0, 0]);
-    for (const p of points) {
-      let ci = 0;
-      for (let i = 1; i < centres.length; i++) if (dist2(centres[i], p.rgb) < dist2(centres[ci], p.rgb)) ci = i;
-      const s = sums[ci];
-      s[0] += p.rgb[0] * p.w;
-      s[1] += p.rgb[1] * p.w;
-      s[2] += p.rgb[2] * p.w;
-      s[3] += p.w;
-    }
-    weights = sums.map((s) => s[3]);
-    sums.forEach((s, i) => {
-      if (s[3] > 0) centres[i] = [s[0] / s[3], s[1] / s[3], s[2] / s[3]];
-    });
-  }
-  // Drop colours almost no pixel is near, and fold near-twins into the heavier one.
-  const kept: Array<{ rgb: Rgb; w: number }> = [];
-  centres
-    .map((rgb, i) => ({ rgb, w: weights[i] }))
-    .filter((c) => c.w / total >= 0.02)
-    .sort((a, b) => b.w - a.w)
-    .forEach((c) => {
-      if (!kept.some((x) => dist2(x.rgb, c.rgb) < 20 ** 2)) kept.push(c);
-    });
-  return kept.sort((a, b) => luminance(a.rgb) - luminance(b.rgb)).map((c) => hex(c.rgb));
+    return out;
+  };
+  const colours = ranked.filter((g) => chroma(g.lab) >= NEUTRAL_CHROMA).length;
+  const chosen = pick(Math.max(1, k - colours));
+  return chosen.sort((a, b) => a.lab[0] - b.lab[0]).map((g) => hex(g.rgb));
 }
 
-/** Pixels of one image's thumbnail, sampled to 24 by 24. */
+/** Pixels of one image's thumbnail, the whole image squeezed to 32 by 32 (cropping would lose its edges). */
 const samplePixels = (bytes: Buffer) =>
   withSharp('could not sample the image', async () => {
-    const { data, info } = await sharp(bytes).resize(24, 24, { fit: 'cover' }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const { data, info } = await sharp(bytes).resize(32, 32, { fit: 'fill' }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
     const out: Rgb[] = [];
     for (let i = 0; i + 2 < data.length; i += info.channels) out.push([data[i], data[i + 1], data[i + 2]]);
     return out;
@@ -418,8 +499,11 @@ export const listBoards = Effect.fn('listBoards')(function* (visitorId: string, 
   });
 });
 
-/** Works the board's palette out again from its images, and marks it changed. */
-export const refreshPalette = Effect.fn('refreshPalette')(function* (boardId: string) {
+/**
+ * Works the board's palette out again from its images. Marks the board changed (it moves to the top
+ * of the list) unless `touch` is false.
+ */
+export const refreshPalette = Effect.fn('refreshPalette')(function* (boardId: string, touch = true) {
   const parts = (yield* withParts(yield* pinsOf(boardId))).filter((p) => p.image);
   const thumbs =
     parts.length === 0
@@ -447,9 +531,19 @@ export const refreshPalette = Effect.fn('refreshPalette')(function* (boardId: st
   yield* query((db) =>
     db
       .update(boards)
-      .set({ palette: paletteFromPixels(points), updatedAt: new Date() })
+      .set({ palette: paletteFromPixels(points), paletteVersion: PALETTE_VERSION, ...(touch ? { updatedAt: new Date() } : {}) })
       .where(eq(boards.id, boardId)),
   );
+});
+
+/**
+ * Runs on start: boards whose palette an older way of picking made get theirs worked out again,
+ * without moving them in the list. Free (it only reads the stored thumbnails).
+ */
+export const refreshOldPalettes = Effect.fn('refreshOldPalettes')(function* () {
+  const old = yield* query((db) => db.select({ id: boards.id }).from(boards).where(lt(boards.paletteVersion, PALETTE_VERSION)));
+  for (const b of old) yield* refreshPalette(b.id, false);
+  return old.length;
 });
 
 /** Marks a board changed, so it moves to the top of the list. */

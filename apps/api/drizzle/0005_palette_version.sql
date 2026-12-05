@@ -1,0 +1,1 @@
+ALTER TABLE "boards" ADD COLUMN "palette_version" integer DEFAULT 0 NOT NULL;
