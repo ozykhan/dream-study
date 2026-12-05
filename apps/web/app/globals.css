@@ -2244,30 +2244,6 @@ html[data-rail-closed] .rail {
   font-size: 10.5px;
   color: var(--faint);
 }
-.rail-footer {
-  margin-top: auto;
-  padding: 12px 10px 4px;
-  border-top: 1px solid var(--border-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.rail-stat {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-family: var(--mono);
-  font-size: 11px;
-  line-height: 16px;
-  color: var(--faint);
-  white-space: nowrap;
-}
-.rail-stat span:last-child {
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .rail-backdrop {
   display: none;
 }
@@ -2540,7 +2516,6 @@ html[data-rail-closed] .rail {
   line-height: 16px;
   color: var(--faint);
 }
-.turn-cost,
 .cost {
   color: var(--cost);
 }
@@ -2762,21 +2737,12 @@ html[data-rail-closed] .rail {
   margin: 0;
 }
 .chat-spend {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 16px;
   padding: 0 4px;
+  text-align: right;
   font-family: var(--mono);
   font-size: 11px;
   line-height: 16px;
   color: var(--faint);
-}
-.chat-hint {
-  flex: none;
-}
-.chat-left {
-  display: none;
 }
 
 .chat-bar {
@@ -3129,9 +3095,6 @@ html[data-rail-closed] .rail {
     inset: 0;
     z-index: 49;
     background: rgb(3 0 3 / 0.6);
-  }
-  .chat-left {
-    display: inline;
   }
 }
 

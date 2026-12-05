@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ASPECTS, type AspectId } from '@dream-study/contract/aspect';
-import { EDIT_MODELS, formatUsd, IMAGE_MODELS } from '@dream-study/contract/models';
+import { formatUsd, IMAGE_MODELS } from '@dream-study/contract/models';
 import { STYLES } from '@dream-study/contract/styles';
 import { Icon } from './Icon';
 
@@ -12,8 +12,6 @@ export type Photo = { file: File; url: string };
 
 const fast = IMAGE_MODELS['flux-2-dev'];
 const best = IMAGE_MODELS['gpt-image-2'];
-const fastEdit = EDIT_MODELS['flux-2-edit'];
-const bestEdit = EDIT_MODELS['nano-banana-2-edit'];
 
 /** The styles shown before "more styles". */
 const FIRST_STYLES = 8;
@@ -23,29 +21,6 @@ export const MODEL_OPTIONS: Array<{ id: Choice; label: string; chip: string; hin
   { id: 'fast', label: 'Fast', chip: 'Fast', hint: `Always ${fast.label}, about ${fast.measuredSeconds[0]} to ${fast.measuredSeconds[1]} s, ${formatUsd(fast.pricePerImageUsd)}` },
   { id: 'best', label: 'Best', chip: 'Best', hint: `Always ${best.label}, about ${best.measuredSeconds[0]} to ${best.measuredSeconds[1]} s, ${formatUsd(best.pricePerImageUsd)}` },
 ];
-
-/** The spend line under the bar: what the next image costs on each model, for a new image or an edit. */
-export function PriceLine({ model, edit }: { model: Choice; edit: boolean }) {
-  const [f, b] = edit ? [fastEdit, bestEdit] : [fast, best];
-  const usd = (n: number) => <span className="cost">{formatUsd(n)}</span>;
-  if (model === 'fast')
-    return (
-      <>
-        Est. {usd(f.pricePerImageUsd)} and about {f.measuredSeconds[1]} s on {f.label}
-      </>
-    );
-  if (model === 'best')
-    return (
-      <>
-        Est. {usd(b.pricePerImageUsd)} and up to {b.measuredSeconds[1]} s on {b.label}
-      </>
-    );
-  return (
-    <>
-      Est. {usd(f.pricePerImageUsd)} on {f.label} · {usd(b.pricePerImageUsd)} on {b.label} for {edit ? 'text, fiddly objects or groups' : 'fiddly objects or groups'}
-    </>
-  );
-}
 
 function RatioIcon({ w, h, size = 14 }: { w: number; h: number; size?: number }) {
   const scale = size / Math.max(w, h);
@@ -67,7 +42,7 @@ type Menu = 'style' | 'aspect' | 'model' | null;
 /**
  * The chat bar: the text input on top, and under it + (attach a photo), the Style, Aspect and
  * Model chips and Send. On phones the three chips fold into one "Style · ratio" chip that opens
- * them in a panel inside the bar, with the spend line under them.
+ * them in a panel inside the bar, with what is left today under them.
  */
 export function ChatBar(props: {
   photos: boolean;
@@ -84,7 +59,7 @@ export function ChatBar(props: {
   busy: boolean;
   onSend: () => void;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
-  /** The spend line, shown inside the options panel on phones. */
+  /** What is left today, shown inside the options panel on phones. */
   spend?: ReactNode;
 }) {
   const [menu, setMenu] = useState<Menu>(null);
