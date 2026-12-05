@@ -5,7 +5,7 @@ import { and, count, eq, inArray, ne } from 'drizzle-orm';
 import { Effect } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
 import { Api, CurrentVisitor, type PinForm } from '@dream-study/contract/api';
-import { CAPTION_MAX, DEFAULT_INFLUENCE, MAX_BOARDS, MAX_PINS, NOTE_MAX } from '@dream-study/contract/boards';
+import { CAPTION_MAX, MAX_BOARDS, MAX_PINS, NOTE_MAX } from '@dream-study/contract/boards';
 import { PinBody } from '@dream-study/contract/bodies';
 import {
   boardView,
@@ -97,7 +97,7 @@ export const BoardsHandlers = HttpApiBuilder.group(Api, 'boards', (handlers) =>
             const [{ n }] = yield* query((db) => db.select({ n: count() }).from(boards).where(eq(boards.visitorId, visitor.id)));
             if (n >= MAX_BOARDS) return yield* refuse(400, 'too_many', `That is ${MAX_BOARDS} boards, the limit here.`);
             const now = new Date();
-            const board = { id: newId(), visitorId: visitor.id, name: payload.name, description: payload.description || null, influence: DEFAULT_INFLUENCE, createdAt: now, updatedAt: now };
+            const board = { id: newId(), visitorId: visitor.id, name: payload.name, description: payload.description || null, createdAt: now, updatedAt: now };
             yield* query((db) => db.insert(boards).values(board));
             return { board: { id: board.id, name: board.name, pins: 0, cover: null, updatedAt: now.toISOString() } };
           }),
@@ -114,8 +114,6 @@ export const BoardsHandlers = HttpApiBuilder.group(Api, 'boards', (handlers) =>
                 .set({
                   ...(payload.name !== undefined ? { name: payload.name } : {}),
                   ...(payload.description !== undefined ? { description: payload.description || null } : {}),
-                  ...(payload.influence !== undefined ? { influence: payload.influence } : {}),
-                  ...(payload.paletteLocked !== undefined ? { paletteLocked: payload.paletteLocked } : {}),
                   updatedAt: new Date(),
                 })
                 .where(eq(boards.id, board.id)),

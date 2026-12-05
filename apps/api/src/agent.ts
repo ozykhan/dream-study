@@ -520,7 +520,7 @@ const MARK_RULE = `
 
 /** The extra rule for a thread that uses a moodboard. */
 const BOARD_RULE = `
-10. Moodboard: this thread uses one of the visitor's moodboards, briefed below the state lines. For "create", write the prompt in the board's look as concrete visual traits: its palette, light, textures and materials, and mood, and follow its notes. The visitor's own subject stays the subject: never copy what a pin shows unless the message asks for it. The influence line says how far to go. With a locked palette, use only the board's colours; with a flexible one, lean on them. The hero anchor matters most. For "edit", use the board only when the message asks for its look. In the reply to a create, name one or two traits you took from the board.`;
+10. Moodboard: this thread uses one of the visitor's moodboards, briefed below the state lines. For "create", write the prompt in the board's look as concrete visual traits: its palette, light, textures and materials, and mood, and follow its notes. The visitor's own subject stays the subject: never copy what a pin shows unless the message asks for it. Follow its palette, light, textures and notes; lean on its colours, but bring in others the subject needs. The hero anchor matters most. For "edit", use the board only when the message asks for its look. In the reply to a create, name one or two traits you took from the board.`;
 
 /** The rules, the styles, the routing policy in one paragraph and today's prices. */
 export function agentSystemPrompt(leftUsd: number, search: SearchMode = 'off', marked = false, board = false): string {

@@ -3,7 +3,7 @@
 
 import { Effect, Schema, SchemaGetter } from 'effect';
 import { isAspect, type AspectId } from './aspect';
-import { BOARD_DESCRIPTION_MAX, BOARD_NAME_MAX, CAPTION_MAX, isInfluence, isReferenceTag, NOTE_MAX, type Influence, type ReferenceTag } from './boards';
+import { BOARD_DESCRIPTION_MAX, BOARD_NAME_MAX, CAPTION_MAX, isReferenceTag, NOTE_MAX, type ReferenceTag } from './boards';
 import { Marks } from './marks';
 import { isStyleId } from './styles';
 
@@ -84,12 +84,10 @@ const boardDescription = Schema.NullOr(Trimmed.check(Schema.isMaxLength(BOARD_DE
 
 export const BoardBody = Schema.Struct({ name: boardName, description: Schema.optional(boardDescription) });
 
-/** A change to a board: any of its name, description, influence and palette lock. */
+/** A change to a board: its name, its description or both. */
 export const BoardPatchBody = Schema.Struct({
   name: Schema.optional(boardName),
   description: Schema.optional(boardDescription),
-  influence: Schema.optional(Schema.Number.pipe(Schema.refine((n: number): n is Influence => isInfluence(n), { message: 'Influence is 25, 50, 75 or 100.' }))),
-  paletteLocked: Schema.optional(Schema.Boolean),
 });
 
 /** A pin from JSON: one of the visitor's images (`creationId`) or a written note (`note`). A reference image comes as a form instead (PinForm). */

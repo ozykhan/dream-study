@@ -68,7 +68,7 @@ describe('boards', () => {
     assert.equal((await call(request('/api/boards', { body: { name: 'x' }, cookies: locked() }))).status, 403);
   });
 
-  it('are made, listed, renamed and set, and belong to the browser that made them', async () => {
+  it('are made, listed and renamed, and belong to the browser that made them', async () => {
     const id = await newBoard();
     const list = await call(request('/api/boards', { cookies: unlocked() }));
     assert.deepEqual(
@@ -76,20 +76,12 @@ describe('boards', () => {
       [['Lighthouse storm', 0]],
     );
     let r = await getBoard(id);
-    assert.equal(r.json.board.influence, 75);
-    assert.equal(r.json.board.paletteLocked, false);
     assert.deepEqual(r.json.board.palette, []);
 
-    r = await call(request(`/api/boards/${id}`, { method: 'PATCH', body: { name: 'Storm', description: 'Cold sea, one warm light', influence: 100, paletteLocked: true }, cookies: unlocked() }));
+    r = await call(request(`/api/boards/${id}`, { method: 'PATCH', body: { name: 'Storm', description: 'Cold sea, one warm light' }, cookies: unlocked() }));
     assert.equal(r.status, 200, JSON.stringify(r.json));
     assert.equal(r.json.board.name, 'Storm');
     assert.equal(r.json.board.description, 'Cold sea, one warm light');
-    assert.equal(r.json.board.influence, 100);
-    assert.equal(r.json.board.paletteLocked, true);
-
-    r = await call(request(`/api/boards/${id}`, { method: 'PATCH', body: { influence: 60 }, cookies: unlocked() }));
-    assert.equal(r.status, 400);
-    assert.match(r.json.message, /25, 50, 75 or 100/);
     assert.equal((await call(request('/api/boards', { body: { name: '  ' }, cookies: unlocked() }))).status, 400);
 
     // Another browser can't see it, change it or pin to it.
@@ -289,7 +281,6 @@ describe('boards on Create', () => {
     const id = await newBoard();
     await pin(id, { creationId: await made('A lighthouse at night with a warm beam') });
     await pin(id, { note: 'Keep the lamp warm, everything else cold.' });
-    await call(request(`/api/boards/${id}`, { method: 'PATCH', body: { paletteLocked: true }, cookies: unlocked() }));
     const thread = (await call(request(`/api/boards/${id}/use`, { method: 'POST', cookies: unlocked() }))).json.thread;
     mock.reset();
 
@@ -300,8 +291,9 @@ describe('boards on Create', () => {
     const [system, user] = calls[0].body.messages as Array<{ content: string }>;
     assert.match(system.content, /Moodboard: this thread uses one of the visitor's moodboards/);
     assert.match(user.content, /^Moodboard "Lighthouse storm"/m);
-    assert.match(user.content, /^Influence: 75%, so follow the palette, light, textures and notes$/m);
-    assert.match(user.content, /^Palette: .+ \(locked: use only these colours\)$/m);
+    // One fixed level: no influence step or palette lock to read.
+    assert.doesNotMatch(user.content, /^Influence:/m);
+    assert.match(user.content, /^Palette: .+ \(lean on these colours\)$/m);
     assert.match(user.content, /^Pin \(generated\): .*lighthouse/im);
     assert.match(user.content, /^Note: Keep the lamp warm, everything else cold\.$/m);
     // The mock puts the palette in the prompt and says so, like the real agent is asked to.

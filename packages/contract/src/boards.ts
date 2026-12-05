@@ -24,23 +24,6 @@ export const TAG_LABELS: Record<PinTag | 'note', string> = {
   note: 'Notes',
 };
 
-/** How closely a linked thread follows the board, in the steps the Influence chip goes through. */
-export const INFLUENCE_STEPS = [25, 50, 75, 100] as const;
-export type Influence = (typeof INFLUENCE_STEPS)[number];
-export const DEFAULT_INFLUENCE: Influence = 75;
-export const isInfluence = (n: number): n is Influence => (INFLUENCE_STEPS as ReadonlyArray<number>).includes(n);
-
-/** The next step after `n`, back to the first after the last. */
-export const nextInfluence = (n: number): Influence => INFLUENCE_STEPS[(INFLUENCE_STEPS.indexOf(n as Influence) + 1) % INFLUENCE_STEPS.length];
-
-/** What each step asks of the agent, for the chip's title and the agent's prompt. */
-export const INFLUENCE_WORDS: Record<Influence, string> = {
-  25: 'borrow only the palette',
-  50: 'follow the palette and the light',
-  75: 'follow the palette, light, textures and notes',
-  100: 'make every image look like it belongs on the board',
-};
-
 export const MAX_BOARDS = 30;
 export const MAX_PINS = 48;
 export const BOARD_NAME_MAX = 60;

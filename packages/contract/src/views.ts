@@ -164,9 +164,9 @@ export const BoardView = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   description: Schema.NullOr(Schema.String),
-  /** How closely linked threads follow the board: 25, 50, 75 or 100. */
+  /** No longer shown or used (the Influence and Palette selectors were taken out); still sent so an older page reads it. */
   influence: Schema.Number,
-  /** Linked threads keep to the palette's colours. */
+  /** No longer shown or used, like `influence`. */
   paletteLocked: Schema.Boolean,
   /** Up to five colours from the board's images, as #rrggbb, darkest first. */
   palette: Schema.Array(Schema.String),

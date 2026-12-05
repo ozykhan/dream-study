@@ -154,6 +154,7 @@ export const boards = pgTable(
     visitorId: text('visitor_id').notNull(),
     name: text('name').notNull(),
     description: text('description'),
+    /** Unused since the Influence and Palette selectors were taken out (2026-12-05); kept, as dropping columns buys nothing. */
     influence: integer('influence').notNull().default(75),
     paletteLocked: boolean('palette_locked').notNull().default(false),
     palette: jsonb('palette').$type<string[]>().notNull().default([]),

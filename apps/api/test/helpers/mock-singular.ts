@@ -129,7 +129,7 @@ export function fakeAgent(content: string): string {
   const markers = text.match(/\[[^\]]+\]/g)?.filter((m) => !m.startsWith('[agent-')).join(' ') ?? '';
   const words = text.replace(/\[[^\]]+\]/g, '').replace(/^now\s+/i, '').trim();
   // A thread with a moodboard: the prompt takes the board's palette, and the reply says so.
-  const palette = content.match(/^Palette: ([^(\n]+?) \((locked|flexible)/m)?.[1] ?? null;
+  const palette = content.match(/^Palette: ([^(\n]+?) \(lean on/m)?.[1] ?? null;
   const boardBits = palette ? { look: `, ${palette} palette`, said: `I used the board's palette: ${palette}.` } : null;
   if (results !== null) {
     if (text.includes('[agent-garbage-after-search]')) return 'I read the pages and I think a desert would look great.';

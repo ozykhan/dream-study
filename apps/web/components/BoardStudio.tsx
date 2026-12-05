@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { BOARD_NAME_MAX, BOARD_DESCRIPTION_MAX, CAPTION_MAX, INFLUENCE_WORDS, isInfluence, nextInfluence, NOTE_MAX, PIN_TAGS, TAG_LABELS } from '@dream-study/contract/boards';
+import { BOARD_NAME_MAX, BOARD_DESCRIPTION_MAX, CAPTION_MAX, NOTE_MAX, PIN_TAGS, TAG_LABELS } from '@dream-study/contract/boards';
 import type { BoardPinView, BoardSummary, BoardView } from '@dream-study/contract/views';
 import { Icon } from './Icon';
 import { shrinkPhoto } from './shrinkPhoto';
@@ -99,10 +99,6 @@ function BoardRail({ boards, current, board }: { boards: ReadonlyArray<BoardSumm
         )}
         {board && (
           <dl className="rail-foot">
-            <div>
-              <dt>Style influence</dt>
-              <dd>{board.influence}%</dd>
-            </div>
             <div>
               <dt>Linked thread</dt>
               <dd>
@@ -427,7 +423,6 @@ export function BoardStudio({ boards, board: initial }: { boards: ReadonlyArray<
   for (const p of board.pins) counts.set(p.tag as Filter, (counts.get(p.tag as Filter) ?? 0) + 1);
   const tabs: Filter[] = ['all', ...[...PIN_TAGS, 'note' as const].filter((t) => counts.has(t))];
   const shown = filter === 'all' ? board.pins : board.pins.filter((p) => p.tag === filter);
-  const influence = isInfluence(board.influence) ? board.influence : 75;
   const linkedCount = board.threads.length;
 
   return (
@@ -587,25 +582,6 @@ export function BoardStudio({ boards, board: initial }: { boards: ReadonlyArray<
                 value={text}
                 onChange={(e) => setText(e.target.value)}
               />
-              <div className="board-chips">
-                <button
-                  type="button"
-                  className="bar-chip is-set"
-                  title={`Influence ${influence}%: linked threads ${INFLUENCE_WORDS[influence]}. Click for the next step.`}
-                  onClick={() => update({ influence: nextInfluence(influence) })}
-                >
-                  Influence {influence}%
-                </button>
-                <button
-                  type="button"
-                  className={board.paletteLocked ? 'bar-chip is-set' : 'bar-chip'}
-                  aria-pressed={board.paletteLocked}
-                  title={board.paletteLocked ? 'Locked: new images use only the palette. Click to loosen.' : 'Flexible: new images lean on the palette. Click to lock it.'}
-                  onClick={() => update({ paletteLocked: !board.paletteLocked })}
-                >
-                  {board.paletteLocked ? 'Palette locked' : 'Palette flexible'}
-                </button>
-              </div>
               <button type="submit" className="bar-send" aria-label="Pin it" disabled={busy || (!text.trim() && !reference)}>
                 {busy ? <span className="spinner" aria-hidden /> : <Icon name="arrowUp" size={16} strokeWidth={2.2} />}
               </button>

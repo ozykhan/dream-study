@@ -3691,6 +3691,7 @@ html[data-rail-closed] .rail {
   line-height: 16px;
 }
 .rail-foot div {
+  min-width: 0;
   display: flex;
   justify-content: space-between;
   gap: 10px;
@@ -4077,7 +4078,7 @@ html[data-rail-closed] .rail {
   gap: 6px;
 }
 
-/* The bar at the foot: + for a reference, the note, Influence, Palette and Pin. */
+/* The bar at the foot: + for a reference, the note and Pin. */
 .board-bar {
   padding: 10px 10px 10px 12px;
   gap: 10px;
@@ -4099,11 +4100,6 @@ html[data-rail-closed] .rail {
 }
 .board-input::placeholder {
   color: var(--dim);
-}
-.board-chips {
-  flex: none;
-  display: flex;
-  gap: 8px;
 }
 .bar-target-img {
   width: 22px;
@@ -4267,23 +4263,6 @@ html[data-rail-closed] .rail {
   }
   .pin-tools {
     opacity: 1;
-  }
-  .board-bar-row {
-    flex-wrap: wrap;
-  }
-  .board-input {
-    order: 1;
-    flex-basis: calc(100% - 82px);
-  }
-  .board-bar-row .bar-plus {
-    order: 0;
-  }
-  .board-bar-row .bar-send {
-    order: 2;
-  }
-  .board-chips {
-    order: 3;
-    width: 100%;
   }
   .board-foot span:last-child {
     display: none;
