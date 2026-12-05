@@ -3671,6 +3671,12 @@ html[data-rail-closed] .rail {
 .board-intro h1 {
   font-style: normal;
 }
+.board-first {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-top: 10px;
+}
 .rail-form {
   display: grid;
   gap: 8px;

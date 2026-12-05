@@ -27,17 +27,54 @@ async function send<T>(url: string, init: RequestInit): Promise<{ ok: true; json
 
 const jsonInit = (method: string, body: unknown): RequestInit => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
+/** Marks the board just made from the empty page, so its title opens ready to rename. */
+const JUST_MADE = 'dream-board-just-made';
+
 // ---------- the rail ----------
+
+/** The empty page's one button: makes a board and opens it, with its title ready to rename. */
+function FirstBoard() {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function make() {
+    setBusy(true);
+    setError('');
+    const r = await send<{ board: BoardSummary }>('/api/boards', jsonInit('POST', { name: 'My first board' }));
+    if (!r.ok) {
+      setBusy(false);
+      return setError(r.message);
+    }
+    try {
+      sessionStorage.setItem(JUST_MADE, r.json.board.id);
+    } catch {
+      // Private modes can refuse storage; the title just won't open selected.
+    }
+    router.push(`/boards/${r.json.board.id}`);
+    router.refresh();
+  }
+
+  return (
+    <div className="board-first">
+      <button type="button" className="btn btn-primary" onClick={make} disabled={busy}>
+        <Icon name="plus" size={15} strokeWidth={2} />
+        Create your first board
+      </button>
+      {error && <span className="error-text">{error}</span>}
+    </div>
+  );
+}
 
 function BoardRail({ boards, current, board }: { boards: ReadonlyArray<BoardSummary>; current: string | null; board: BoardView | null }) {
   const router = useRouter();
-  const [naming, setNaming] = useState(boards.length === 0);
+  const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (naming && boards.length > 0) input.current?.focus();
-  }, [naming, boards.length]);
+    if (naming) input.current?.focus();
+  }, [naming]);
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
@@ -308,6 +345,19 @@ export function BoardStudio({ boards, board: initial }: { boards: ReadonlyArray<
   const fileInput = useRef<HTMLInputElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const desc = useRef<HTMLTextAreaElement>(null);
+  const title = useRef<HTMLInputElement>(null);
+
+  // A board just made from the empty page opens with its name selected, so typing renames it.
+  useEffect(() => {
+    try {
+      if (!initial || sessionStorage.getItem(JUST_MADE) !== initial.id) return;
+      sessionStorage.removeItem(JUST_MADE);
+    } catch {
+      return;
+    }
+    title.current?.focus();
+    title.current?.select();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => () => (reference ? URL.revokeObjectURL(reference.url) : undefined), [reference]);
   useLayoutEffect(() => {
@@ -342,7 +392,7 @@ export function BoardStudio({ boards, board: initial }: { boards: ReadonlyArray<
                   Collect the look you are after: images you made, references you upload and notes. Link a board to a thread on Create, and the agent writes that thread&apos;s
                   prompts in the board&apos;s palette, light and textures.
                 </p>
-                <p className="hint">Name your first board in the panel on the left.</p>
+                <FirstBoard />
               </div>
             </div>
           </div>
@@ -442,6 +492,7 @@ export function BoardStudio({ boards, board: initial }: { boards: ReadonlyArray<
                     Board name
                   </label>
                   <input
+                    ref={title}
                     id="board-name"
                     className="board-name serif-title"
                     value={name}
