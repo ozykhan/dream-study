@@ -9,7 +9,7 @@ An image app that sends each prompt to a model that suits it (FLUX.2 [dev] or GP
 An npm workspace. The frontend and backend deploy apart and meet only at the contract.
 
 - `packages/contract/`: the API as one Effect `HttpApi` (`src/api.ts`), the shapes it sends (`views.ts`, `evals.ts`), its errors (`errors.ts`) and the data both sides show (models, styles, presets). Change an endpoint here first; the type checker then points at both sides.
-- `apps/api/`: the backend, an Effect HTTP server on Node (Railway). Keys, Postgres through Drizzle (PGlite when `DATABASE_URL` is unset), access codes, spend caps, rate limits, renders. `src/http/` implements the contract, one file per group.
+- `apps/api/`: the backend, an Effect HTTP server on Node (Railway). Keys, Postgres through Drizzle (PGlite when `DATABASE_URL` is unset), access codes, spend caps, rate limits, renders. `src/http/` implements the contract, one file per group. Darkroom (`src/darkroom.ts`) sends slow images to the mesh (github.com/ozykhan/impossible-mesh) and polls them from one loop started in server.ts; the job id lives on the creation, so a restart loses nothing.
 - `apps/web/`: the frontend, Next.js 16 and React 19 (Vercel). No keys, no database. Server components call the backend with `api()` from `lib/api.ts`; browser code fetches `/api/*`, which next.config.ts forwards to the backend.
 - `compare/`: the older side-by-side comparison tool.
 

@@ -34,7 +34,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <div className="shell">
         {children}
         <footer className="footer">
-          <span>An independent study of the Dream app, not an official Dream product. Images and photo edits are made on fal; the chat model runs on Singular.</span>
+          <span>An independent study of the Dream app, not an official Dream product. Images and photo edits are made on fal, Darkroom images on the mesh; the chat model runs on Singular.</span>
           <a href={repoUrl}>Source code</a>
         </footer>
       </div>

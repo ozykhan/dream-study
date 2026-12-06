@@ -3356,8 +3356,11 @@ html[data-rail-closed] .rail {
   }
 }
 
-/* Phones: Moodboard is Boards, so the wordmark and three tabs fit one row. */
+/* Phones: Moodboard is Boards, and the wordmark gives way, so the four tabs fit one row (Create is the home page). */
 @media (max-width: 480px) {
+  .brand {
+    display: none;
+  }
   .nav-long {
     display: none;
   }
@@ -3388,10 +3391,13 @@ html[data-rail-closed] .rail {
     padding: 0 9px;
   }
 }
-/* 320 px: no room for the wordmark beside three tabs; Create is one tap away. */
+/* 320 px: four tabs only just fit. */
 @media (max-width: 345px) {
-  .brand {
-    display: none;
+  .nav {
+    gap: 4px;
+  }
+  .nav a {
+    font-size: 13px;
   }
 }
 
@@ -4447,4 +4453,137 @@ html[data-rail-closed] .rail {
   .board-grid {
     columns: 1;
   }
+}
+
+/* ---------- darkroom ---------- */
+
+/* Slow images on the mesh. A print that is still waiting or developing glows like a safelight. */
+.darkroom-compose {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  margin-bottom: 24px;
+}
+.darkroom-prompt {
+  min-height: 84px;
+}
+.darkroom-compose-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.darkroom-shape {
+  display: inline-block;
+  height: 12px;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+}
+.darkroom-prints {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 18px;
+  align-items: start;
+}
+.print {
+  overflow: hidden;
+}
+.print-frame {
+  position: relative;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+.print-frame a,
+.print-frame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.print-safelight,
+.print-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 16px;
+  text-align: center;
+}
+.print-safelight {
+  background: radial-gradient(circle at 50% 45%, rgb(196 48 48 / 0.32), rgb(80 12 20 / 0.18) 45%, transparent 75%), #0d0507;
+  animation: safelight 3.2s ease-in-out infinite;
+}
+@keyframes safelight {
+  50% {
+    filter: brightness(1.35);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .print-safelight {
+    animation: none;
+  }
+}
+.print-stage {
+  color: #f3c9c4;
+  font-size: 13px;
+  line-height: 18px;
+  max-width: 28ch;
+}
+.print-clock {
+  font-family: var(--mono);
+  font-size: 22px;
+  line-height: 28px;
+  color: #ffd9d4;
+  font-variant-numeric: tabular-nums;
+}
+.print-empty {
+  color: var(--faint);
+}
+.print-frame-short {
+  height: 72px;
+}
+.print-body {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px 14px;
+}
+.print-prompt {
+  font-size: 13.5px;
+  line-height: 19px;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.print-actions {
+  display: flex;
+  gap: 8px;
+}
+.receipt {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--muted);
+}
+.receipt code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--text);
+}
+.receipt-details {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--faint);
+}
+.receipt-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ok);
+  font-size: 11.5px;
 }

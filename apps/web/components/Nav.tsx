@@ -3,10 +3,11 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
-/** `short` is the label on phones, where three full labels and the wordmark don't fit one row. */
+/** `short` is the label on phones, where four full labels and the wordmark don't fit one row. */
 const LINKS: Array<{ href: string; label: string; short?: string }> = [
   { href: '/', label: 'Create' },
   { href: '/boards', label: 'Moodboard', short: 'Boards' },
+  { href: '/darkroom', label: 'Darkroom' },
   { href: '/gallery', label: 'Gallery' },
 ];
 

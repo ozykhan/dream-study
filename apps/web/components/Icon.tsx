@@ -186,6 +186,13 @@ const PATHS = {
       <rect x="16" y="5" width="5" height="14" rx="1" />
     </>
   ),
+  alert: (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 8v4" />
+      <path d="M12 16h.01" />
+    </>
+  ),
   board: (
     <>
       <rect width="7" height="9" x="3" y="3" rx="1" />

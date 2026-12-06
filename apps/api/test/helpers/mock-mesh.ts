@@ -105,7 +105,7 @@ export async function startMockMesh(opts: { auto?: { leaseAfterMs: number; doneA
         model: String(j.input.model ?? 'mock-klein'),
         seed: 1234,
         steps: 4,
-        ms: 41_000,
+        ms: 18_000,
       };
     }
     const outputHash = hashOutput(output);

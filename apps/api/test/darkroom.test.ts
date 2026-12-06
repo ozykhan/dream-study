@@ -133,7 +133,7 @@ describe('darkroom', () => {
     });
     assert.equal(c.darkroom.model, 'mock-klein');
     assert.equal(c.darkroom.seed, 1234);
-    assert.equal(c.darkroom.nodeMs, 41_000);
+    assert.equal(c.darkroom.nodeMs, 18_000);
     assert.equal(c.costUsd, 0);
     // 1344x768 is 1.75:1, so it is cropped to 16:9.
     assert.deepEqual([c.image.width, c.image.height], [1344, 756]);
