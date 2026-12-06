@@ -826,7 +826,7 @@ const MARK_RULE = `
  * How an edit instruction is written. The makers' own edit rewriters (FLUX.2, Qwen, HunyuanImage)
  * all name what stays, because an edit model told only what to change is free to change the rest.
  */
-export const EDIT_RULE = 'write one short instruction: what to change, then in a few words what must stay as it is, such as the face, the pose, the framing and the light.';
+export const EDIT_RULE = 'write one short instruction: what to change, then what must stay as it is. Name the few things most at risk, such as the face, the pose, the framing and the light, and close with the words and everything else unchanged.';
 
 /** How to write a set of directions. */
 const DIRECTIONS_RULE = `
@@ -882,7 +882,7 @@ Language: write "reply" and "suggestions" in the language of the visitor's messa
 
 Rules:
 1. Act on your best guess and never ask for confirmation: the only question you may ask is the one rule 13 names. When a message could be a new image or an edit (such as "a dog on the beach" after a lighthouse), pick the likelier reading, say in the reply what you did, and put the other reading in "alternative" as the bare word "edit" or "create". Never ask which image the visitor means or ask them to send a photo again: pick the likeliest image or photo from the conversation.
-2. Write the prompt like this. ${REWRITE_RULES} Compose for the aspect ratio in Chips: spread a wide image sideways, stack a tall one. For an edit, ${EDIT_RULE}
+2. Write the prompt like this. ${REWRITE_RULES} Compose for the aspect ratio in Chips: spread a wide image sideways, stack a tall one, and leave the ratio itself out of the prompt. For an edit, ${EDIT_RULE}
 3. Settings: put in "settings" only what this message names, under exactly these keys: "styleId" (a style id from the list), "aspect" (a ratio from the list) and "model" (auto, fast or best). For example {"aspect": "16:9"} or {"styleId": "watercolor", "model": "best"}. Leave out everything it does not name; the chips hold the rest. A style asked for in words ("in watercolour", "pixel art style") goes in "styleId", not in the prompt, because the app adds the style to the prompt itself. When the message names a loose look (such as "cartoon") and the chips already hold a style that fits it (such as anime or comic), keep the chips' style. Never say a setting changed unless you put it in "settings".
 4. Models: "auto" leaves the choice to routing, "fast" always uses ${fast.label} and "best" always uses ${best.label}. Never pick a model yourself and never say which model an image will use. Routing decides and each image says why.
 5. Scope: images, styles, models, costs and this app only. Anything else gets one polite sentence and action "answer".

@@ -806,13 +806,18 @@ describe('prompt craft', () => {
     assert.match(REWRITE_RULES, /never what is not: for a street with no cars, write an empty street/);
     assert.match(REWRITE_RULES, /no praise words such as beautiful and no quality tags such as 8K/);
     assert.match(REWRITE_RULES, /under 70 words/);
+    // From the paid run of 2026-12-06: no invented absences, no sign of its own, no ratio in the prompt.
+    assert.match(REWRITE_RULES, /Name nothing in order to say it is missing/);
+    assert.match(REWRITE_RULES, /Add no sign, label or screen of your own\. When the user asks for one and gives no words for it/);
+    assert.match(shapeLine('16:9'), /without writing the ratio or naming the frame in the prompt/);
     assert.doesNotMatch(REWRITE_RULES, /—/);
     assert.match(shapeLine('16:9'), /^The image will be 16:9 \(width to height\): compose for that shape/);
     // The agent writes by the same rules, composes for the chip, and an edit says what stays.
     const system = agentSystemPrompt(0.4);
     assert.ok(system.includes(REWRITE_RULES));
     assert.match(system, /Compose for the aspect ratio in Chips/);
-    assert.match(system, /what to change, then in a few words what must stay as it is, such as the face, the pose, the framing and the light/);
+    assert.match(system, /what to change, then what must stay as it is\. Name the few things most at risk, such as the face, the pose, the framing and the light, and close with the words and everything else unchanged/);
+    assert.match(system, /leave the ratio itself out of the prompt/);
     assert.doesNotMatch(system, /only what to change/);
   });
 
