@@ -79,6 +79,8 @@ function mockSubject(text: string): string {
  * [agent-ask-again] asks the question about how many even when the state line says it was asked.
  * Redo: when the clicked or latest image is "an edit of a marked area" and the message says the
  * change is "still" there or "not gone", the answer is an edit of it with "redo": true.
+ * Removals: a marked message that says remove, erase or delete, and a redo of an image described
+ * as "a removal", answer "erase": true; [agent-no-erase] leaves it out.
  */
 export function fakeAgent(content: string): string {
   let text = content.match(/New message:\n<<<\n([\s\S]*?)\n>>>/)?.[1] ?? content;
@@ -139,6 +141,8 @@ export function fakeAgent(content: string): string {
       reply: 'Doing that area again.',
       suggestions: ['Did anything else change?'],
       ...(text.includes('[agent-redo-plain]') ? {} : { redo: true }),
+      // A redo of a removal is a removal again; [agent-no-erase] leaves that for the server to work out.
+      ...(/; an edit of a marked area[^;\n]*, a removal/.test(content) && !text.includes('[agent-no-erase]') ? { erase: true } : {}),
     });
   }
 
@@ -183,6 +187,8 @@ export function fakeAgent(content: string): string {
         alternative: null,
         suggestions: ['Make it brighter', 'Add a shadow', 'Undo the change'],
         subject: '',
+        // A message that only takes something away is a removal; [agent-no-erase] leaves that for the server to work out.
+        ...(/\b(remove|erase|delete)\b/i.test(text) && !spot && !text.includes('[agent-no-erase]') ? { erase: true } : {}),
         area: text.includes('[agent-no-area]') ? undefined : spot ? 'spot' : 'object',
         object: spot || text.includes('[agent-no-area]') ? null : `${thing ?? 'detail'}${/sam-(fail|empty)/.exec(text)?.[0] ? ` ${/sam-(fail|empty)/.exec(text)![0]}` : ''}`,
       }) +

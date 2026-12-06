@@ -139,6 +139,7 @@ export const AFTER_PICK: Record<Lang, string[]> = {
 const REASON_TR: Array<[RegExp, string | ((...m: string[]) => string)]> = [
   [/^No fiddly objects or groups of people, so the fast model is enough/, 'Ayrıntılı nesne ya da kalabalık yok, bu yüzden hızlı model yeterli'],
   [/^Only the marked area changes, with no text or fiddly objects, so the fast model is enough/, 'Yalnızca işaretli alan değişiyor, yazı ya da ayrıntılı nesne yok, bu yüzden hızlı model yeterli'],
+  [/^Only removes what is marked, so the eraser model rebuilds what was behind it, with no prompt/, 'Yalnızca işaretli olanı kaldırıyor, bu yüzden silgi modeli arkasında kalanı istem olmadan yeniden kuruyor'],
   [/^Readable text (“[^:]*”): in the evals the fast model spelled every word right/, (_, q) => `Okunur yazı ${q}: testlerde hızlı model her kelimeyi doğru yazdı`],
   [/^Readable text: /, 'Okunur yazı: '],
   [/^Specific object: /, 'Ayrıntılı nesne: '],

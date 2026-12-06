@@ -397,6 +397,17 @@ describe('chat agent answers', () => {
     assert.equal(planFromAnswer(answer({ action: 'create', redo: true, prompt: 'A poster with one leaf' }), ctx({ images })).redo, undefined);
     assert.equal(planFromAnswer(answer({ action: 'edit', target: 'poster', prompt: 'Make the paper blue' }), ctx({ images })).redo, undefined);
     assert.equal(parseAgentAnswer('{"action":"edit","redo":"yes"}').redo, false);
+    // A redo is a removal when the agent says so, when the message does, or when the edit it redoes was one
+    // and the message asks for nothing new there. Never without a redo.
+    const redo = (text: string, extra: Record<string, unknown> = {}, erased = false) =>
+      planFromAnswer(answer({ action: 'edit', target: 'poster', redo: true, prompt: 'plain cream paper', ...extra }), ctx({ text, images: [image('fox'), { ...leaf, marked: { object: 'leaf', erase: erased } }] })).erase;
+    assert.equal(p.erase, undefined);
+    assert.equal(redo('it is still there', { erase: true }), true);
+    assert.equal(redo('remove it properly'), true);
+    assert.equal(redo('it is still there', {}, true), true);
+    assert.equal(redo('still there, put grass there', {}, true), undefined);
+    assert.equal(redo('replace it with a flower instead', { erase: true }, true), undefined);
+    assert.equal(planFromAnswer(answer({ action: 'edit', target: 'poster', erase: true, prompt: 'Make the paper blue' }), ctx({ images })).erase, undefined);
   });
 
   it('tells the agent about redoing only when an image is an edit of a marked area', () => {
@@ -404,8 +415,10 @@ describe('chat agent answers', () => {
     const system = (c: AgentContext) => String(agentMessages(c)[0].content);
     const state = (c: AgentContext) => String(agentMessages(c)[1].content);
     assert.match(system(ctx({ images: [leaf] })), /15\. Redo: an image described as "an edit of a marked area"/);
-    assert.match(system(ctx({ images: [leaf] })), /"redo": false, "subject": ""/);
+    assert.match(system(ctx({ images: [leaf] })), /"redo": false, "erase": false, "subject": ""/);
+    assert.match(system(ctx({ images: [leaf] })), /Set "erase": true when the change is still only a removal/);
     assert.match(state(ctx({ images: [leaf] })), /image poster \("poster"; .*; an edit of a marked area \(the leaf\); done\)/);
+    assert.match(state(ctx({ images: [{ ...leaf, marked: { object: 'leaf', erase: true } }] })), /; an edit of a marked area \(the leaf\), a removal; done\)/);
     assert.match(state(ctx({ images: [{ ...leaf, marked: { object: null } }] })), /; an edit of a marked area; done\)/);
     assert.doesNotMatch(system(ctx()), /15\. Redo|"redo"/);
     assert.doesNotMatch(state(ctx()), /an edit of a marked area/);

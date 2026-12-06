@@ -1,17 +1,17 @@
 // Edits of a marked area: the marks in the contract, the mask and crop maths, and the chat path
-// over HTTP against the mock Singular and the mock fal (FLUX.1 Fill [pro], GPT Image 2 edit, SAM 3).
+// over HTTP against the mock Singular and the mock fal (FLUX.1 Fill [pro], FLUX Erase, GPT Image 2 edit, SAM 3).
 
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { Effect, Schema } from 'effect';
 import sharp from 'sharp';
 import { describeMarks, markShapes, Marks, marksBounds, placeWords, segmentCalls, tidyMarks, type Mark } from '@dream-study/contract/marks';
-import { agentSystemPrompt, areaOnly, cleanObject, guessArea, guessObject, parseAgentAnswer, planFromAnswer, type AgentContext, type AgentImage } from '../src/agent';
+import { agentSystemPrompt, areaOnly, cleanObject, guessArea, guessErase, guessObject, parseAgentAnswer, planFromAnswer, type AgentContext, type AgentImage } from '../src/agent';
 import { chatMessages, creations, llmCalls } from '../src/db/schema';
 import { buildMaskInput, buildSegmentInput } from '../src/fal';
-import { maskEditPrompt } from '../src/prompts';
+import { ERASE_NOTE, maskEditPrompt } from '../src/prompts';
 import { CROP_MAX_PIXELS, CROP_MIN_PIXELS, cutRegion, FEATHER, GROW, growMask, maskBounds, paintMarks, pasteBack, planCrop, traceFrom } from '../src/regions';
-import { decide, markedWords, maskSignals } from '../src/router';
+import { decide, decideErase, markedWords, maskSignals } from '../src/router';
 import { waitForJobs } from '../src/runtime';
 import { call, getDb, request, setupApp, unlocked } from './helpers/app';
 import type { MockFal } from './helpers/mock-fal';
@@ -123,6 +123,10 @@ describe('marked edit maths', () => {
     const gpt = buildMaskInput('gpt-image-2-mask', { prompt: 'p', imageUri: 'data:i', maskUri: 'data:m', width: 992, height: 992 });
     assert.deepEqual(gpt.image_urls, ['data:i']);
     assert.equal(gpt.mask_url, 'data:m');
+    // FLUX Erase takes the crop and the mask and no prompt; the app's mask is already grown.
+    const erase = buildMaskInput('flux-erase', { prompt: 'plain paper', imageUri: 'data:i', maskUri: 'data:m', width: 992, height: 992 });
+    assert.deepEqual(erase, { image_url: 'data:i', mask_url: 'data:m', dilate_pixels: 0, output_format: 'jpeg', sync_mode: true });
+    assert.equal(maskEditPrompt('flux-erase', 'plain paper'), ERASE_NOTE);
     assert.equal(gpt.mask_image_url, undefined);
     assert.equal(gpt.quality, 'medium');
     assert.deepEqual(buildSegmentInput({ imageUri: 'data:i', x: 10.6, y: 20.2, object: 'hand' }).point_prompts, [{ x: 11, y: 20, label: 1, object_id: 1 }]);
@@ -175,6 +179,11 @@ describe('marked edit maths', () => {
     assert.deepEqual(removal.text, []);
     assert.deepEqual(removal.objects, []);
     assert.equal(decide(removal, 'classifier', 'mask').model, 'flux-fill-pro');
+    // A removal goes to the eraser whatever the classifier saw, since it gets no prompt.
+    const erased = decideErase(seen, 'classifier');
+    assert.equal(erased.model, 'flux-erase');
+    assert.match(erased.reason, /^Only removes what is marked/);
+    assert.deepEqual([erased.signals.text, erased.signals.objects], [[], []]);
     // What the prompt itself asks for still counts.
     const sign = maskSignals(seen, 'a wooden sign that reads "open" above the door');
     assert.deepEqual(sign.text, ['OPEN']);
@@ -234,15 +243,26 @@ describe('marked edit maths', () => {
       ctx,
     );
     assert.equal(plan.prompt, 'Plain cream paper.');
-    assert.deepEqual(plan.region, { area: 'object', object: 'leaf', words: [] });
+    // The message only takes the leaf away, so it is a removal even though the agent did not say so.
+    assert.deepEqual(plan.region, { area: 'object', object: 'leaf', words: [], erase: true });
     const sign = planFromAnswer(parseAgentAnswer(JSON.stringify({ action: 'edit', prompt: 'a small sign reading "OPEN LATE"', area: 'spot', words: ['OPEN LATE'] })), { ...ctx, text: 'add a sign here' });
-    assert.deepEqual(sign.region, { area: 'spot', object: null, words: ['OPEN LATE'] });
+    assert.deepEqual(sign.region, { area: 'spot', object: null, words: ['OPEN LATE'], erase: false });
+    // The agent's word counts in any language, and makes the edit about the thing at the marks.
+    const said = planFromAnswer(parseAgentAnswer(JSON.stringify({ action: 'edit', prompt: 'calm sea', area: 'spot', erase: true })), { ...ctx, text: 'quita este barco' });
+    assert.deepEqual(said.region, { area: 'object', object: null, words: [], erase: true });
+    // Never when the message puts something in its place, or the area must show words.
+    const swap = planFromAnswer(parseAgentAnswer(JSON.stringify({ action: 'edit', prompt: 'a small red flower', area: 'object', object: 'leaf', erase: true })), { ...ctx, text: 'remove the leaf and put a flower instead' });
+    assert.equal(swap.region?.erase, false);
+    const worded = planFromAnswer(parseAgentAnswer(JSON.stringify({ action: 'edit', prompt: 'a sign reading "OPEN"', words: ['OPEN'], erase: true })), { ...ctx, text: 'erase the sign text and write "OPEN"' });
+    assert.equal(worded.region?.erase, false);
 
     const marked = agentSystemPrompt(0.4, 'off', true);
     assert.match(marked, /name nothing outside the area, add no list of what to keep or leave unchanged, never repeat a caption/);
     assert.match(marked, /name nothing in order to say it is missing/);
     assert.match(marked, /This message is a marked edit: rule 9 says how to write its prompt/);
-    assert.match(marked, /"area": "object", "object": null, "words": \[\]/);
+    assert.match(marked, /"area": "object", "object": null, "words": \[\], "erase": false/);
+    assert.match(marked, /Set "erase": true when the message only asks to take away what is marked/);
+    assert.match(marked, /FLUX Erase \(\$0\.03\) when the edit only removes what is marked/);
     assert.doesNotMatch(marked, /what to change, then what must stay as it is/);
     assert.match(agentSystemPrompt(0.4), /For an edit, write one short instruction: what to change, then what must stay as it is/);
     assert.doesNotMatch(agentSystemPrompt(0.4), /"words"/);
@@ -257,6 +277,11 @@ describe('marked edit maths', () => {
     assert.equal(guessObject('make this part brighter'), null);
     assert.equal(cleanObject('The Shirt.'), 'shirt');
     assert.equal(cleanObject('area'), null);
+  });
+
+  it('tells a removal from a change by the message', () => {
+    for (const t of ['Remove this leaf', 'erase the stain', 'get rid of the sign', 'take this out', 'delete that lamp please', 'bu yaprağı sil', 'şunu kaldırır mısın', 'yok et']) assert.equal(guessErase(t), true, t);
+    for (const t of ['fix this hand', 'remove the leaf and add a flower', 'replace the leaf with a bird', 'remove it and put grass there', 'make the shirt red', 'add a kite here', 'a silent street', 'bunu sil, yerine çiçek koy']) assert.equal(guessErase(t), false, t);
   });
 });
 
@@ -415,7 +440,7 @@ describe('marked edits in the chat', () => {
     assert.ok(size.width * size.height >= 655_360);
   });
 
-  it('does not count words elsewhere in the image: removing a leaf above a caption stays on FLUX.1 Fill [pro]', async () => {
+  it('does not count words elsewhere in the image: fixing a leaf above a caption stays on FLUX.1 Fill [pro]', async () => {
     const { defaultChat } = await import('./helpers/mock-singular');
     const poster = await say('A branch of tea leaves drawn in ink, with the caption "I brew, therefore I am."');
     await finished(poster.json.creationId);
@@ -426,7 +451,7 @@ describe('marked edits in the chat', () => {
       const answer = { safe: true, unsafe_reason: null, text_to_render: ['I brew, therefore I am.'], specific_objects: ['oud'], people: 0, named: [], note: 'mock' };
       return { status: 200, body: { choices: [{ message: { role: 'assistant', content: JSON.stringify(answer) }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 10 } } };
     });
-    const r = await say('Remove this leaf', { targetId: poster.json.creationId, marks: boxMark });
+    const r = await say('Fix this leaf', { targetId: poster.json.creationId, marks: boxMark });
     const c = await finished(r.json.creationId);
     assert.equal(c.status, 'done', c.error);
     assert.equal(c.model.id, 'flux-fill-pro');
@@ -444,12 +469,44 @@ describe('marked edits in the chat', () => {
     const c = await finished(r.json.creationId);
     assert.equal(c.status, 'done', c.error);
     assert.equal(c.prompt, 'plain cream paper matching the surrounding background and soft even daylight');
-    assert.equal(c.model.id, 'flux-fill-pro');
-    assert.match(c.routeReason, /Only the marked area changes/);
-    assert.equal(c.costUsd, 0.05);
-    const submit = fal.submits().filter((s) => s.path === '/fal-ai/flux-pro/v1/fill').at(-1)!;
-    assert.equal(submit.body.prompt, 'plain cream paper matching the surrounding background and soft even daylight. Match the surrounding image: the same style, light, colours and perspective.');
+    // It only removes the leaf, so it goes to FLUX Erase, which gets no prompt at all.
+    assert.equal(c.model.id, 'flux-erase');
+    assert.match(c.routeReason, /^Only removes what is marked/);
+    assert.equal(c.costUsd, 0.03);
+    assert.equal(c.finalPrompt, ERASE_NOTE);
+    const submit = fal.submits().filter((s) => s.path === '/fal-ai/flux-pro/v1/erase').at(-1)!;
+    assert.equal(submit.body.prompt, undefined);
+    assert.equal(submit.body.dilate_pixels, 0);
     assert.ok(!fal.submits().some((s) => /I brew|unchanged|leaf shape/.test(String(s.body.prompt)) && s.path !== '/fal-ai/flux-2'));
+  });
+
+  it('sends a marked removal to FLUX Erase and leaves the rest of the image alone, whoever says it is one', async () => {
+    const fox = await say('A red fox asleep in tall grass');
+    const original = await finished(fox.json.creationId);
+    // The agent says so, the agent leaves it out, and the agent is down: the message itself reads as a removal.
+    for (const text of ['Remove this tail', 'Remove this tail [agent-no-erase]', 'Remove this tail [agent-down]']) {
+      const r = await say(text, { targetId: fox.json.creationId, marks: boxMark });
+      const c = await finished(r.json.creationId);
+      assert.equal(c.status, 'done', `${text}: ${c.error}`);
+      assert.equal(c.model.id, 'flux-erase', text);
+      assert.equal(c.model.label, 'FLUX Erase');
+      assert.equal(c.costUsd, 0.03, text);
+      assert.deepEqual(c.marks, boxMark);
+      const [a, b] = [await pixels(original.image.url), await pixels(c.image.url)];
+      assert.ok(diff(a, b, [0, 0, 0.45, 0.45]) < 2, 'outside the marks nothing changes');
+    }
+    assert.equal(fal.submits().filter((x) => x.path === '/fal-ai/flux-pro/v1/erase').length, 3);
+    assert.equal(fal.submits().filter((x) => x.path === '/fal-ai/flux-pro/v1/fill').length, 0);
+    // The visitor's pick on the chips: fast stays on the eraser, best is GPT Image 2 with the mask.
+    const fast = await finished((await say('Remove this tail', { targetId: fox.json.creationId, marks: boxMark, model: 'fast' })).json.creationId);
+    assert.equal(fast.model.id, 'flux-erase');
+    assert.match(fast.routeReason, /^Your pick\. Auto agrees/);
+    const best = await finished((await say('Remove this tail', { targetId: fox.json.creationId, marks: boxMark, model: 'best' })).json.creationId);
+    assert.equal(best.model.id, 'gpt-image-2-mask');
+    assert.match(best.routeReason, /^Your pick\. Auto would use FLUX Erase/);
+    // A removal that puts something there is a fill.
+    const swap = await finished((await say('Remove this tail and add a bush', { targetId: fox.json.creationId, marks: boxMark })).json.creationId);
+    assert.equal(swap.model.id, 'flux-fill-pro');
   });
 
   it('redoes the same marked area when the visitor says the change did not work, instead of redrawing the image', async () => {
@@ -463,9 +520,9 @@ describe('marked edits in the chat', () => {
     const r = await say('I can still see its outline');
     assert.equal(r.status, 202, JSON.stringify(r.json));
     const sent = JSON.stringify(agentCalls().at(-1)!.body.messages);
-    assert.match(sent, /Latest image: image \S+ \([^)]*; an edit of a marked area \(the tail\); done\)/);
+    assert.match(sent, /Latest image: image \S+ \([^)]*; an edit of a marked area \(the tail\), a removal; done\)/);
     assert.match(sent, /15\. Redo/);
-    assert.match(sent, /\\"redo\\": false/);
+    assert.match(sent, /\\"redo\\": false, \\"erase\\": false/);
 
     // The same marks, on the edit's own image, and only that area is redone.
     assert.equal(r.json.agent.action, 'edit');
@@ -474,21 +531,30 @@ describe('marked edits in the chat', () => {
     assert.equal(r.json.user.marked.image.url, removed.image.url);
     const again = await finished(r.json.creationId);
     assert.equal(again.status, 'done', again.error);
-    assert.equal(again.model.id, 'flux-fill-pro');
+    // The first edit was a removal, so the redo is one too.
+    assert.equal(again.model.id, 'flux-erase');
     assert.deepEqual(again.marks, boxMark);
-    assert.match(again.finalPrompt, /^plain background matching the rest of the image\. /);
+    assert.equal(again.finalPrompt, ERASE_NOTE);
     assert.ok(again.notes.some((n: string) => /Only the marked area was redone/.test(n)));
     const [a, b] = [await pixels(removed.image.url), await pixels(again.image.url)];
     assert.ok(diff(a, b, [0, 0, 0.45, 0.45]) < 2, 'outside the marks nothing changes');
-    assert.equal(fal.submits().filter((x) => x.path === '/fal-ai/flux-pro/v1/fill').length, 2);
+    assert.equal(fal.submits().filter((x) => x.path === '/fal-ai/flux-pro/v1/erase').length, 2);
     assert.ok(!fal.submits().some((x) => /nano-banana|flux-2\/edit/.test(x.path)), 'no whole-image edit ran');
     assert.notEqual(original.image.url, again.image.url);
+
+    // The agent leaves the word out: a redo of a removal is still one. Asked for something there, it is a fill.
+    const quiet = await finished((await say('It is still there [agent-no-erase]')).json.creationId);
+    assert.equal(quiet.model.id, 'flux-erase');
+    const grass = await finished((await say('Still there, add grass [agent-no-erase]')).json.creationId);
+    assert.equal(grass.model.id, 'flux-fill-pro');
+    assert.match(grass.finalPrompt, /^plain background matching the rest of the image\. /);
+    assert.deepEqual(grass.marks, boxMark);
 
     // Without the word from the agent it stays an ordinary edit of the whole image.
     const plain = await say('It is still there [agent-redo-plain]');
     const whole = await finished(plain.json.creationId);
     assert.equal(plain.json.user.marked, null);
-    assert.notEqual(whole.model.id, 'flux-fill-pro');
+    assert.ok(!['flux-fill-pro', 'flux-erase'].includes(whole.model.id));
   });
 
   it('marks an attached photo too, sent as JSON in the form', async () => {
@@ -504,7 +570,7 @@ describe('marked edits in the chat', () => {
     assert.match(JSON.stringify(agentCalls().at(-1)!.body.messages), /Marked area: a brushed area in the middle left, about \d+% of the image, on the attached photo/);
     const c = await finished(r.json.creationId);
     assert.equal(c.status, 'done', c.error);
-    assert.equal(c.model.id, 'flux-fill-pro');
+    assert.equal(c.model.id, 'flux-erase');
     assert.deepEqual([c.image.width, c.image.height], [900, 600]);
   });
 

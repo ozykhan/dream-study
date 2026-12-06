@@ -60,9 +60,10 @@ export type MarkArea = 'object' | 'spot';
 /**
  * A marked edit as stored with the creation: the marks, what they are for, and the thing a point is on.
  * `words` are the words the area itself must show, which decide the model; edits stored before
- * 2026-12-06 have none.
+ * 2026-12-06 have none. `erase` marks an edit that only removes what is marked, with nothing new
+ * in its place.
  */
-export type Region = { marks: Marks; area: MarkArea; object: string | null; words?: string[] };
+export type Region = { marks: Marks; area: MarkArea; object: string | null; words?: string[]; erase?: boolean };
 
 // ---------- shapes ----------
 

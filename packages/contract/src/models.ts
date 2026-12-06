@@ -7,7 +7,7 @@
 export type ImageModelId = 'flux-2-dev' | 'gpt-image-2';
 export type EditModelId = 'flux-2-edit' | 'nano-banana-2-edit';
 /** Edits of a marked area: the model gets the image and a mask, and paints only inside the mask. */
-export type MaskModelId = 'flux-fill-pro' | 'gpt-image-2-mask';
+export type MaskModelId = 'flux-fill-pro' | 'gpt-image-2-mask' | 'flux-erase';
 export type AnyModelId = ImageModelId | EditModelId | MaskModelId;
 export type Tier = 'fast' | 'best';
 export type Provider = 'singular' | 'fal';
@@ -182,6 +182,23 @@ export const MASK_MODELS: Record<MaskModelId, MaskModel> = {
     measuredSeconds: [30, 45],
     strengths: 'Text and fiddly objects inside the marked area, slower and pricier',
   },
+  // A removal model: it takes the crop and the mask and no prompt, and rebuilds what was behind the
+  // marked thing. Source: fal.ai/models/fal-ai/flux-pro/v1/erase (read 2026-12-06). On the removal
+  // of 2026-12-06 it left plain paper in 7 s where FLUX.1 Fill [pro] drew a new leaf (probe:erase).
+  'flux-erase': {
+    id: 'flux-erase',
+    tier: 'fast',
+    label: 'FLUX Erase',
+    maker: 'Black Forest Labs',
+    provider: 'fal',
+    endpoint: 'fal-ai/flux-pro/v1/erase',
+    // $0.03 for the first megapixel; the crop sent is at most 1 MP.
+    pricePerImageUsd: 0.03,
+    pricing: '$0.03 for the first megapixel',
+    // One real run took 7 s (2026-12-06): a guess until six have finished.
+    measuredSeconds: [5, 12],
+    strengths: 'Removes what is marked and rebuilds what was behind it, with no prompt',
+  },
 };
 
 /** Picks out the object under a tapped point, so the edit covers that thing and not a circle. Source: fal.ai/models/fal-ai/sam-3/image (read 2026-12-05). */
@@ -193,6 +210,8 @@ export const FAST_EDIT_MODEL: EditModelId = 'flux-2-edit';
 export const BEST_EDIT_MODEL: EditModelId = 'nano-banana-2-edit';
 export const FAST_MASK_MODEL: MaskModelId = 'flux-fill-pro';
 export const BEST_MASK_MODEL: MaskModelId = 'gpt-image-2-mask';
+/** For a marked edit that only removes what is marked. */
+export const ERASE_MASK_MODEL: MaskModelId = 'flux-erase';
 
 export function modelForTier(tier: Tier): ImageModel {
   return IMAGE_MODELS[tier === 'fast' ? FAST_MODEL : BEST_MODEL];
