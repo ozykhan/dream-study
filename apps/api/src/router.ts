@@ -242,18 +242,34 @@ export function decide(signals: Signals, source: RouteSource, mode: RouteMode = 
 const plain = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 
 /**
- * The signals that count for an edit of a marked area: only what the prompt itself asks for. The
+ * The signals that count for an edit of a marked area: only what the area itself must show. The
  * classifier also sees the whole image, and words or fiddly objects elsewhere in it are not redrawn.
  * On 2026-12-06 a caption under a drawing sent the removal of one leaf to GPT Image 2 ("Readable
  * text"), which redrew the area and left a ghost of the leaf; FLUX.1 Fill [pro] fills an area.
+ * `words` (markedWords) are the words the area must show. With them, nothing else counts as text;
+ * without them (an edit stored before they were kept), text counts when the prompt names it.
  */
-export function maskSignals(signals: Signals, prompt: string): Signals {
+export function maskSignals(signals: Signals, prompt: string, words?: readonly string[]): Signals {
   const said = plain(prompt);
   return {
     ...signals,
-    text: signals.text.filter((t) => said.includes(plain(t))),
+    text: words ? [...words] : signals.text.filter((t) => said.includes(plain(t))),
     objects: signals.objects.filter((o) => plain(o).split(' ').some((w) => w.length > 2 && said.includes(w))),
   };
+}
+
+/**
+ * The words a marked area must show after the change. The agent's prompt alone can't say: the same
+ * day, told to remove a leaf, it closed its prompt with the caption to keep, and GPT Image 2 wrote
+ * that caption into the hole. So a word counts only on two signs: the agent listed it for the area
+ * and its prompt has it, or the prompt has it as text and the visitor's own message does too.
+ */
+export function markedWords(prompt: string, message: string, listed: readonly string[] = []): string[] {
+  const inPrompt = plain(prompt);
+  const inMessage = plain(message);
+  const fromAgent = listed.map((w) => w.replace(/^["“”„«»']+|["“”„«»']+$/g, '').trim()).filter((w) => w.length > 0 && w.length <= 60 && inPrompt.includes(plain(w)));
+  const fromVisitor = ruleSignals(prompt).text.filter((t) => inMessage.includes(plain(t)));
+  return unique([...fromAgent, ...fromVisitor]).slice(0, 5);
 }
 
 /**
@@ -309,14 +325,17 @@ export function mergeSignals(rules: Signals, answer: ClassifierAnswer): Signals 
 export const routePrompt = Effect.fn('routePrompt')(function* (
   prompt: string,
   choice: ModelChoice,
-  opts: { classify?: boolean; creationId?: string; mode?: RouteMode; image?: string } = {},
+  /** `words`: for a marked edit, the words the area must show (markedWords). */
+  opts: { classify?: boolean; creationId?: string; mode?: RouteMode; image?: string; words?: readonly string[] } = {},
 ) {
   const mode = opts.mode ?? 'generate';
   const rulesSafety = checkPromptRules(prompt);
   if (rulesSafety.blocked) return blocked(rulesSafety.reason, 'rules');
 
+  // A marked edit is routed by what its area must show, whoever found the signals.
+  const counted = (s: Signals) => (mode === 'mask' ? maskSignals(s, prompt, opts.words) : s);
   const rules = ruleSignals(prompt);
-  let decision: RouteDecision = decide(rules, 'rules', mode);
+  let decision: RouteDecision = decide(counted(rules), 'rules', mode);
 
   if (opts.classify !== false) {
     const image = mode === 'generate' ? undefined : opts.image;
@@ -330,8 +349,7 @@ export const routePrompt = Effect.fn('routePrompt')(function* (
       if (!answer.value.safe) {
         return blocked(answer.value.unsafe_reason?.trim() || 'not allowed here', 'classifier');
       }
-      const merged = mergeSignals(rules, answer.value);
-      decision = decide(mode === 'mask' ? maskSignals(merged, prompt) : merged, 'classifier', mode);
+      decision = decide(counted(mergeSignals(rules, answer.value)), 'classifier', mode);
     } else {
       decision = { ...decision, reason: `${decision.reason} (rules only: the classifier did not answer)` };
     }

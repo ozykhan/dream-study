@@ -162,13 +162,21 @@ export function fakeAgent(content: string): string {
     // A marked edit: what the area should show, and whether it is about the thing at the marks.
     const spot = /\b(add|put|place)\b/i.test(text);
     const thing = text.match(/\b(?:this|the|that)\s+([a-z]+)/i)?.[1]?.toLowerCase() ?? null;
-    const markers = text.match(/\[[^\]]+\]/g)?.join(' ') ?? '';
+    const markers = text.match(/\[[^\]]+\]/g)?.filter((m) => !/^\[agent-(?:keeps|lists-caption)\]$/.test(m)).join(' ') ?? '';
     const words = text.replace(/\[[^\]]+\]/g, '').trim();
+    // [agent-keeps] writes the prompt the real agent wrote on 2026-12-06: an instruction that names the thing
+    // to erase and closes with what to keep, the image's caption included. [agent-lists-caption] also puts
+    // that caption in "words", though the area is not to show it.
+    const keeps = text.includes('[agent-keeps]');
+    const said = [...words.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
     return (
       'Here is my answer:\n```json\n' +
       JSON.stringify({
         action: 'edit',
-        prompt: `${spot ? words.replace(/^(?:add|put|place)\s+/i, '').replace(/\s+(?:here|there)\b/i, '') : `a natural, well-formed ${thing ?? 'detail'}`}${markers ? ` ${markers}` : ''}`,
+        prompt: keeps
+          ? `Replace the marked spot with plain cream paper matching the surrounding background and soft even daylight, fully erasing the faint grey translucent ${thing ?? 'detail'} shape. Keep the branch, the remaining leaves, the open blossom, the black ink line style, the composition and the caption "I brew, therefore I..." unchanged.${markers ? ` ${markers}` : ''}`
+          : `${spot ? words.replace(/^(?:add|put|place)\s+/i, '').replace(/\s+(?:here|there)\b/i, '') : `a natural, well-formed ${thing ?? 'detail'}`}${markers ? ` ${markers}` : ''}`,
+        words: text.includes('[agent-lists-caption]') ? ['I brew, therefore I...'] : said,
         target: clicked,
         settings: {},
         reply: spot ? 'Adding it in the marked spot.' : '',

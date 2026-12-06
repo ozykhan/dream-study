@@ -49,6 +49,7 @@ import { refuse, type Refusal } from '../errors';
 import { imageUrls, loadImageBytes, previewUri } from '../images';
 import { AFTER_PICK, AFTER_TAKE, reply as replyIn, threadLang } from '../lang';
 import { getCreation } from '../queries';
+import { markedWords } from '../router';
 import { blockedMessage, checkPromptRules } from '../safety';
 import { ChatBody, decodeBody } from '../schemas';
 import { searchState, webSearch, type Research, type SearchState } from '../search';
@@ -704,9 +705,9 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
             const redone = plan.redo && action === 'edit' && !marks && target?.imageId && target.width && target.height ? (target.meta?.region ?? null) : null;
             const region =
               plan.region && marks && action === 'edit'
-                ? { marks, area: plan.region.area, object: plan.region.object }
+                ? { marks, area: plan.region.area, object: plan.region.object, words: plan.region.words }
                 : redone
-                  ? { marks: redone.marks, area: redone.area, object: redone.object }
+                  ? { marks: redone.marks, area: redone.area, object: redone.object, words: markedWords(plan.prompt, body.text, redone.words ?? []) }
                   : null;
             if (region) used.styleId = 'none';
             // What an edit, or takes of one, would change: the photo sent, one of the visitor's images, or an earlier photo.
