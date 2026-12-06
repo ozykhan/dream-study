@@ -14,13 +14,20 @@ import { maskEditPrompt, promptForModel, reimagineEditPrompt } from './prompts';
 import { editMarkedArea } from './regions';
 import { routePrompt, type RouteResult } from './router';
 import { blockedMessage } from './safety';
+import { annotate, logReport } from './tracing';
 
 /**
  * Takes a creation in `routing` state through safety, model choice and the render, all on fal.
  * Lab lanes arrive with their model already set and skip routing. Creations with a source
- * photo are edits; the rest render from the prompt.
+ * photo are edits; the rest render from the prompt. However it ends, its span and one log line
+ * say how (reportCreation), so a bad image can be read back from the trace.
  */
 export const runCreation = Effect.fn('runCreation')(function* (id: string) {
+  yield* annotate({ 'creation.id': id });
+  yield* renderCreation(id).pipe(Effect.ensuring(reportCreation(id)));
+});
+
+const renderCreation = Effect.fnUntraced(function* (id: string) {
   const [c] = yield* query((db) => db.select().from(creations).where(eq(creations.id, id)));
   if (!c || c.status !== 'routing') return;
   if (c.sourceImageId) return yield* runEdit(c);
@@ -215,6 +222,43 @@ const runMarkedEdit = Effect.fn('runMarkedEdit')(function* (c: Creation, region:
     );
   }).pipe(recordFailure(c, model.pricePerImageUsd, meta, spent), Effect.annotateLogs('creation', c.id));
 });
+
+/**
+ * How a creation ended, on the current span and in one log line with the trace id: what was asked,
+ * the route and its reason, the prompt the model got, the model, time, cost, and the error if any.
+ * Never fails: a report that can't be read leaves the render as it was.
+ */
+const reportCreation = (id: string) =>
+  Effect.gen(function* () {
+    const [c] = yield* query((db) => db.select().from(creations).where(eq(creations.id, id)));
+    if (!c) return;
+    yield* annotate({
+      'creation.kind': c.kind,
+      'creation.status': c.status,
+      'creation.visitor_id': c.visitorId,
+      'creation.group_id': c.groupId,
+      'creation.prompt': c.prompt,
+      'creation.style_id': c.styleId,
+      'creation.aspect': c.aspect,
+      'creation.requested': c.requested,
+      'creation.source_image_id': c.sourceImageId,
+      'creation.model': c.model,
+      'creation.route_source': c.routeSource,
+      'creation.route_reason': c.routeReason,
+      'creation.final_prompt': c.finalPrompt,
+      'creation.image_id': c.imageId,
+      'creation.cost_usd': c.costUsd,
+      'creation.render_ms': c.renderMs,
+      'creation.error': c.error,
+      'creation.meta': c.meta,
+    });
+    yield* logReport(`render ${id} ${c.status}`, c.status === 'failed', [
+      c.model ?? 'no model',
+      c.renderMs != null ? `${(c.renderMs / 1000).toFixed(1)} s` : 'no render',
+      `$${c.costUsd.toFixed(3)}`,
+      c.error,
+    ]);
+  }).pipe(Effect.ignore);
 
 /**
  * What runs when fal starts on a render: the creation stops saying it waits for the model. It

@@ -11,6 +11,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http';
 import { planSize, type AspectId } from '@dream-study/contract/aspect';
 import { AppConfig } from './config';
 import { FalError, type ModelErrorCode } from './errors';
+import { annotate, withoutSpan, withoutTraceHeaders } from './tracing';
 import {
   EDIT_MODELS,
   GPT_IMAGE_QUALITY,
@@ -228,7 +229,7 @@ export class Fal extends Context.Service<
 
       /** One HTTP call with a time limit. A timeout or a network failure becomes a FalError. */
       const call = (request: HttpClientRequest.HttpClientRequest, timeout: Duration.Input, billed: boolean) =>
-        client.execute(request).pipe(
+        withoutTraceHeaders(client.execute(request)).pipe(
           Effect.flatMap((res) =>
             Effect.map(res.text, (text): Answer => ({ status: res.status, ok: res.status >= 200 && res.status < 300, text, errorType: res.headers['x-fal-error-type'] ?? null })),
           ),
@@ -252,6 +253,7 @@ export class Fal extends Context.Service<
         const timeoutMs = args.timeoutMs ?? imageTimeoutMs;
         const deadline = started + timeoutMs;
         const pollMs = args.pollMs ?? 1000;
+        yield* annotate({ 'fal.endpoint': args.endpoint, 'fal.input': args.input });
 
         const submitted = yield* call(
           HttpClientRequest.post(`${falQueueUrl}/${args.endpoint}`).pipe(
@@ -268,9 +270,11 @@ export class Fal extends Context.Service<
           catch: () => bad(submitted),
         });
         if (!submit.request_id || !submit.status_url || !submit.response_url) return yield* bad(submitted);
+        yield* annotate({ 'fal.request_id': submit.request_id });
 
         let state = 'IN_QUEUE';
         let misses = 0;
+        let polls = 0;
         // When fal started on it: a request can wait in the queue for a model to start (94 s on 2026-12-05, against about 6 s of drawing).
         let startedAt: number | null = null;
         for (;;) {
@@ -287,7 +291,8 @@ export class Fal extends Context.Service<
             });
           }
           yield* Effect.sleep(pollMs);
-          const polled = yield* call(HttpClientRequest.get(submit.status_url).pipe(HttpClientRequest.setHeaders(auth)), '15 seconds', true).pipe(
+          polls++;
+          const polled = yield* withoutSpan(call(HttpClientRequest.get(submit.status_url).pipe(HttpClientRequest.setHeaders(auth)), '15 seconds', true)).pipe(
             Effect.map((answer) => ({ answer, missed: null })),
             Effect.catch((err) => Effect.succeed({ answer: null, missed: err })),
           );
@@ -308,6 +313,7 @@ export class Fal extends Context.Service<
           }
           if (state === 'COMPLETED') break;
         }
+        yield* annotate({ 'fal.polls': polls, 'fal.queued_ms': (startedAt ?? started) - started });
 
         // A failed request is also COMPLETED; the result says how it ended.
         const out = yield* call(HttpClientRequest.get(submit.response_url).pipe(HttpClientRequest.setHeaders(auth)), '60 seconds', true);
@@ -333,8 +339,9 @@ export class Fal extends Context.Service<
         }
         if (bytes.length === 0) return yield* falError('no_image', true, { status: 200 });
         const ms = (yield* Clock.currentTimeMillis) - started;
+        yield* annotate({ 'fal.ms': ms, 'fal.output_bytes': bytes.length, 'fal.description': json.description });
         return { bytes, ms, queuedMs: (startedAt ?? started) - started, requestId: submit.request_id, description: json.description } satisfies FalResult;
-      });
+      }, Effect.tapError((err) => annotate({ 'error.code': err.code, 'error.status': err.status, 'error.detail': err.detail, 'error.billed': err.billed })));
 
       const generateImage = (args: ImageArgs) =>
         run({ endpoint: IMAGE_MODELS[args.model].endpoint, input: buildImageInput(args.model, args), timeoutMs: args.timeoutMs, pollMs: args.pollMs, onStart: args.onStart });

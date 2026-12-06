@@ -21,7 +21,8 @@ let web: WebHandler | null = null;
  * runtime's MemoMap), so requests, getDb() and waitForJobs() all see one database and job set.
  */
 function api(): WebHandler['handler'] {
-  web ??= HttpRouter.toWebHandler(Routes.pipe(Layer.provide(AppLayer), Layer.provide(NodeServices.layer), Layer.provide(HttpServer.layerServices)), {
+  // provideMerge: the app's services, its tracer among them, are also the requests' own, as in server.ts.
+  web ??= HttpRouter.toWebHandler(Routes.pipe(Layer.provideMerge(AppLayer), Layer.provide(NodeServices.layer), Layer.provide(HttpServer.layerServices)), {
     memoMap: appRuntime().memoMap,
     disableLogger: true,
   });

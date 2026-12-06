@@ -48,6 +48,7 @@ import { REWRITE_RULES } from './enhance';
 import { UnreadableAnswer } from './errors';
 import { answerLang, HOW_MANY, reply as replyIn, type Lang } from './lang';
 import { recordedChat } from './llm';
+import { annotate } from './tracing';
 import { orElse } from './schemas';
 import type { Research, SearchState } from './search';
 import { extractCutJson, extractJson, type ChatMessage } from './singular';
@@ -1025,5 +1026,8 @@ export const runAgent = Effect.fn('runAgent')(function* (ctx: AgentContext) {
     ? Effect.logWarning(`agent answer cut off at ${out.completionTokens} tokens after ${out.ms} ms; keeping what arrived whole`)
     : Effect.logInfo(`agent call: ${out.promptTokens} tokens in, ${out.completionTokens} out, ${out.ms} ms`);
   const answer = yield* Effect.try({ try: () => parseAgentAnswer(out.text, out.finishReason), catch: (err) => err as UnreadableAnswer });
-  return planFromAnswer(answer, ctx);
+  const plan = planFromAnswer(answer, ctx);
+  // What the server made of the answer, next to the raw answer on the Singular.chat span below.
+  yield* annotate({ 'agent.action': plan.action, 'agent.plan': plan });
+  return plan;
 });

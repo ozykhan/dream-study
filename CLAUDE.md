@@ -21,6 +21,13 @@ An npm workspace. The frontend and backend deploy apart and meet only at the con
 - A change is done when test, typecheck and lint all pass, and `npm run build:web` too when apps/web or the contract changed.
 - To click through with no spend: `npm run mock-singular`, then `npm run dev` with the variables in README "Run it locally" (backend :4000, frontend :3000).
 
+## Debugging the live app
+
+- Read the traces, not a copy of the database. With tracing switched on for the Railway service, the backend sends one trace per request (apps/api/src/tracing.ts): the visitor's message, the agent's raw answer and its plan, the classifier's answer, the route and its reason, what went to fal (photos only as their size), and how each creation ended, with times and costs. A render runs on in the trace of the request that started it.
+- With the Railway tools on the `app` service: `list-traces` with a filter such as `@creation.id:<id>`, `@chat.thread:<id>`, `@creation.status:failed` or `@status:error`, then `get-trace` with its id. `get-logs` has one line per render and chat turn that ends with the trace id (`render <id> failed: ..., trace <id>`).
+- Traces last as long as Railway keeps logs (7 days on Hobby). The database still has older creations and chat rows.
+- Spans are the functions named with `Effect.fn`. Put facts on the current span with `annotate()` from tracing.ts, which cuts long text and describes data URIs by their size. Never put a key or photo bytes in a span.
+
 ## Money
 
 - `probe`, `probe:marks`, `probe:wording`, `eval`, `eval:router`, `reimagine-seeds`, `style-thumbs` and `compare:probe-edits` call paid APIs. Say what the run costs (README "Scripts that make real calls") and wait for a yes. Use `/paid-run` for the steps.

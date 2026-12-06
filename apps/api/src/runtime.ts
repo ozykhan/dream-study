@@ -9,8 +9,10 @@ import { Jobs } from './jobs';
 import { Mesh } from './mesh';
 import { Search } from './search';
 import { Singular } from './singular';
+import { TracingLayer } from './tracing';
 
-export const AppLayer = Layer.mergeAll(Db.layer, Singular.layer, Fal.layer, Mesh.layer, Jobs.layer, Search.layer).pipe(Layer.provideMerge(ConfigProvider.layer(liveEnv)));
+// TracingLayer sends spans out when an OTLP endpoint is set (tracing.ts); without one it does nothing.
+export const AppLayer = Layer.mergeAll(Db.layer, Singular.layer, Fal.layer, Mesh.layer, Jobs.layer, Search.layer, TracingLayer).pipe(Layer.provideMerge(ConfigProvider.layer(liveEnv)));
 
 export type AppServices = Layer.Success<typeof AppLayer>;
 type AppRuntime = ManagedRuntime.ManagedRuntime<AppServices, Layer.Error<typeof AppLayer>>;

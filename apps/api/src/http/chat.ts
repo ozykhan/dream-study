@@ -54,6 +54,7 @@ import { ChatBody, decodeBody } from '../schemas';
 import { searchState, webSearch, type Research, type SearchState } from '../search';
 import { conversationRows, pickConversation, startThread, threadTitles } from '../threads';
 import { readUpload, storeUpload } from '../uploads';
+import { annotate, logReport } from '../tracing';
 import { creationView } from '../views';
 import { appHandlers } from './answer';
 import { knownVisitorId, whoAsking } from './visitor';
@@ -478,6 +479,16 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
               };
               yield* query((db) => db.insert(chatMessages).values(userRow));
               yield* query((db) => db.insert(chatMessages).values(agentRow));
+              yield* annotate({
+                'visitor.id': who.visitorId,
+                'chat.thread': conversation,
+                'chat.user_message_id': userRow.id,
+                'chat.agent_message_id': agentRow.id,
+                'chat.text': userRow.text,
+                'chat.action': 'pick',
+                'chat.picked': route.creationId,
+              });
+              yield* logReport(`chat ${conversation} pick`, false, [route.creationId]);
               const all = yield* conversationRows(who.visitorId, conversation);
               const views = yield* chatViews(all, who.visitorId);
               return {
@@ -807,6 +818,26 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
               } satisfies ChatMeta,
             };
             yield* query((db) => db.insert(chatMessages).values(agentRow));
+            // The turn on the request's span, and one log line, so it can be read back from the trace.
+            const started = [creationId, ...routes.map((r) => r.creationId)].filter((id): id is string => !!id);
+            yield* annotate({
+              'visitor.id': who.visitorId,
+              'chat.thread': conversation,
+              'chat.user_message_id': userRow.id,
+              'chat.agent_message_id': agentRow.id,
+              'chat.text': body.text,
+              'chat.photo_image_id': stored?.imageId,
+              'chat.target_id': body.targetId,
+              'chat.marks': marks,
+              'chat.forced': body.action,
+              'chat.action': action,
+              'chat.reply': reply,
+              'chat.creation_ids': started.join(','),
+              'chat.fallback': plan.fallback,
+              'chat.steps': steps.length > 0 ? steps : null,
+              'chat.research': research,
+            });
+            yield* logReport(`chat ${conversation} ${action}`, !!plan.fallback, [plan.fallback ? 'fallback answer' : null, ...started]);
 
             const all = yield* conversationRows(who.visitorId, conversation);
             const views = yield* chatViews(all, who.visitorId);

@@ -12,6 +12,7 @@ import { AppConfig } from './config';
 import { query } from './db';
 import { webSearches, type SearchHit } from './db/schema';
 import { SearchError, type SearchErrorCode } from './errors';
+import { withoutTraceHeaders } from './tracing';
 
 /** Tavily's pay-as-you-go price for a basic search (1 credit at $0.008). Free-plan searches are logged at it too. */
 export const SEARCH_PRICE_USD = 0.008;
@@ -98,7 +99,7 @@ export class Search extends Context.Service<Search, { search(query: string): Eff
             include_images: false,
             safe_search: true,
           }),
-          client.execute,
+          (request) => withoutTraceHeaders(client.execute(request)),
           Effect.flatMap((res) => Effect.map(res.text, (text) => ({ status: res.status, text }))),
           Effect.timeout(SEARCH_TIMEOUT_MS),
           Effect.catchTag('TimeoutError', () => Effect.fail(searchError('timeout'))),

@@ -244,6 +244,8 @@ export const pollDarkroom = Effect.fn('pollDarkroom')(function* (opts: { force?:
     due,
     (c) =>
       pollOne(c).pipe(
+        // The loop itself is untraced (darkroomLoop); each image it reads back is a trace of its own.
+        Effect.withTracerEnabled(true),
         Effect.catchCause((cause) => (Cause.hasInterruptsOnly(cause) ? Effect.failCause(cause) : Effect.logError(`darkroom poll ${c.id}`, cause))),
         Effect.ensuring(Effect.sync(() => nextPoll.set(c.id, Date.now() + pollDelayMs(Date.now() - (c.startedAt ?? c.createdAt).getTime())))),
       ),
@@ -251,9 +253,12 @@ export const pollDarkroom = Effect.fn('pollDarkroom')(function* (opts: { force?:
   );
 });
 
-/** Polls the mesh every couple of seconds for as long as the server runs (server.ts). */
+/**
+ * Polls the mesh every couple of seconds for as long as the server runs (server.ts). An empty pass
+ * makes no span, or there would be a trace every two seconds; only the images it reads are traced.
+ */
 export const darkroomLoop = Effect.gen(function* () {
-  yield* pollDarkroom().pipe(Effect.catchCause((cause) => (Cause.hasInterruptsOnly(cause) ? Effect.failCause(cause) : Effect.logError('darkroom loop', cause))));
+  yield* pollDarkroom().pipe(Effect.withTracerEnabled(false), Effect.catchCause((cause) => (Cause.hasInterruptsOnly(cause) ? Effect.failCause(cause) : Effect.logError('darkroom loop', cause))));
   yield* Effect.sleep('2 seconds');
 }).pipe(Effect.forever);
 

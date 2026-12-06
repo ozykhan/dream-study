@@ -4,7 +4,7 @@
 // (which the API encodes as its JSON answer) and anything else is a defect, which the Errors
 // middleware logs and answers with a 500.
 
-import { Effect, Predicate } from 'effect';
+import { Context, Effect, Predicate } from 'effect';
 import { REFUSALS, type ApiError, type RefusalStatus } from '@dream-study/contract/errors';
 import type { Refusal } from '../errors';
 import type { AppServices } from '../runtime';
@@ -25,10 +25,15 @@ export const refusalsOnly = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Ef
   });
 
 export const appHandlers = Effect.context<AppServices>().pipe(
-  Effect.map((context) => ({
-    /** For endpoints that can refuse: Refusals become API errors. */
-    answer: <A, E, R>(effect: Effect.Effect<A, E, R>) => refusalsOnly(effect).pipe(Effect.provideContext(context)),
-    /** For endpoints that never refuse: any failure is a defect (a 500). */
-    orDie: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.orDie(effect).pipe(Effect.provideContext(context)),
-  })),
+  Effect.map((context) => {
+    // The request's own context wins: it holds the request's span, so the handler's spans are its children.
+    const withApp = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      Effect.updateContext(effect, (current: Context.Context<never>) => Context.merge(context, current) as Context.Context<R>);
+    return {
+      /** For endpoints that can refuse: Refusals become API errors. */
+      answer: <A, E, R>(effect: Effect.Effect<A, E, R>) => withApp(refusalsOnly(effect)),
+      /** For endpoints that never refuse: any failure is a defect (a 500). */
+      orDie: <A, E, R>(effect: Effect.Effect<A, E, R>) => withApp(Effect.orDie(effect)),
+    };
+  }),
 );

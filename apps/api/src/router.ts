@@ -21,6 +21,7 @@ import { orElse } from './schemas';
 import { anyModel, editModelForTier, maskModelForTier, modelForTier, type AnyModelId, type Tier } from '@dream-study/contract/models';
 import { checkPromptRules } from './safety';
 import { extractJson, type ChatMessage } from './singular';
+import { annotate } from './tracing';
 import type { ModelChoice, RouteSource } from './db/schema';
 import type { Signals } from '@dream-study/contract/evals';
 
@@ -350,7 +351,20 @@ export const routePrompt = Effect.fn('routePrompt')(function* (
     });
   }
   return routed(decision);
-});
+}, (route, _prompt: string, choice: ModelChoice, opts?: { mode?: RouteMode }) =>
+  Effect.tap(route, (r) =>
+    annotate({
+      'route.mode': opts?.mode ?? 'generate',
+      'route.choice': choice,
+      'route.blocked': r.blocked,
+      'route.model': r.blocked ? null : r.model,
+      'route.source': r.source,
+      'route.reason': r.reason,
+      'route.unchecked': r.blocked ? r.unchecked : null,
+      'route.signals': r.blocked ? null : r.signals,
+    }),
+  ),
+);
 
 const blocked = (reason: string, source: RouteSource): RouteResult => ({ blocked: true, reason, source });
 const routed = (decision: RouteDecision): RouteResult => ({ blocked: false, ...decision });

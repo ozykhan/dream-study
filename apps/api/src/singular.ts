@@ -7,6 +7,7 @@ import { Clock, Context, Effect, Layer } from 'effect';
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http';
 import { AppConfig } from './config';
 import { billedByDefault, SingularError, type ModelErrorCode } from './errors';
+import { annotate, describeDataUri, withoutTraceHeaders } from './tracing';
 
 export type SingularErrorCode = ModelErrorCode;
 
@@ -66,6 +67,23 @@ export type ChatResult = { text: string; promptTokens: number; completionTokens:
 
 export type ChatArgs = { model: string; messages: ChatMessage[]; maxTokens?: number; temperature?: number; timeoutMs?: number };
 
+/**
+ * The messages of a chat call as span attributes, one pair per message (gen_ai.prompt.0.role,
+ * gen_ai.prompt.0.content), so a long system prompt can't push the visitor's message out of the
+ * size limit. Images are described, never included.
+ */
+export function promptAttributes(messages: ChatMessage[]): Record<string, string> {
+  return Object.fromEntries(
+    messages.flatMap((m, i) => [
+      [`gen_ai.prompt.${i}.role`, m.role],
+      [
+        `gen_ai.prompt.${i}.content`,
+        typeof m.content === 'string' ? m.content : m.content.map((part) => (part.type === 'text' ? part.text : describeDataUri(part.image_url.url))).join('\n'),
+      ],
+    ]),
+  );
+}
+
 export class Singular extends Context.Service<
   Singular,
   {
@@ -84,7 +102,7 @@ export class Singular extends Context.Service<
         const { status, ok, text } = yield* HttpClientRequest.post(`${singularBaseUrl}${path}`).pipe(
           HttpClientRequest.setHeaders({ 'content-type': 'application/json', authorization: `Bearer ${singularApiKey}` }),
           HttpClientRequest.bodyJsonUnsafe(body),
-          client.execute,
+          (request) => withoutTraceHeaders(client.execute(request)),
           Effect.flatMap((res) => Effect.map(res.text, (text) => ({ status: res.status, ok: res.status >= 200 && res.status < 300, text }))),
           Effect.timeout(timeoutMs),
           Effect.catchTag('TimeoutError', () =>
@@ -102,6 +120,14 @@ export class Singular extends Context.Service<
 
       const chat = Effect.fn('Singular.chat')(function* (args: ChatArgs) {
         const { chatTimeoutMs } = yield* AppConfig.pipe(Effect.orDie);
+        yield* annotate({
+          'gen_ai.operation.name': 'chat',
+          'gen_ai.provider.name': 'singular',
+          'gen_ai.request.model': args.model,
+          'gen_ai.request.max_tokens': args.maxTokens ?? 400,
+          'gen_ai.request.temperature': args.temperature ?? 0,
+          ...promptAttributes(args.messages),
+        });
         const { text, ms } = yield* post(
           '/chat/completions',
           { model: args.model, messages: args.messages, max_tokens: args.maxTokens ?? 400, temperature: args.temperature ?? 0 },
@@ -113,6 +139,13 @@ export class Singular extends Context.Service<
         }>(text);
         const content = json.choices?.[0]?.message?.content;
         const out = Array.isArray(content) ? content.map((c) => c.text ?? '').join('') : (content ?? '');
+        yield* annotate({
+          'gen_ai.completion': out,
+          'gen_ai.response.finish_reasons': json.choices?.[0]?.finish_reason ?? undefined,
+          'gen_ai.usage.input_tokens': json.usage?.prompt_tokens,
+          'gen_ai.usage.output_tokens': json.usage?.completion_tokens,
+          'gen_ai.ms': ms,
+        });
         return {
           text: out,
           promptTokens: json.usage?.prompt_tokens ?? 0,
@@ -120,7 +153,7 @@ export class Singular extends Context.Service<
           ms,
           finishReason: json.choices?.[0]?.finish_reason ?? null,
         } satisfies ChatResult;
-      });
+      }, Effect.tapError((err) => annotate({ 'error.code': err.code, 'error.status': err.status, 'error.detail': err.detail })));
 
       return Singular.of({ chat });
     }),

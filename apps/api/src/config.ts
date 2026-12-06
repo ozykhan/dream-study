@@ -89,6 +89,17 @@ export const DbConfig = Config.all({
   pgliteDir: text('PGLITE_DIR', ''),
 });
 
+/**
+ * How traces go out (tracing.ts). The endpoint, its headers and the service name are OpenTelemetry's
+ * own OTEL_* variables, which Effect reads itself; Railway sets them when tracing is on for the service.
+ */
+export const TracingConfig = Config.all({
+  /** http/protobuf (what Railway's receiver takes) or http/json (the tests' receiver). */
+  protocol: Config.String('OTEL_EXPORTER_OTLP_TRACES_PROTOCOL').pipe(Config.orElse(() => text('OTEL_EXPORTER_OTLP_PROTOCOL', 'http/protobuf'))),
+  /** The deployed commit, which Railway sets, so a trace says which code made it. */
+  version: text('RAILWAY_GIT_COMMIT_SHA', '').pipe(Config.map((sha) => sha.slice(0, 7) || undefined)),
+});
+
 /** The frontend, where a browser that opens the backend's own URL is sent (links from before the split pointed here). */
 export const WebUrl = url('WEB_URL', 'https://dream-study-vercel-proxy.vercel.app');
 
