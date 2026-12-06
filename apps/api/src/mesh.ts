@@ -1,9 +1,11 @@
 // Client for the mesh's coordinator (github.com/ozykhan/impossible-mesh), which runs Darkroom's
 // images on ordinary computers. A job is submitted with POST /jobs, waits in the mesh's queue until
 // a machine leases it, and is read back with GET /jobs/:id; the image itself comes from
-// GET /jobs/:id/image. All calls carry the app's API key (MESH_API_KEY). The mesh never calls
-// back: Darkroom polls (darkroom.ts), so a restart on either side loses nothing.
-// Fields the mesh doesn't send yet (who holds the lease, queue position, why it failed) are optional.
+// GET /jobs/:id/image, which answers with the bytes or redirects to a short-lived link into the
+// mesh's bucket (fetch drops the key on that hop, since it goes to another host). All calls carry
+// the app's API key (MESH_API_KEY), which opens Darkroom's client account on the mesh. The mesh
+// never calls back: Darkroom polls (darkroom.ts), so a restart on either side loses nothing.
+// Fields an older mesh didn't send (who holds the lease, queue position, why it failed) are optional.
 
 import { Context, Duration, Effect, Layer, Schema } from 'effect';
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http';
@@ -49,6 +51,26 @@ export type MeshImageOutput = typeof MeshImageOutput.Type;
 
 export const MeshEchoOutput = Schema.Struct({ task: Schema.Literal('echo'), text: Schema.String });
 
+/** How the mesh should handle a job, beside the task itself (POST /jobs). */
+export type SubmitOptions = {
+  /** Darkroom's own id for the job. Submitting again with it returns the first job and charges nothing. */
+  clientRef?: string;
+  /** Only these machines may take the job, so the prompt never reaches one Darkroom doesn't trust. */
+  nodes?: readonly string[];
+  /** A job no machine has taken by then fails as `expired` at the mesh and is refunded. */
+  expiresInSeconds?: number;
+};
+
+/** The body of POST /jobs: the task, and how to handle it. */
+export function submitBody(input: Record<string, unknown>, options: SubmitOptions = {}): Record<string, unknown> {
+  return {
+    input,
+    ...(options.clientRef ? { clientRef: options.clientRef } : {}),
+    ...(options.nodes && options.nodes.length > 0 ? { nodes: [...options.nodes] } : {}),
+    ...(options.expiresInSeconds !== undefined && Number.isFinite(options.expiresInSeconds) ? { expiresInSeconds: Math.max(1, Math.min(86_400, Math.ceil(options.expiresInSeconds))) } : {}),
+  };
+}
+
 export const meshError = (code: MeshErrorCode, status = 0, detail = '') => new MeshError({ code, status, detail: detail.slice(0, 400) });
 
 /** Maps a coordinator answer that isn't 2xx to an error code. */
@@ -66,7 +88,7 @@ export class Mesh extends Context.Service<
   Mesh,
   {
     /** Queues one job. */
-    submit(input: Record<string, unknown>): Effect.Effect<MeshJob, MeshError>;
+    submit(input: Record<string, unknown>, options?: SubmitOptions): Effect.Effect<MeshJob, MeshError>;
     /** Reads a job back. */
     get(jobId: string): Effect.Effect<MeshJob, MeshError>;
     /** A finished image job's bytes. */
@@ -109,8 +131,9 @@ export class Mesh extends Context.Service<
           Effect.flatMap((json) => decodeJob(json).pipe(Effect.mapError((err) => meshError('bad_response', status, `${err.message}: ${text}`)))),
         );
 
-      const submit = Effect.fn('Mesh.submit')(function* (input: Record<string, unknown>) {
-        const text = yield* call<string>((base) => HttpClientRequest.post(`${base}/jobs`).pipe(HttpClientRequest.bodyJsonUnsafe(input)), 'text', '30 seconds');
+      const submit = Effect.fn('Mesh.submit')(function* (input: Record<string, unknown>, options: SubmitOptions = {}) {
+        const body = submitBody(input, options);
+        const text = yield* call<string>((base) => HttpClientRequest.post(`${base}/jobs`).pipe(HttpClientRequest.bodyJsonUnsafe(body)), 'text', '30 seconds');
         return yield* job(text, 200);
       });
 
