@@ -235,7 +235,14 @@ const program = Effect.gen(function* () {
       return null;
     }
     spent.singular += chatCostUsd(routerModel, out.success.promptTokens, out.success.completionTokens);
-    return clean(out.success.text) || null;
+    const text = clean(out.success.text);
+    if (!text) {
+      // An answer with no words is a failure too: on 2026-12-06 one came back empty and the pair went missing without a word.
+      failed = true;
+      console.log(`FAIL rewrite: the model answered with no text (${out.success.completionTokens} tokens out, finish ${out.success.finishReason ?? 'unknown'})`);
+      return null;
+    }
+    return text;
   });
 
   /** One image on fal for one side of a case, saved small next to the report. */
