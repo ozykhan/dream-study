@@ -2883,16 +2883,7 @@ html[data-rail-closed] .rail {
   padding: 0;
   color: var(--accent-text);
 }
-/* The Directions switch in the bar, and the route the thread follows above the input. */
-.bar-chip.bar-toggle[aria-pressed='true'] {
-  border-color: var(--accent-hover);
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-}
-.bar-chip.bar-toggle:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
+/* The route the thread follows, above the input. */
 .bar-target.bar-route {
   padding-right: 10px;
 }

@@ -33,8 +33,8 @@ import { elapsedMs, isPending, usePolledCreation, useTicker } from './useCreatio
 
 const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 
-/** An idea that shows what a set of directions is. */
-const FIRST_BRIEF = 'Three directions for a poster of a small tea brand';
+/** An idea that shows what a set of directions is: an open brief, which the agent answers with three routes on its own. */
+const FIRST_BRIEF = 'A poster for a small tea brand, calm and premium';
 
 type Target = { id: string; subject: string; thumbUrl: string | null; image: MarkImage | null };
 
@@ -510,8 +510,6 @@ export function ChatStudio(props: {
   const [marks, setMarks] = useState<Mark[] | null>(null);
   const [marking, setMarking] = useState(false);
   const [sending, setSending] = useState<{ text: string; photo: string | null; marked: ChatMarked | null } | null>(null);
-  // The Directions switch: the next message is explored as a set of routes instead of one image.
-  const [routesOn, setRoutesOn] = useState(false);
   const [error, setError] = useState('');
   const [viewing, setViewing] = useState<Viewing | null>(null);
   const closeViewer = useCallback(() => setViewing(null), []);
@@ -584,15 +582,12 @@ export function ChatStudio(props: {
     const targetId = opts.pick ? null : opts.targetId !== undefined ? opts.targetId : (target?.id ?? null);
     // Marks go with the image they were drawn on: the photo, or the picked image when the message is about it.
     const withMarks = opts.targetId === undefined && !opts.pick ? markedNow : null;
-    // The switch asks for a set: routes of a brief, or takes of the change when a photo or an image goes with it. A marked area is always one edit.
-    const asSet = routesOn && !opts.action && !opts.pick && !withMarks;
     setSending({ text: message, photo: usedPhoto?.url ?? null, marked: withMarks });
     setText('');
     try {
       const fields: Record<string, string> = { text: message, styleId: chips.styleId, aspect: chips.aspect, model: chips.model };
       if (targetId && !usedPhoto) fields.targetId = targetId;
       if (opts.action) fields.action = opts.action;
-      else if (asSet) fields.action = 'directions';
       if (opts.pick) fields.pick = opts.pick;
       if (thread != null) fields.thread = String(thread);
       let init: RequestInit;
@@ -624,7 +619,6 @@ export function ChatStudio(props: {
           j.agent,
         ];
       });
-      setRoutesOn(false);
       // This thread moves to the top of the list, or joins it with its first message as the title.
       const sentTo = j.thread ?? thread;
       if (sentTo != null) {
@@ -680,7 +674,7 @@ export function ChatStudio(props: {
 
 
   const lastAgent = [...messages].reverse().find((m) => m.role === 'agent');
-  // Before the first message, one of the ideas is a brief to explore as routes.
+  // Before the first message, one of the ideas is an open brief, which comes back as routes.
   const ideas = suggestions.length > 0 ? suggestions : [FIRST_BRIEF, ...IDEAS.slice(0, 2)];
   // The route the thread follows, if the visitor went with one.
   const route = messages.flatMap((m) => (m.takes ? [] : (m.directions ?? []))).find((d) => d.picked) ?? null;
@@ -719,8 +713,8 @@ export function ChatStudio(props: {
               <div className="chat-intro">
                 <h1 className="serif-title">What should we make?</h1>
                 <p>
-                  Describe an image, or give a brief and ask for directions to see three routes side by side and go with one. Ask for a change to any image, or attach a
-                  photo with +, and ask for a few takes to compare. Each image goes to the model that suits it, and shows why and how long it took.
+                  Describe an image, or give a brief: when it could go several ways, you get three routes side by side to go with one. Ask for a change to any image, or
+                  attach a photo with +, and ask for a few takes to compare. Each image goes to the model that suits it, and shows why and how long it took.
                 </p>
               </div>
             )}
@@ -815,9 +809,6 @@ export function ChatStudio(props: {
             board={board}
             boards={props.boards}
             onBoard={pickBoard}
-            routes={routesOn && !markedNow}
-            onRoutes={markedNow ? undefined : setRoutesOn}
-            takes={edit}
             route={route?.name ?? null}
           />
           {error && (

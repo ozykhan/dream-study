@@ -16,6 +16,9 @@
 // each a name, the thought behind it and a prompt) that render side by side. Once the visitor goes
 // with one, the agent is told which, and writes the thread's new images in that route.
 // A set can also be takes of one change to an image or a photo: a few ways to carry it out, side by side.
+// Nobody has to ask for routes: when a message is an open brief (a poster or a label for a brand,
+// with the look left open), the agent offers three of them on its own. Such a set is "offered": it
+// is only ever routes of a new brief, and it does not set how many images the thread wants.
 // The agent can talk before it acts: "ask" puts one question to the visitor with answers to tap
 // (how many images they want, once per thread), and nothing is made until they answer. And it can
 // take a step before answering: a web search, or a look at one of the visitor's images ("look"),
@@ -159,9 +162,11 @@ export type AgentContext = {
   /**
    * How many images the visitor wants for each request in this thread: the number of the last
    * request once there is one, "asked" when the agent has asked and the answer is in the
-   * conversation, "unasked" before that. Missing when the question does not apply (a marked edit).
+   * conversation, "unasked" before that, and "offered" when the last images are a set the agent
+   * offered on its own (one image unless the message asks for more). Missing when the question
+   * does not apply (a marked edit).
    */
-  count?: number | 'asked' | 'unasked';
+  count?: number | 'asked' | 'unasked' | 'offered';
   /** Images shown to the agent with this call besides a photo sent with the message: one it asked to look at, or the photo its last question was about. */
   shown?: ShownImage[];
   /** Whether the agent may ask to look at one of the visitor's images before answering. */
@@ -219,6 +224,8 @@ export type AgentPlan = {
   redo?: boolean;
   /** A redo that only removes what is marked. */
   erase?: boolean;
+  /** For "directions": the agent offered the set on its own, as routes of an open brief; nobody asked for several images. */
+  offered?: boolean;
 };
 
 // ---------- the answer ----------
@@ -540,6 +547,11 @@ export function planFromAnswer(answer: AgentAnswer, ctx: AgentContext): AgentPla
   const set = action === 'directions' ? cleanSet(answer.directions) : { routes: [], places: [] };
   const routes = set.routes;
   if (action === 'directions' && routes.length < 2) action = onImage ? 'edit' : 'create';
+  // A set nobody asked for is one the agent offered on its own. That is only ever routes of a new
+  // brief: offered anywhere else (a photo, a clicked image, inside a chosen route), it is one image.
+  const unasked = action === 'directions' && !ctx.forced && !setAskedFor(ctx);
+  const offered = unasked && mayOffer(ctx) && !onImage;
+  if (unasked && !offered) action = onImage ? 'edit' : 'create';
   // The question about how many is asked once. Asked again, it becomes one image: of the request the
   // question was about when this message is one of its answers, otherwise of this message.
   let asksAgain = false;
@@ -596,8 +608,10 @@ export function planFromAnswer(answer: AgentAnswer, ctx: AgentContext): AgentPla
   const one = action === 'create' || action === 'edit';
   const renders = one || action === 'directions';
   let prompt = squash(answer.prompt).slice(0, 1000);
-  // A set that came back with one route is that route's image.
-  if (one && prompt.length < 3 && routes.length === 1) prompt = routes[0].prompt;
+  // A set that came back with one route, or that was not the agent's to offer, is the image of its one route or of the route it would go with.
+  if (one && prompt.length < 3 && routes.length > 0) prompt = routes[cleanRecommended(answer.recommended, answer.why, set.places)?.index ?? 0].prompt;
+  // Its reply was about the set.
+  if (one && unasked && !offered) reply = '';
   if (one && prompt.length < 3) prompt = asksAgain && ctx.asked && answersQuestion(ctx.text, ctx.asked.options) ? ctx.asked.text : ctx.text;
   if (!one) prompt = '';
   // The server knows what changed, so a settings reply never claims a change that wasn't made.
@@ -647,7 +661,39 @@ export function planFromAnswer(answer: AgentAnswer, ctx: AgentContext): AgentPla
     options: action === 'ask' ? options : [],
     // A look only while it is allowed, at one of the visitor's own finished images, and never twice at the same one.
     look: ctx.canLook && action !== 'ask' && action !== 'settings' ? lookAsk(answer.look, ctx) : null,
+    ...(offered && action === 'directions' ? { offered: true } : {}),
   };
+}
+
+/**
+ * Whether the agent may offer a set of routes on its own for this message: only for a new image,
+ * so never with a photo, a clicked image, marks, inside a route the visitor went with, or when the
+ * visitor picked the action ("instead").
+ */
+export const mayOffer = (ctx: AgentContext): boolean => !ctx.photo && !ctx.clicked && !ctx.marks && !ctx.direction && !ctx.forced;
+
+/**
+ * Words that ask for several images: a word for a set ("directions", "options", "takes", "to
+ * compare") or a number of them ("three", "a few"), in English and Turkish.
+ */
+const SET_WORDS =
+  /(?<![\p{L}])(directions|routes|options|concepts|ideas|takes|variations|variants|versions|alternatives|frames|choices|approaches|compare|several|a few|a couple|yön(?:ler|leri)?|seçenek\p{L}*|fikir\p{L}*|konsept\p{L}*|alternatif\p{L}*|varyasyon\p{L}*|versiyon\p{L}*|karşılaştır\p{L}*|birkaç)(?![\p{L}])/iu;
+/** A message that is just a number of images, as an answer to the question ("three", "4 please"). */
+const JUST_A_NUMBER = /^\s*(two|three|four|[2-4]|iki|üç|dört)(?![\p{L}\d])/iu;
+
+/** Whether the visitor asked for several images: in the message, by the thread's count, or by answering the question about it. */
+export function setAskedFor(ctx: Pick<AgentContext, 'text' | 'count'>): boolean {
+  if (typeof ctx.count === 'number' && ctx.count >= 2) return true;
+  // Right after the question, a set is the answer to it.
+  if (ctx.count === 'asked') return true;
+  return SET_WORDS.test(ctx.text) || JUST_A_NUMBER.test(ctx.text);
+}
+
+/** One image in place of a set the agent offered: the route it would go with, else the first. Used when the limits leave no room for the whole set. */
+export function oneOfOffered(plan: AgentPlan): AgentPlan {
+  const route = plan.directions[plan.recommended?.index ?? 0] ?? plan.directions[0];
+  if (!route) return plan;
+  return { ...plan, action: 'create', prompt: route.prompt, reply: '', subject: subjectFromPrompt(route.prompt), directions: [], takes: false, recommended: null, offered: false };
 }
 
 /** Whether a message is one of the answers a question offered ("Just one"), whatever its case or final stop. */
@@ -923,9 +969,16 @@ export const EDIT_RULE = 'write one short instruction: what to change, then what
 const DIRECTIONS_RULE = `
 11. Directions: put ${DIRECTIONS === 3 ? 'three' : DIRECTIONS} routes in "directions", or the number the message names from two to ${MAX_DIRECTIONS === 4 ? 'four' : MAX_DIRECTIONS}, each as {"name": "", "idea": "", "prompt": "", "spec": {"palette": [], "light": "", "composition": "", "type": ""}}: a name of two or three words, the thought behind the route in one sentence of at most 16 words, a full prompt written by rule 2, and a spec an art director can read at a glance: in "palette" three to five colours of the route as hex codes such as "#1f3a2e", and "light", "composition" and "type" in at most eight words each ("type" is the lettering, or "none" when the image shows no words). The spec must agree with the prompt: it names what the prompt already asks for and adds nothing. Make the routes different ideas, each with its own concept, composition, light or medium, never versions of one picture, and keep the visitor's subject and any words the image must show in every one. Leave "prompt" and "subject" empty, and say in the reply in one sentence how the routes differ. Put in "recommended" the number of the route you would go with for this brief (1 for the first) and in "why" one sentence of at most 16 words on why, about the brief and never praise. After a set of directions, a change that names a route ("make the second one warmer") is an "edit" with that route's image id in "target"; a change that names no route gets "target": null, and the app asks which one. Takes: when the set is for a change to an image or a photo, put that image's id in "target" (leave it null for a photo sent with the message) and make each entry one way to carry out the change: its name, how it differs in "idea", and in "prompt" one short edit instruction written as rule 2 says for an edit. Takes have no "spec"; "recommended" and "why" work the same way. For routes of a brief, and for frames of a chosen route, "target" stays null.`;
 
-/** How many images the visitor wants per request, and the one question the agent may ask about it. */
-const COUNT_RULE = `
-13. How many: the state line "Images per request" says how many images the visitor wants for each request in this thread. A number in the message always wins ("two takes", "just one", "three options"). With two to four, the action is "directions": routes for a new image, takes for a change (rule 11). With one, it is "create" or "edit". When the line says "not asked yet" and the message asks for an image or a change without naming a number, the action is "ask": one short question on whether they want one image or a few to compare, with "options" such as ["Just one", "Three to compare"], each at most four words. Ask it once per thread, and never when the line gives a number or says you asked. When the new message answers your question, carry out the request your question was about: write the prompt from that earlier message, not from the answer. When the line says you asked and the new message does not answer the question, take it as one image and carry out the new message.`;
+/**
+ * Routes the agent offers on its own, with no Directions button to ask for them: only for an open
+ * brief, since a set costs three images. The server holds it to that (planFromAnswer).
+ */
+const OFFER_RULE = `
+16. Offering directions: when the new message is an open brief, answer "directions" with three routes of it on your own, though it asks for one image. An open brief is design work for a brand, product, place, event or campaign, such as a poster, logo, label, packaging, a book or album cover, an ad, a flyer, a menu or an invitation, or a mood or feeling to show ("something that feels like a slow Sunday"), that leaves the look open: the message names no medium, style, composition or light, so it could go very different ways. Offer them too when the visitor says they are not sure what they want. Make one image for everything else: a scene or subject described concretely ("a red fox asleep in snow at dusk"), a brief that already says how it should look, a message that goes on from the last image, and a brief this thread already explored. Never offer when the visitor said in this thread that they want one image. Say in the reply, in one sentence, that these are routes to choose from and how they differ. A set costs three images, so when unsure, make one image, and if the brief could still go other ways, make one of its suggestions "Three directions for this".`;
+
+/** How many images the visitor wants per request, and the one question the agent may ask about it. `offer`: rule 16 is in the prompt too. */
+const countRule = (offer: boolean) => `
+13. How many: the state line "Images per request" says how many images the visitor wants for each request in this thread. A number in the message always wins ("two takes", "just one", "three options"). With two to four, the action is "directions": routes for a new image, takes for a change (rule 11). With one, it is "create" or "edit". When the line says "not asked yet" and the message asks for an image or a change without naming a number, the action is "ask"${offer ? ' (unless it is an open brief: rule 16 comes first, and gives routes with no question)' : ''}: one short question on whether they want one image or a few to compare, with "options" such as ["Just one", "Three to compare"], each at most four words. Ask it once per thread, and never when the line gives a number or says you asked. When the new message answers your question, carry out the request your question was about: write the prompt from that earlier message, not from the answer. When the line says you asked and the new message does not answer the question, take it as one image and carry out the new message.`;
 
 /** Looking at an image before answering. */
 const LOOK_RULE = `
@@ -955,8 +1008,8 @@ export function agentSystemPrompt(
   board = false,
   photo = false,
   chosen = false,
-  /** `count`: the thread has an "Images per request" line. `look`: the agent may ask to look at an image. `redo`: an image it may change is an edit of a marked area. */
-  can: { count?: boolean; look?: boolean; redo?: boolean } = {},
+  /** `count`: the thread has an "Images per request" line. `look`: the agent may ask to look at an image. `redo`: an image it may change is an edit of a marked area. `offer`: it may offer routes of an open brief on its own (mayOffer). */
+  can: { count?: boolean; look?: boolean; redo?: boolean; offer?: boolean } = {},
 ): string {
   const fast = IMAGE_MODELS[FAST_MODEL];
   const best = IMAGE_MODELS[BEST_MODEL];
@@ -966,6 +1019,7 @@ export function agentSystemPrompt(
   const bestMask = MASK_MODELS[BEST_MASK_MODEL];
   const eraseMask = MASK_MODELS[ERASE_MASK_MODEL];
   const styles = STYLES.map((s) => `${s.id} (${s.name})`).join(', ');
+  const offer = !!can.offer && !marked;
   return `You are the image agent in Dream Study, an image app. The visitor chats with you to make images. For each message, pick one action, write the prompt for it, and reply in one or two short sentences.
 
 Actions:
@@ -973,7 +1027,7 @@ Actions:
 - "edit": a change to an earlier image, such as "make it night" or "add a ship". Put that image's id in "target": one the app made, or a photo the visitor sent earlier (ids such as photo-1). A message sent with a photo is about that photo: an edit of it, or takes of an edit (rule 11).
 - "settings": the message only changes the style, aspect ratio or model, such as "make it 16:9" with nothing else. Nothing is rendered.
 - "answer": a question about the images, the models, the costs or the styles, such as "why not GPT Image 2?". Nothing is rendered.
-- "directions": several images to choose from, rendered side by side: routes of a brief, or takes of one change to an image. Use it when the message asks for directions, routes, options, concepts, takes or variations, such as "three directions for a tea brand poster" or "show me a few takes on this", or when the visitor wants more than one image per request (rule 13), and never for a plain request for one image.
+- "directions": several images to choose from, rendered side by side: routes of a brief, or takes of one change to an image. Use it when the message asks for directions, routes, options, concepts, takes or variations, such as "three directions for a tea brand poster" or "show me a few takes on this", or when the visitor wants more than one image per request (rule 13)${offer ? ', or on your own for an open brief (rule 16)' : ''}, and never otherwise for a plain request for one image.
 - "ask": one short question to the visitor before anything is made, with two to four short answers to tap in "options". Nothing is rendered. Only for the question rule 13 names.
 
 Photos: a photo sent with the new message is attached for you to see. Write the edit for what it really shows, never for an earlier image, and put one to five words for what it shows in "photo" (such as "two friends at a cafe"). Photos the visitor sent earlier are listed with their ids: when a message means one of them ("the picture I sent", "my photo"), edit it by putting its id in "target". You see only the words for an earlier photo, so describe the change and keep the rest of the photo as it is.
@@ -987,7 +1041,7 @@ Rules:
 4. Models: "auto" leaves the choice to routing, "fast" always uses ${fast.label} and "best" always uses ${best.label}. Never pick a model yourself and never say which model an image will use. Routing decides and each image says why.
 5. Scope: images, styles, models, costs and this app only. Anything else gets one polite sentence and action "answer".
 6. For create and edit, give "subject": one to three words naming what the image shows (such as "lighthouse"), and "suggestions": three short follow-ups of at most five words for that image (such as "Make it night", "Try it at 16:9", "Add a ship")${can.look && !marked ? '; for an edit, make one of them a check of the result, such as "Did anything else change?"' : ''}. For directions, give three follow-ups for the set (such as "Three bolder routes", "Try them at 16:9").
-7. Honesty: the image is still rendering when your reply is shown, so never say it is done or describe how it looks. Keep replies under 40 words, with no em dashes. For a new image or an edit, a reply is only needed when it adds something, such as which reading you took.${SEARCH_RULES[search]}${marked ? MARK_RULE : ''}${board ? BOARD_RULE : ''}${marked ? '' : DIRECTIONS_RULE}${chosen && !marked ? CHOSEN_RULE : ''}${can.count && !marked ? COUNT_RULE : ''}${can.look && !marked ? LOOK_RULE : ''}${can.redo && !marked ? REDO_RULE : ''}
+7. Honesty: the image is still rendering when your reply is shown, so never say it is done or describe how it looks. Keep replies under 40 words, with no em dashes. For a new image or an edit, a reply is only needed when it adds something, such as which reading you took.${SEARCH_RULES[search]}${marked ? MARK_RULE : ''}${board ? BOARD_RULE : ''}${marked ? '' : DIRECTIONS_RULE}${chosen && !marked ? CHOSEN_RULE : ''}${can.count && !marked ? countRule(offer) : ''}${can.look && !marked ? LOOK_RULE : ''}${can.redo && !marked ? REDO_RULE : ''}${offer ? OFFER_RULE : ''}
 
 Styles (id and name): ${styles}.
 Aspect ratios: ${ASPECTS.map((a) => a.id).join(', ')}.
@@ -1024,7 +1078,7 @@ export function agentMessages(ctx: AgentContext): ChatMessage[] {
   ];
   if (ctx.count !== undefined && !ctx.marks) {
     lines.push(
-      `Images per request: ${typeof ctx.count === 'number' ? `${ctx.count}, as in the last request` : ctx.count === 'asked' ? 'you asked already; the new message is the answer, or one image when it does not answer' : 'not asked yet'}`,
+      `Images per request: ${typeof ctx.count === 'number' ? `${ctx.count}, as in the last request` : ctx.count === 'asked' ? 'you asked already; the new message is the answer, or one image when it does not answer' : ctx.count === 'offered' ? 'one unless the message asks for more; the visitor has not said, and the last set was one you offered' : 'not asked yet'}`,
     );
   }
   const shown = ctx.shown ?? [];
@@ -1074,7 +1128,7 @@ export function agentMessages(ctx: AgentContext): ChatMessage[] {
         ? `The attached image is ${attached[0].said}.`
         : `The attached images are, in order: ${attached.map((a, i) => `${i + 1}. ${a.said}`).join('; ')}.`;
   return [
-    { role: 'system', content: agentSystemPrompt(ctx.leftUsd, mode, !!ctx.marks, !!ctx.board, !!sent, !!ctx.direction, { count: ctx.count !== undefined, look: !!ctx.canLook || shown.length > 0, redo: !ctx.photo && ctx.images.some((i) => i.ready && !!i.marked) }) },
+    { role: 'system', content: agentSystemPrompt(ctx.leftUsd, mode, !!ctx.marks, !!ctx.board, !!sent, !!ctx.direction, { count: ctx.count !== undefined, look: !!ctx.canLook || shown.length > 0, redo: !ctx.photo && ctx.images.some((i) => i.ready && !!i.marked), offer: mayOffer(ctx) }) },
     {
       role: 'user',
       content:

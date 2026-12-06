@@ -29,6 +29,7 @@ import {
   AGENT_HISTORY,
   DIRECTIONS,
   fallbackPlan,
+  oneOfOffered,
   refusedPlan,
   runAgent,
   subjectFromPrompt,
@@ -91,7 +92,7 @@ const listThreads = Effect.fn('listThreads')(function* (visitorId: string) {
 });
 
 /** The creations a row started: its one image, or the images of its set of directions. */
-const startedBy = (r: ChatMessage): string[] => [...(r.creationId ? [r.creationId] : []), ...(r.meta?.directions?.map((d) => d.creationId) ?? [])];
+const startedBy = (r: Pick<ChatMessage, 'creationId' | 'meta'>): string[] => [...(r.creationId ? [r.creationId] : []), ...(r.meta?.directions?.map((d) => d.creationId) ?? [])];
 
 /** One image of a set: a route of a brief, or (`take`) one way to carry out a change. */
 type Route = { creationId: string; name: string; idea: string; take?: boolean; spec?: DirectionSpec };
@@ -121,11 +122,13 @@ const followedRoute = (rows: ChatMessage[]) => chosenRoute(rows, true);
 
 /**
  * How many images the visitor wants per request, for the agent: the size of the thread's last
- * request once it has one, "asked" when the agent has put the question, "unasked" before.
+ * request once it has one, "asked" when the agent has put the question, "unasked" before. A set the
+ * agent offered on its own says nothing about that: after one, it is "offered" (one image unless
+ * the message asks for more), so the thread doesn't make three of everything from then on.
  */
-function countState(rows: ChatMessage[]): number | 'asked' | 'unasked' {
+export function countState(rows: ReadonlyArray<Pick<ChatMessage, 'role' | 'action' | 'creationId' | 'meta'>>): number | 'asked' | 'unasked' | 'offered' {
   const last = [...rows].reverse().find((r) => r.role === 'agent' && startedBy(r).length > 0);
-  if (last) return startedBy(last).length;
+  if (last) return last.meta?.offered ? 'offered' : startedBy(last).length;
   return rows.some((r) => r.role === 'agent' && r.action === 'ask') ? 'asked' : 'unasked';
 }
 
@@ -513,7 +516,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
 
             const clicked = body.targetId && !photo ? yield* clickedImage(body.targetId, who.visitorId) : null;
             const search = yield* searchState(who.visitorId);
-            // A set asked for with the Directions switch is counted whole before the agent is called: routes of a brief, or takes of a change.
+            // A set asked for with the switch (older pages had a Directions switch; it still works) is counted whole before the agent is called: routes of a brief, or takes of a change.
             const asked = body.action === 'directions' && !marks ? DIRECTIONS : 1;
             yield* checkLimits({ ...who, spend: messageSpend(chips.model, photo || (asked > 1 && !!clicked), search, marked, asked), images: asked });
             const stored = photo ? yield* storeUpload(photoBytes, 'photo') : null;
@@ -629,7 +632,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                 direction: followed ? { name: followed.name, idea: followed.idea, prompt: byId.get(followed.creationId)?.prompt ?? '' } : null,
                 openSet: waiting && !clicked,
                 marks: marks && markedOn ? { described: describeMarks(marks, markedOn.width / markedOn.height), points: pointCount(marks) } : null,
-                // How many images per request, unless the visitor set it for this message (the switch, or "instead").
+                // How many images per request, for the agent's rule 13.
                 count: marks ? undefined : countState(before),
                 shown: pending ? [pending] : [],
                 canLook: !marks && images.some((i) => i.ready),
@@ -698,6 +701,16 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
             if (stored && plan.photoSubject) {
               const meta: ChatMeta = { ...userRow.meta, photoSubject: plan.photoSubject };
               yield* query((db) => db.update(chatMessages).set({ meta }).where(eq(chatMessages.id, userRow.id)));
+            }
+
+            // A set the agent offered on its own, that the limits leave no room for, is one image of the route it
+            // would go with: nobody asked for three, so one is still an answer to the message.
+            if (plan.action === 'directions' && plan.offered) {
+              const room = yield* checkLimits({ ...who, spend: times(spendFor({ ...chips, ...plan.named }.model, false), plan.directions.length), images: plan.directions.length }).pipe(
+                Effect.as(true),
+                Effect.catchTag('Refusal', () => Effect.succeed(false)),
+              );
+              if (!room) plan = oneOfOffered(plan);
             }
 
             // 4. At most one image, through the same path as the Create button.
@@ -820,6 +833,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                 ...(routes.length > 0 ? { directions: routes } : {}),
                 ...(routes.length > 0 && favoured ? { recommended: favoured } : {}),
                 ...(routes.length > 0 && takes ? { takesOf: target?.id ?? 'photo' } : {}),
+                ...(routes.length > 0 && plan.offered ? { offered: true } : {}),
                 ...(action === 'ask' && plan.options.length > 0 ? { options: plan.options } : {}),
                 ...(steps.length > 0 ? { steps } : {}),
                 ...(renders && plan.alternative ? { alternative: plan.alternative.action, alternativeTargetId: plan.alternative.targetId } : {}),
@@ -841,6 +855,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
               'chat.marks': marks,
               'chat.forced': body.action,
               'chat.action': action,
+              'chat.offered': routes.length > 0 && plan.offered ? true : undefined,
               'chat.reply': reply,
               'chat.creation_ids': started.join(','),
               'chat.fallback': plan.fallback,

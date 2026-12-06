@@ -43,6 +43,9 @@ export function fakeClassifier(prompt: string) {
 
 const STYLE_WORDS: Record<string, string> = { anime: 'anime', watercolour: 'watercolor', watercolor: 'watercolor', realistic: 'realistic', 'pixel art': 'pixel', 'oil painting': 'oil', comic: 'comic', neon: 'neon' };
 
+/** An open brief, as the mock reads one: design work for something, with the look left to the agent. */
+const OPEN_BRIEF = /^(?:an?\s+)?(?:poster|logo|label|flyer|menu|invitation|packaging|(?:book |album )?cover|ad)\s+for\b/i;
+
 /** Short names for the images the mock makes, so tests and local clicking read naturally. */
 function mockSubject(text: string): string {
   const known = text.match(/\b(fox|lighthouse|cat|dog|ship|castle|robot|teapot|bicycle|city|forest|garden|mountain|portrait|photo)\b/i);
@@ -74,6 +77,9 @@ function mockSubject(text: string): string {
  * it, each an edit. [agent-look] (or a message that starts "Look at") asks to look at the clicked or
  * latest image, and answers once shown; when the image is an edit and the one it was made from is
  * shown with it, the answer compares the two.
+ * Offering: an open brief ("A poster for ...", "A logo for ...") with no photo, clicked image or chosen
+ * route gets three routes with no question first, as rule 16 tells the real agent. [agent-offers] offers
+ * them anywhere, so the tests can see the server turn down an offer it doesn't allow.
  * A set comes with a spec per route (the board's hex codes as its palette when a board is briefed),
  * and the second route as the one the agent would go with; [agent-no-pick] leaves the pick out.
  * [agent-ask-again] asks the question about how many even when the state line says it was asked.
@@ -151,10 +157,15 @@ export function fakeAgent(content: string): string {
     if (shownId) return answer('answer', { reply: 'I looked at it: the picture came out as a soft gradient.' });
     if (canLook && (clicked ?? latest)) return answer('answer', { reply: 'I can only tell from its prompt.', look: clicked ?? latest });
   }
+  // An open brief gets routes on its own, before any question about how many (rule 16).
+  const offers =
+    !marked &&
+    !forcedSet &&
+    (text.includes('[agent-offers]') || (!photo && !clicked && !chosenRoute && !/^\d/.test(countLine) && OPEN_BRIEF.test(said.trim())));
   // MOCK_ASK_FIRST=1 (for clicking through locally) asks before the first image of every thread, as the real agent is told to.
   const askFirst = process.env.MOCK_ASK_FIRST === '1' && !/\?\s*$/.test(said) && !/\b(one|two|three|four|\d)\b/i.test(said);
   const asksAgain = said.includes('[agent-ask-again]') && countLine !== '';
-  if ((countLine === 'not asked yet' || asksAgain) && !forcedSet && !marked && (asksAgain || said.includes('[agent-ask]') || /^(?:some|a few)\s/i.test(said.trim()) || askFirst)) {
+  if ((countLine === 'not asked yet' || asksAgain) && !forcedSet && !offers && !marked && (asksAgain || said.includes('[agent-ask]') || /^(?:some|a few)\s/i.test(said.trim()) || askFirst)) {
     return answer('ask', {
       reply: text.includes('[agent-ask-bare]') ? '' : 'One image, or three to compare?',
       options: text.includes('[agent-ask-bare]') ? [] : ['Just one', 'Three to compare'],
@@ -243,7 +254,7 @@ export function fakeAgent(content: string): string {
   if (pendingPhoto) {
     return answer('edit', { prompt: `${text.replace(/\[[^\]]+\]/g, '').trim()}, keep everything else the same`, target: pendingPhoto, suggestions, subject: '' });
   }
-  if (!photo && wantsSet) {
+  if ((!photo || offers) && (wantsSet || offers)) {
     const brief = text
       .replace(/\[[^\]]+\]/g, '')
       .replace(/^(?:give me |show me |explore )?(?:two|three|four|a few|some|\d)?\s*(?:more\s+)?(?:directions|routes|options|takes|concepts|frames)\s*(?:for|on|of)?\s*/i, '')
@@ -269,7 +280,7 @@ export function fakeAgent(content: string): string {
     const boardCodes = content.match(/^Palette as hex codes, darkest first: ([^(\n]+?) \(for a route/m)?.[1]?.split(/,\s*/) ?? null;
     const type = [...text.matchAll(/"([^"]+)"/g)].length > 0 ? 'Bold sans capitals' : 'none';
     return answer('directions', {
-      reply: chosenRoute ? `Three frames of ${chosenRoute}.` : 'Three routes: one calm, one graphic, one busy.',
+      reply: chosenRoute ? `Three frames of ${chosenRoute}.` : wantsSet ? 'Three routes: one calm, one graphic, one busy.' : 'Three routes to choose from: one calm, one graphic, one busy.',
       suggestions: ['Three bolder routes', 'Try them at 16:9', 'Make them warmer'],
       directions: routes.slice(0, count).map((r, i) => ({
         name: r.name,

@@ -73,11 +73,6 @@ export function ChatBar(props: {
   board?: ChatBoard | null;
   boards?: ReadonlyArray<BoardSummary>;
   onBoard?: (boardId: string | null) => void;
-  /** The Directions switch: the next message is explored as three routes, or with a photo or a picked image, made as three takes. No `onRoutes` while an area is marked. */
-  routes?: boolean;
-  onRoutes?: (on: boolean) => void;
-  /** A photo or a picked image goes with the message, so the switch means takes of the change. */
-  takes?: boolean;
   /** The route the thread follows, by name. */
   route?: string | null;
 }) {
@@ -118,17 +113,9 @@ export function ChatBar(props: {
   const placeholder = props.marked
     ? 'Say what to do in the marked area'
     : props.photo
-    ? props.routes
-      ? 'Say what to change in the photo: you get three takes'
-      : 'Say what to change in the photo'
-    : props.target
-      ? props.routes
-        ? `Say what to change in the ${props.target.subject}: you get three takes`
-        : `Say what to change in the ${props.target.subject}`
-      : props.routes
-        ? props.route
-          ? `Say what to show: you get three frames of ${props.route}`
-          : 'Give the brief: you get three routes to choose from'
+      ? 'Say what to change in the photo'
+      : props.target
+        ? `Say what to change in the ${props.target.subject}`
         : 'Describe an image, or ask for a change to the last one';
   // The input grows with its text (or a longer placeholder), up to about six lines.
   useLayoutEffect(() => {
@@ -297,7 +284,6 @@ export function ChatBar(props: {
           >
             <Icon name="sliders" size={14} />
             {style.name} · {aspect.id}
-            {props.routes && <Icon name="columns" size={13} />}
             {props.board && <Icon name="board" size={13} />}
           </button>
         </div>
@@ -318,23 +304,6 @@ export function ChatBar(props: {
                 aspect.id !== '1:1' ? 'is-set' : '',
               )}
               {chip('model', `Model: ${model.chip}`, <>{model.chip}</>, model.id !== 'auto' ? 'is-set' : '')}
-              <button
-                type="button"
-                className="bar-chip bar-toggle"
-                aria-pressed={!!props.routes}
-                disabled={!props.onRoutes}
-                title={
-                  !props.onRoutes
-                    ? 'A marked area is changed once, not as a set'
-                    : props.takes
-                      ? 'Make the change as three takes side by side'
-                      : 'Explore the next message as three routes side by side'
-                }
-                onClick={() => props.onRoutes?.(!props.routes)}
-              >
-                <Icon name="columns" size={13} />
-                {props.takes ? 'Takes' : 'Directions'}
-              </button>
             </div>
           </div>
           {props.onBoard && (
