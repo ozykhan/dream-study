@@ -15,6 +15,7 @@
     "mock-singular": "tsx scripts/mock-singular.ts",
     "probe": "tsx scripts/probe.ts",
     "probe:marks": "tsx scripts/probe-marks.ts",
+    "probe:wording": "tsx scripts/probe-wording.ts",
     "style-thumbs": "tsx scripts/style-thumbs.ts",
     "reimagine-seeds": "tsx scripts/reimagine-seeds.ts",
     "eval": "tsx evals/run.ts",
