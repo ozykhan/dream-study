@@ -382,6 +382,38 @@ describe('chat agent answers', () => {
     assert.equal(planFromAnswer(answer({ action: 'edit', target: 'not-mine', prompt: 'Make it night' }), ctx()).targetId, 'lighthouse');
   });
 
+  it('redoes a marked area only on an image that is an edit of a marked area', () => {
+    const leaf: AgentImage = { ...image('poster'), marked: { object: 'leaf' } };
+    const images = [image('fox'), leaf];
+    const p = planFromAnswer(answer({ action: 'edit', target: 'poster', redo: true, prompt: 'plain cream paper matching the background', subject: 'erased leaf' }), ctx({ images }));
+    assert.equal(p.action, 'edit');
+    assert.equal(p.targetId, 'poster');
+    assert.equal(p.redo, true);
+    // A redone image keeps its name, as a marked edit does.
+    assert.equal(p.subject, 'poster');
+    // Not on an image that had no marks, not with a photo, and not for a new image.
+    assert.equal(planFromAnswer(answer({ action: 'edit', target: 'fox', redo: true, prompt: 'Make it night' }), ctx({ images })).redo, undefined);
+    assert.equal(planFromAnswer(answer({ action: 'edit', target: 'poster', redo: true, prompt: 'x' }), ctx({ images, photo: true })).redo, undefined);
+    assert.equal(planFromAnswer(answer({ action: 'create', redo: true, prompt: 'A poster with one leaf' }), ctx({ images })).redo, undefined);
+    assert.equal(planFromAnswer(answer({ action: 'edit', target: 'poster', prompt: 'Make the paper blue' }), ctx({ images })).redo, undefined);
+    assert.equal(parseAgentAnswer('{"action":"edit","redo":"yes"}').redo, false);
+  });
+
+  it('tells the agent about redoing only when an image is an edit of a marked area', () => {
+    const leaf: AgentImage = { ...image('poster'), marked: { object: 'leaf' } };
+    const system = (c: AgentContext) => String(agentMessages(c)[0].content);
+    const state = (c: AgentContext) => String(agentMessages(c)[1].content);
+    assert.match(system(ctx({ images: [leaf] })), /15\. Redo: an image described as "an edit of a marked area"/);
+    assert.match(system(ctx({ images: [leaf] })), /"redo": false, "subject": ""/);
+    assert.match(state(ctx({ images: [leaf] })), /image poster \("poster"; .*; an edit of a marked area \(the leaf\); done\)/);
+    assert.match(state(ctx({ images: [{ ...leaf, marked: { object: null } }] })), /; an edit of a marked area; done\)/);
+    assert.doesNotMatch(system(ctx()), /15\. Redo|"redo"/);
+    assert.doesNotMatch(state(ctx()), /an edit of a marked area/);
+    // Not while the visitor is marking something new, and not with a photo attached.
+    assert.doesNotMatch(agentSystemPrompt(0.4, 'off', true, false, false, false, { redo: true }), /15\. Redo|"redo"/);
+    assert.doesNotMatch(system(ctx({ images: [leaf], photo: true })), /15\. Redo|"redo"/);
+  });
+
   it('makes a new image when there is nothing to edit, and waits for one still rendering', () => {
     assert.equal(planFromAnswer(answer({ action: 'edit', prompt: 'Make it night' }), ctx({ images: [] })).action, 'create');
     const p = planFromAnswer(answer({ action: 'edit', prompt: 'Make it night' }), ctx({ images: [image('fox', false)] }));

@@ -330,6 +330,45 @@ describe('marked edits in the chat', () => {
     assert.match(JSON.stringify(asked.body.messages), /Only a marked part of it is redrawn/);
   });
 
+  it('redoes the same marked area when the visitor says the change did not work, instead of redrawing the image', async () => {
+    const fox = await say('A red fox asleep in tall grass');
+    const original = await finished(fox.json.creationId);
+    const first = await say('Remove the tail', { targetId: fox.json.creationId, marks: boxMark });
+    const removed = await finished(first.json.creationId);
+    assert.equal(removed.status, 'done', removed.error);
+
+    // The agent is told the latest image is an edit of a marked area, and gets the rule for it.
+    const r = await say('I can still see its outline');
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    const sent = JSON.stringify(agentCalls().at(-1)!.body.messages);
+    assert.match(sent, /Latest image: image \S+ \([^)]*; an edit of a marked area \(the tail\); done\)/);
+    assert.match(sent, /15\. Redo/);
+    assert.match(sent, /\\"redo\\": false/);
+
+    // The same marks, on the edit's own image, and only that area is redone.
+    assert.equal(r.json.agent.action, 'edit');
+    assert.equal(r.json.user.note, 'Edit of the fox · marked area');
+    assert.deepEqual(r.json.user.marked.marks, boxMark);
+    assert.equal(r.json.user.marked.image.url, removed.image.url);
+    const again = await finished(r.json.creationId);
+    assert.equal(again.status, 'done', again.error);
+    assert.equal(again.model.id, 'flux-fill-pro');
+    assert.deepEqual(again.marks, boxMark);
+    assert.match(again.finalPrompt, /^plain background matching the rest of the image\. /);
+    assert.ok(again.notes.some((n: string) => /Only the marked area was redone/.test(n)));
+    const [a, b] = [await pixels(removed.image.url), await pixels(again.image.url)];
+    assert.ok(diff(a, b, [0, 0, 0.45, 0.45]) < 2, 'outside the marks nothing changes');
+    assert.equal(fal.submits().filter((x) => x.path === '/fal-ai/flux-pro/v1/fill').length, 2);
+    assert.ok(!fal.submits().some((x) => /nano-banana|flux-2\/edit/.test(x.path)), 'no whole-image edit ran');
+    assert.notEqual(original.image.url, again.image.url);
+
+    // Without the word from the agent it stays an ordinary edit of the whole image.
+    const plain = await say('It is still there [agent-redo-plain]');
+    const whole = await finished(plain.json.creationId);
+    assert.equal(plain.json.user.marked, null);
+    assert.notEqual(whole.model.id, 'flux-fill-pro');
+  });
+
   it('marks an attached photo too, sent as JSON in the form', async () => {
     const bytes = await sharp({ create: { width: 900, height: 600, channels: 3, background: '#335577' } }).jpeg().toBuffer();
     const form = new FormData();

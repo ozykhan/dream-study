@@ -77,6 +77,8 @@ function mockSubject(text: string): string {
  * A set comes with a spec per route (the board's hex codes as its palette when a board is briefed),
  * and the second route as the one the agent would go with; [agent-no-pick] leaves the pick out.
  * [agent-ask-again] asks the question about how many even when the state line says it was asked.
+ * Redo: when the clicked or latest image is "an edit of a marked area" and the message says the
+ * change is "still" there or "not gone", the answer is an edit of it with "redo": true.
  */
 export function fakeAgent(content: string): string {
   let text = content.match(/New message:\n<<<\n([\s\S]*?)\n>>>/)?.[1] ?? content;
@@ -126,6 +128,19 @@ export function fakeAgent(content: string): string {
     'Here is my answer:\n```json\n' +
     JSON.stringify({ action, prompt: '', target: null, settings, reply: '', alternative: null, suggestions: [], subject: '', ...(text.includes('[lang-tr]') ? { lang: 'tr' } : {}), ...extra }) +
     '\n```';
+
+  // A complaint about an edit of a marked area ("it is still there") redoes that area; [agent-redo-plain]
+  // answers an ordinary edit instead, as the real agent did on 2026-12-06.
+  const markedEdit = content.match(/^(?:Clicked|Latest) image: image (\S+) \([^\n]*; an edit of a marked area/m)?.[1] ?? null;
+  if (!marked && !photo && markedEdit && /\bstill\b|\bnot (?:gone|removed)\b/i.test(text)) {
+    return answer('edit', {
+      prompt: 'plain background matching the rest of the image',
+      target: markedEdit,
+      reply: 'Doing that area again.',
+      suggestions: ['Did anything else change?'],
+      ...(text.includes('[agent-redo-plain]') ? {} : { redo: true }),
+    });
+  }
 
   if (text.includes('[agent-look]') || /^look at\b/i.test(text.trim())) {
     if (shownId && /^Shown to you: .*the image that edit was made from/m.test(content)) return answer('answer', { reply: 'I compared the two: the change is there, and nothing else differs.' });

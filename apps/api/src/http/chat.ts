@@ -153,6 +153,8 @@ function agentImage(c: Creation, subject: string | undefined): AgentImage {
     model: anyModel(c.model)?.label ?? null,
     status: c.status,
     ready: c.status === 'done' && !!c.imageId,
+    // An edit of a marked area can be redone on the same marks.
+    ...(c.meta?.region ? { marked: { object: c.meta.region.object ?? null } } : {}),
   };
 }
 
@@ -686,7 +688,15 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
             // An earlier photo the agent chose to edit again.
             const photoTarget = plan.targetId ? ([...photoOf.values()].find((p) => p.id === plan.targetId) ?? null) : null;
             // A marked edit redoes only the marked area: no style, and the image keeps its shape.
-            const region = plan.region && marks && action === 'edit' ? { marks, area: plan.region.area, object: plan.region.object } : null;
+            // A redo does the marked area of an earlier marked edit again, on that edit's own image: the same
+            // marks, and what they were on. Only that area can change, where a whole-image edit redraws it all.
+            const redone = plan.redo && action === 'edit' && !marks && target?.imageId && target.width && target.height ? (target.meta?.region ?? null) : null;
+            const region =
+              plan.region && marks && action === 'edit'
+                ? { marks, area: plan.region.area, object: plan.region.object }
+                : redone
+                  ? { marks: redone.marks, area: redone.area, object: redone.object }
+                  : null;
             if (region) used.styleId = 'none';
             // What an edit, or takes of one, would change: the photo sent, one of the visitor's images, or an earlier photo.
             const editSource = stored?.imageId ?? target?.imageId ?? photoTarget?.photoImageId ?? null;
@@ -714,8 +724,14 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                 // A refusal now (the rewritten prompt hit the word rules, or a limit ran out meanwhile) becomes the reply.
                 Effect.catchTag('Refusal', (r) => (r.status === 400 ? Effect.fail(r) : Effect.succeed(r))),
               );
-              if (typeof started === 'string') creationId = started;
-              else {
+              if (typeof started === 'string') {
+                creationId = started;
+                // The visitor's message shows the area being redone, as a marked message does.
+                if (redone && action === 'edit' && target?.imageId && target.width && target.height) {
+                  const meta: ChatMeta = { ...userRow.meta, marked: { imageId: target.imageId, width: target.width, height: target.height, marks: redone.marks } };
+                  yield* query((db) => db.update(chatMessages).set({ meta }).where(eq(chatMessages.id, userRow.id)));
+                }
+              } else {
                 action = 'answer';
                 reply = started.message;
               }
