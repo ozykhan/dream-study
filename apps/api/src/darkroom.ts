@@ -24,7 +24,7 @@ import { creations, type Creation, type MeshMeta } from './db/schema';
 import { type MeshError, refuse } from './errors';
 import { prepareImage, saveImage, withSharp } from './images';
 import { Jobs } from './jobs';
-import { Mesh, MeshImageOutput, type MeshJob } from './mesh';
+import { Mesh, MeshImageOutput, type MeshJob, type SubmitOptions } from './mesh';
 import { checkReceipt, sha256Hex } from './receipt';
 import { routePrompt } from './router';
 import { blockedMessage } from './safety';
@@ -141,6 +141,19 @@ export function meshInput(c: Pick<Creation, 'finalPrompt'>, mesh: MeshMeta, sett
   return { task: 'image', prompt: c.finalPrompt, width, height, ...(settings.meshModel ? { model: settings.meshModel } : {}) };
 }
 
+/**
+ * How the mesh should handle the job: the creation's id as its reference, so a retried submit
+ * can't queue it twice; only the trusted machines, when there is a list; and an expiry at
+ * Darkroom's deadline, so a job nobody took by then is dropped at the mesh too.
+ */
+export function submitOptions(id: string, mesh: MeshMeta, settings: { meshTrustedNodes: readonly string[] }, now: number): SubmitOptions {
+  return {
+    clientRef: `darkroom:${id}`,
+    ...(settings.meshTrustedNodes.length > 0 ? { nodes: settings.meshTrustedNodes } : {}),
+    expiresInSeconds: (Date.parse(mesh.deadlineAt) - now) / 1000,
+  };
+}
+
 /** What a visitor reads when the mesh turns a request down or can't be reached. */
 export function meshMessage(err: MeshError): string {
   switch (err.code) {
@@ -182,7 +195,7 @@ const sendToMesh = Effect.fn('sendToMesh')(function* (id: string) {
 
   const settings = yield* AppConfig.pipe(Effect.orDie);
   const meshClient = yield* Mesh;
-  const submitted = yield* meshClient.submit(meshInput(c, mesh, settings)).pipe(Effect.result);
+  const submitted = yield* meshClient.submit(meshInput(c, mesh, settings), submitOptions(id, mesh, settings, Date.now())).pipe(Effect.result);
   if (submitted._tag === 'Failure') {
     yield* Effect.logWarning(`darkroom ${id}: submit failed`, submitted.failure);
     yield* failActive(id, meshMessage(submitted.failure), { ...mesh, status: 'failed' });
