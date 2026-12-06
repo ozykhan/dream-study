@@ -298,6 +298,8 @@ export type ChatMeta = {
   pick?: string;
   /** Agent rows with `directions`: the set is takes of one change, to this image (a creation id) or to a photo ("photo"). */
   takesOf?: string;
+  /** Agent rows with `directions`: the agent offered the set on its own for an open brief; it does not set how many images the thread wants. */
+  offered?: boolean;
   /** Agent rows that ask the visitor something: the answers to tap. */
   options?: string[];
   /** Agent rows: what the agent did before answering, in short lines in the visitor's language ("Looked at the lighthouse image"). */

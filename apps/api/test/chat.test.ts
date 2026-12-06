@@ -631,6 +631,71 @@ describe('directions', () => {
     assert.equal(two.json.user.note, '2 directions · Realistic · 1:1 · Auto');
   });
 
+  it('offers three routes for an open brief on its own, with no question first, and makes one image of the next request', async () => {
+    const r = await say('A poster for a small tea brand, calm and premium', { aspect: '3:4' });
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    assert.deepEqual(r.json.agent.directions.map((d: { name: string }) => d.name), ['Quiet morning', 'Bold graphic', 'Night market']);
+    assert.equal(r.json.agent.text, 'Three routes to choose from: one calm, one graphic, one busy.');
+    assert.equal(r.json.user.note, '3 directions · Realistic · 3:4 · Auto');
+    // The agent was told it may offer them, and nothing was asked first.
+    const first = agentCalls().at(-1)!.body.messages as Array<{ content: unknown }>;
+    assert.match(String(first[0].content), /\n16\. Offering directions: /);
+    assert.match(String(first[1].content), /^Images per request: not asked yet$/m);
+    const row = (await (await getDb()).select().from(chatMessages)).find((m) => m.role === 'agent')!;
+    assert.equal(row.meta?.offered, true);
+    await waitForJobs();
+    assert.equal(fal.submits().length, 3);
+
+    // The offer doesn't make the thread want three of everything: the next request is one image.
+    const fox = await say('A red fox asleep in tall grass');
+    assert.match(lastAgentCall(), /^Images per request: one unless the message asks for more; the visitor has not said, and the last set was one you offered$/m);
+    assert.equal(fox.json.agent.directions, null);
+    assert.ok(fox.json.creationId);
+    await waitForJobs();
+
+    // A set asked for in words does set the count, as before.
+    await say('Three directions for a jazz night flyer');
+    await waitForJobs();
+    const after = await say('Why not GPT Image 2?');
+    assert.equal(after.status, 202);
+    assert.match(lastAgentCall(), /^Images per request: 3, as in the last request$/m);
+    const rows = await (await getDb()).select().from(chatMessages);
+    assert.equal(rows.filter((m) => m.meta?.offered).length, 1);
+  });
+
+  it('turns an offer it does not allow into one image: a change to a clicked image, or the pick when the limits fit one', async () => {
+    const fox = await say('A red fox asleep in tall grass');
+    await finished(fox.json.creationId);
+    fal.reset();
+    const r = await say('Make it feel more premium [agent-offers]', { targetId: fox.json.creationId });
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    // With a clicked image the agent isn't told it may offer routes, and a set it sends anyway is one edit.
+    assert.doesNotMatch(String((agentCalls().at(-1)!.body.messages as Array<{ content: unknown }>)[0].content), /Offering directions/);
+    assert.equal(r.json.agent.action, 'edit');
+    assert.equal(r.json.agent.directions, null);
+    assert.equal(r.json.agent.text, '');
+    const edit = await finished(r.json.creationId);
+    assert.match(edit.prompt, /flat colour blocks/);
+    assert.equal(fal.submits().length, 1);
+
+    // One image fits this hour, three don't: the offered set becomes the image of the route the agent would go with.
+    await (await getDb()).delete(chatMessages);
+    await (await getDb()).delete(creations);
+    fal.reset();
+    process.env.HOURLY_IMAGE_LIMIT = '1';
+    try {
+      const tight = await say('A poster for a small tea brand, calm and premium');
+      assert.equal(tight.status, 202, JSON.stringify(tight.json));
+      assert.equal(tight.json.agent.directions, null);
+      assert.equal(tight.json.agent.action, 'create');
+      const one = await finished(tight.json.creationId);
+      assert.match(one.prompt, /flat colour blocks/);
+      assert.equal(fal.submits().length, 1);
+    } finally {
+      process.env.HOURLY_IMAGE_LIMIT = '30';
+    }
+  });
+
   it('goes with a route without a model call or a render, and writes the next images in it', async () => {
     const set = await say('Three directions for a poster of a tea shop');
     await waitForJobs();

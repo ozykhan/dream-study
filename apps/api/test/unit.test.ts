@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { Effect } from 'effect';
 import sharp from 'sharp';
 import { accessToken } from '../src/access';
-import { AGENT_MAX_TOKENS, AGENT_TIMEOUT_MS, agentMessages, agentSystemPrompt, alternativeFromReply, answersQuestion, briefOfSet, cleanDirections, cleanHex, cleanSpec, cleanSubject, fallbackPlan, parseAgentAnswer, planFromAnswer, readsAsChange, styleNamedIn, type AgentContext, type AgentImage } from '../src/agent';
+import { AGENT_MAX_TOKENS, AGENT_TIMEOUT_MS, agentMessages, agentSystemPrompt, alternativeFromReply, answersQuestion, briefOfSet, cleanDirections, cleanHex, cleanSpec, cleanSubject, fallbackPlan, oneOfOffered, parseAgentAnswer, planFromAnswer, readsAsChange, setAskedFor, styleNamedIn, type AgentContext, type AgentImage } from '../src/agent';
 import { cropBox, planSize } from '@dream-study/contract/aspect';
 import { CritiqueUnreadable, parseCritique } from '../src/critic';
 import { scoreText } from '../src/evals';
@@ -578,15 +578,15 @@ describe('chat agent answers', () => {
     const onePhoto = planFromAnswer(answer({ action: 'directions', directions: routes.slice(0, 1) }), ctx({ photo: true }));
     assert.equal(onePhoto.action, 'edit');
     assert.equal(onePhoto.prompt, 'A tea shop poster, pale morning light');
-    // A set that names one of the visitor's images is takes of a change to it; a stranger's id makes it routes.
-    const onImage = planFromAnswer(answer({ action: 'directions', target: 'fox', directions: routes }), ctx());
+    // A set asked for that names one of the visitor's images is takes of a change to it; a stranger's id makes it routes.
+    const onImage = planFromAnswer(answer({ action: 'directions', target: 'fox', directions: routes }), ctx({ text: 'make it night, three takes' }));
     assert.equal(onImage.takes, true);
     assert.equal(onImage.targetId, 'fox');
     const stranger = planFromAnswer(answer({ action: 'directions', target: 'not-mine', directions: routes }), ctx());
     assert.equal(stranger.takes, false);
     assert.equal(stranger.targetId, null);
     // Takes need edits to be open.
-    const closed = planFromAnswer(answer({ action: 'directions', target: 'fox', directions: routes }), ctx({ edits: 'used_up' }));
+    const closed = planFromAnswer(answer({ action: 'directions', target: 'fox', directions: routes }), ctx({ text: 'make it night, three takes', edits: 'used_up' }));
     assert.equal(closed.action, 'answer');
     assert.equal(closed.takes, false);
     // The switch is the visitor's choice even when the agent answered with one image.
@@ -678,7 +678,7 @@ describe('chat agent answers', () => {
     assert.equal(planFromAnswer(answer({ action: 'directions', directions: set, recommended: 'route 1' }), ctx({ images: [] })).recommended?.index, 0);
     assert.equal(planFromAnswer(answer({ action: 'directions', directions: set, recommended: 7 }), ctx({ images: [] })).recommended, null);
     // Takes are short edit instructions: no spec, but a pick.
-    const takes = planFromAnswer(answer({ action: 'directions', target: 'fox', directions: set, recommended: 1, why: 'Smallest change.' }), ctx());
+    const takes = planFromAnswer(answer({ action: 'directions', target: 'fox', directions: set, recommended: 1, why: 'Smallest change.' }), ctx({ text: 'Two takes on making it night' }));
     assert.equal(takes.takes, true);
     assert.ok(takes.directions.every((d) => d.spec === undefined));
     assert.equal(takes.recommended?.index, 0);
@@ -812,6 +812,75 @@ describe('chat agent answers', () => {
     assert.equal(planFromAnswer(answer({ action: 'create', prompt: 'A dog', alternative: 'edit' }), ctx({ images, openSet: true })).alternative, null);
     // With the agent down, a change is not sent to a route at random either.
     assert.equal(fallbackPlan(ctx({ images, openSet: true, text: 'make it warmer' })).action, 'create');
+  });
+
+  it('lets the agent offer routes of an open brief on its own, and nowhere else', () => {
+    const brief = { text: 'A poster for a small tea brand, calm and premium', images: [] };
+    const set = [routes[0], routes[1], routes[3]];
+    const offered = planFromAnswer(answer({ action: 'directions', directions: set, recommended: 2, why: 'Reads fast.', reply: 'Three routes to choose from.' }), ctx(brief));
+    assert.equal(offered.action, 'directions');
+    assert.equal(offered.offered, true);
+    assert.equal(offered.directions.length, 3);
+    // Asked for, in words, by the thread's count, or as the answer to the question: not an offer.
+    for (const asked of [
+      ctx({ ...brief, text: 'Three directions for a tea brand poster' }),
+      ctx({ ...brief, text: 'Some ideas for a tea brand poster' }),
+      ctx({ ...brief, text: 'Three to compare' }),
+      ctx({ ...brief, text: 'Bir çay markası için üç seçenek' }),
+      ctx({ ...brief, count: 3 }),
+      ctx({ ...brief, count: 'asked' }),
+    ]) {
+      const p = planFromAnswer(answer({ action: 'directions', directions: set }), asked);
+      assert.equal(p.action, 'directions', asked.text);
+      assert.equal(p.offered, undefined, asked.text);
+    }
+    assert.equal(setAskedFor({ text: 'A poster for a tea brand', count: 'offered' }), false);
+    assert.equal(setAskedFor({ text: 'A poster for a tea brand', count: 1 }), false);
+
+    // Offered with a clicked image, a photo, or inside a chosen route, it is one image: the route the agent
+    // would go with, without the reply about the set.
+    const pick = { action: 'directions', directions: set, recommended: 2, reply: 'Three routes to choose from.' };
+    const clicked = planFromAnswer(answer(pick), ctx({ text: 'Make it feel more premium', clicked: image('fox') }));
+    assert.equal(clicked.action, 'edit');
+    assert.equal(clicked.targetId, 'fox');
+    assert.equal(clicked.prompt, 'A tea shop poster, flat colour blocks');
+    assert.equal(clicked.reply, '');
+    assert.deepEqual(clicked.directions, []);
+    assert.equal(clicked.offered, undefined);
+    const photo = planFromAnswer(answer(pick), ctx({ text: 'Make it feel more premium', photo: true }));
+    assert.equal(photo.action, 'edit');
+    assert.equal(photo.prompt, 'A tea shop poster, flat colour blocks');
+    const inRoute = planFromAnswer(answer(pick), ctx({ ...brief, direction: { name: 'Bold graphic', idea: '', prompt: 'A tea shop poster, flat colour blocks' } }));
+    assert.equal(inRoute.action, 'create');
+    assert.equal(inRoute.prompt, 'A tea shop poster, flat colour blocks');
+    // Takes of a change nobody asked for are one edit too.
+    const takes = planFromAnswer(answer({ ...pick, target: 'fox' }), ctx({ text: 'Make it moodier' }));
+    assert.equal(takes.action, 'edit');
+    assert.equal(takes.targetId, 'fox');
+    assert.equal(takes.takes, false);
+
+    // When the limits leave no room for the set, it becomes the one image of the agent's pick.
+    const one = oneOfOffered(offered);
+    assert.equal(one.action, 'create');
+    assert.equal(one.prompt, 'A tea shop poster, flat colour blocks');
+    assert.equal(one.reply, '');
+    assert.deepEqual(one.directions, []);
+    assert.equal(one.offered, false);
+  });
+
+  it('puts the rule about offering routes in the prompt only where an offer can stand', () => {
+    const system = (c: Partial<AgentContext>) => String(agentMessages(ctx(c))[0].content);
+    const state = (c: Partial<AgentContext>) => String(agentMessages(ctx(c))[1].content);
+    assert.match(system({ count: 'unasked' }), /\n16\. Offering directions: when the new message is an open brief/);
+    assert.match(system({ count: 'unasked' }), /or on your own for an open brief \(rule 16\)/);
+    assert.match(system({ count: 'unasked' }), /the action is "ask" \(unless it is an open brief: rule 16 comes first/);
+    for (const no of [{ clicked: image('fox') }, { photo: true }, { forced: 'create' as const }, { direction: { name: 'Bold graphic', idea: '', prompt: 'A poster' } }]) {
+      assert.doesNotMatch(system({ count: 'unasked', ...no }), /Offering directions|rule 16/);
+    }
+    assert.doesNotMatch(agentSystemPrompt(0.4, 'off', true, false, false, false, { offer: true }), /Offering directions/);
+    assert.doesNotMatch(system({ count: 'unasked' }), /—/);
+    // After an offered set the thread wants one image per request until the visitor says otherwise.
+    assert.match(state({ count: 'offered' }), /^Images per request: one unless the message asks for more; the visitor has not said, and the last set was one you offered$/m);
   });
 
   it('tells the agent about sets, the chosen route and the switch', () => {

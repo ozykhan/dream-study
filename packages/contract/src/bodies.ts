@@ -67,8 +67,9 @@ const message = Trimmed.pipe(
 /**
  * One chat message with the chips as they are. `targetId` is an earlier image the visitor
  * clicked; `action` is set by the one-tap "instead" button, to make the agent take the other reading,
- * or by the Directions switch, to ask for a set: routes of a brief, or with a photo or a clicked
- * image, takes of the change. `pick` goes with one route or take of an earlier set (its image's
+ * or as "directions" to ask for a set: routes of a brief, or with a photo or a clicked image, takes
+ * of the change (pages before 2026-12-06 sent it from a Directions switch; the agent now offers
+ * routes of an open brief on its own). `pick` goes with one route or take of an earlier set (its image's
  * creation id): nothing is rendered; the thread follows a route from then on, and a take becomes
  * the image later changes apply to.
  */
