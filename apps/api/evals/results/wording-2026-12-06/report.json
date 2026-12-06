@@ -1,0 +1,586 @@
+{
+  "run": "2026-12-06",
+  "ranAt": "2026-12-06T08:35:35.024Z",
+  "routerModel": "anthropic/claude-haiku-5.5",
+  "spentUsd": {
+    "fal": 0.612,
+    "singular": 0.0022
+  },
+  "note": "One pair per case with the same seed, old wording (before 2026-12-06) against new. The checks are read off the prompts; the pictures are compared by eye.",
+  "cases": [
+    {
+      "part": "new",
+      "id": "empty-street",
+      "tests": "says what is there, not what is missing",
+      "aspect": "1:1",
+      "seed": 1100,
+      "input": "A narrow old town street at noon with no cars and no people",
+      "old": {
+        "prompt": "A narrow old town street at noon with no cars and no people, sun directly overhead casting short, crisp shadows across cobblestones worn smooth by centuries. Whitewashed stone houses with faded terracotta roof tiles line both sides, their wooden shutters painted sage green and weathered to soft grey. Potted geraniums spill red blossoms from iron balconies. Warm ochre and cream tones dominate, with a clear blue sky visible in a thin strip above. Shot at eye level, slightly low, with the street receding to a bright vanishing point.",
+        "words": 88,
+        "checks": {
+          "quoted": [],
+          "negatives": [
+            "no"
+          ],
+          "praise": []
+        },
+        "file": "new-empty-street-old.jpg",
+        "ms": 7514,
+        "ok": true
+      },
+      "new": {
+        "prompt": "A narrow old town street at noon, empty of cars and people, cobblestones running toward the centre of a square frame, pastel stucco houses with weathered shutters on both sides, laundry-free balconies with terracotta flower pots, hard overhead sunlight casting sharp short shadows, warm ochre and cream tones, a single arched doorway receding at the far end, dust-soft haze.",
+        "words": 59,
+        "checks": {
+          "quoted": [],
+          "negatives": [],
+          "praise": []
+        },
+        "file": "new-empty-street-new.jpg",
+        "ms": 7407,
+        "ok": true
+      }
+    },
+    {
+      "part": "new",
+      "id": "chalkboard",
+      "tests": "words to show go in quotes",
+      "aspect": "3:4",
+      "seed": 1101,
+      "input": "A cafe chalkboard on the pavement that says Soup of the day and under it Lentil 4.50",
+      "old": {
+        "prompt": "A weathered cafe chalkboard standing on a sunlit stone pavement, hand-lettered in white chalk reading \"Soup of the day\" with \"Lentil 4.50\" written neatly beneath it, warm golden afternoon light, soft shadows, a blurred row of potted herbs and a terracotta-tiled storefront behind, shallow depth of field, rustic and inviting mood.",
+        "words": 51,
+        "checks": {
+          "quoted": [
+            "Soup of the day",
+            "Lentil 4.50"
+          ],
+          "negatives": [],
+          "praise": []
+        },
+        "file": "new-chalkboard-old.jpg",
+        "ms": 8385,
+        "ok": true
+      },
+      "new": {
+        "prompt": "",
+        "words": 0,
+        "checks": {
+          "quoted": [],
+          "negatives": [],
+          "praise": []
+        },
+        "file": null,
+        "ms": null,
+        "ok": false,
+        "error": "the rewrite failed"
+      }
+    },
+    {
+      "part": "new",
+      "id": "bakery-front",
+      "tests": "a sign with no words given",
+      "aspect": "4:3",
+      "seed": 1102,
+      "input": "The front of a small corner bakery in the morning",
+      "old": {
+        "prompt": "A small corner bakery at early morning, its front facade washed in soft pink and amber light from a rising sun, warm yellow light spilling through large glass windows onto a wet cobblestone sidewalk. Striped awning, wooden bench beside a potted lavender plant, loaves and croissants visible on tiered wooden shelves inside, a faint trail of steam rising from a vent. Shallow depth of field, eye-level three-quarter view, cool blue shadows contrasting with the golden interior glow.",
+        "words": 77,
+        "checks": {
+          "quoted": [],
+          "negatives": [],
+          "praise": []
+        },
+        "file": "new-bakery-front-old.jpg",
+        "ms": 6919,
+        "ok": true
+      },
+      "new": {
+        "prompt": "A small corner bakery at morning, its front facing the street with a wide display window of golden loaves and croissants on wooden shelves, warm soft sunlight slanting across the pavement, a green awning over the door, a blank chalkboard sign on the sidewalk, and a quiet tree at the edge of the frame, composed in a 4:3 landscape view with the building spread across the width.",
+        "words": 67,
+        "checks": {
+          "quoted": [],
+          "negatives": [],
+          "praise": []
+        },
+        "file": "new-bakery-front-new.jpg",
+        "ms": 6854,
+        "ok": true
+      }
+    },
+    {
+      "part": "new",
+      "id": "apples-pears",
+      "tests": "counts, colours and positions",
+      "aspect": "1:1",
+      "seed": 1103,
+      "input": "Three red apples on the left and two green pears on the right, on a white table",
+      "old": {
+        "prompt": "Three red apples sit on the left and two green pears rest on the right of a smooth white marble table, their glossy skins catching soft morning light from a window just out of frame. Shallow depth of field blurs a pale linen backdrop, and warm highlights bloom across the fruit while gentle shadows pool beneath each one, in a calm, minimalist still-life composition.",
+        "words": 64,
+        "checks": {
+          "quoted": [],
+          "negatives": [],
+          "praise": []
+        },
+        "file": "new-apples-pears-old.jpg",
+        "ms": 7869,
+        "ok": true
+      },
+      "new": {
+        "prompt": "Three red apples sit on the left and two green pears on the right, arranged on a white tabletop in a square composition. Soft morning light falls from the upper left, casting gentle shadows beneath the fruit. The apples have glossy skins with small highlights, the pears show matte green skin with a slight blush, and the plain white table fills the lower frame with a clean, uncluttered backdrop.",
+        "words": 69,
+        "checks": {
+          "quoted": [],
+          "negatives": [],
+          "praise": []
+        },
+        "file": "new-apples-pears-new.jpg",
+        "ms": 6709,
+        "ok": true
+      }
+    },
+    {
+      "part": "new",
+      "id": "rowing-boat",
+      "tests": "no new subjects, and a wide shape",
+      "aspect": "16:9",
+      "seed": 1104,
+      "input": "An empty wooden rowing boat on a calm lake at dawn",
+      "old": {
+        "prompt": "A weathered wooden rowing boat drifts alone on a glassy lake at dawn, its oars resting across the thwarts and a faint ripple trailing from the stern. Pale pink and gold light spreads low over the distant pine-covered hills, with mist lifting softly off the water. Soft natural lighting, muted teal and amber palette, wide composition with the boat placed off-centre, quiet and contemplative, photorealistic detail in the grain of the wood and the reflections on the surface.",
+        "words": 78,
+        "checks": {
+          "quoted": [],
+          "negatives": [],
+          "praise": []
+        },
+        "file": "new-rowing-boat-old.jpg",
+        "ms": 9418,
+        "ok": true
+      },
+      "new": {
+        "prompt": "A single empty wooden rowing boat rests on a calm lake at dawn, its oars resting across the thwarts, the hull's pale paint flaking at the edges. Soft pink and gold light spreads low across still water, with mist drifting over the surface toward distant pine-covered hills. The composition is wide and horizontal, the boat placed slightly left of centre, with its reflection stretching across the lake.",
+        "words": 67,
+        "checks": {
+          "quoted": [],
+          "negatives": [],
+          "praise": []
+        },
+        "file": "new-rowing-boat-new.jpg",
+        "ms": 6910,
+        "ok": true
+      }
+    },
+    {
+      "part": "new",
+      "id": "detailed-desk",
+      "tests": "a light touch on a detailed prompt",
+      "aspect": "1:1",
+      "seed": 1105,
+      "input": "An overhead photo of a walnut desk: an open sketchbook with a pencil drawing of a fern in the centre, a brass desk lamp top left casting a warm pool of light, a white mug of black coffee bottom right, two pencils lying parallel beside the sketchbook",
+      "old": {
+        "prompt": "An overhead photograph of a warm walnut desk with visible grain and a soft satin finish. An open sketchbook sits centred, its cream paper holding a delicate pencil drawing of a fern with fine graphite shading. A brass desk lamp in the top left corner casts a golden pool of light across the page. A white ceramic mug of black coffee sits bottom right, with a faint wisp of steam. Two pencils lie parallel beside the sketchbook, one with a worn yellow body. Soft natural daylight, gentle shadows, shallow depth of field.",
+        "words": 92,
+        "checks": {
+          "quoted": [],
+          "negatives": [],
+          "praise": []
+        },
+        "file": "new-detailed-desk-old.jpg",
+        "ms": 8519,
+        "ok": true
+      },
+      "new": {
+        "prompt": "An overhead photo of a warm walnut desk, square-framed with the sketchbook centred. Its open page shows a pencil drawing of a fern, fine graphite lines on cream paper. A brass desk lamp sits top left, casting a warm pool of light across the wood. A white ceramic mug of black coffee sits bottom right, its surface dark and still. Two pencils lie parallel beside the sketchbook",
+        "words": 67,
+        "checks": {
+          "quoted": [],
+          "negatives": [],
+          "praise": []
+        },
+        "file": "new-detailed-desk-new.jpg",
+        "ms": 7043,
+        "ok": true
+      }
+    },
+    {
+      "part": "new",
+      "id": "lighthouse-tall",
+      "tests": "composing for a tall shape",
+      "aspect": "9:16",
+      "seed": 1106,
+      "input": "A lighthouse on a cliff above the sea",
+      "old": {
+        "prompt": "A lone lighthouse stands on a windswept granite cliff above a churning grey-blue sea, its white tower weathered and streaked with salt, a red lantern room glowing at the top. Low golden hour light from the west rakes across the rocks, while dramatic storm clouds gather overhead. Foamy waves break against the cliff base in the foreground, with a narrow dirt path winding toward the tower, wide cinematic composition.",
+        "words": 69,
+        "checks": {
+          "quoted": [],
+          "negatives": [],
+          "praise": []
+        },
+        "file": "new-lighthouse-tall-old.jpg",
+        "ms": 7185,
+        "ok": true
+      },
+      "new": {
+        "prompt": "A lighthouse on a cliff above the sea, its white tower rising tall and narrow through the middle of a vertical frame, grassy headland curving toward the bottom edge, dark waves breaking on rocks far below, pale dawn sky with soft pink clouds stacked above, warm light on the tower's face, muted teal and grey tones, sharp detail, wide sea spray textures.",
+        "words": 62,
+        "checks": {
+          "quoted": [],
+          "negatives": [],
+          "praise": []
+        },
+        "file": "new-lighthouse-tall-new.jpg",
+        "ms": 6913,
+        "ok": true
+      }
+    },
+    {
+      "part": "new",
+      "id": "sunset-praise",
+      "tests": "plain description instead of praise",
+      "aspect": "16:9",
+      "seed": 1107,
+      "input": "A beautiful, stunning sunset over mountains, masterpiece, 8K",
+      "old": {
+        "prompt": "A sunset over a jagged mountain range, peaks silhouetted in deep violet against a sky banding from molten gold to rose pink to cool teal, wisps of cloud catching the last light, a still alpine lake below reflecting the colours, pine trees along the shoreline in soft shadow, warm low-angle golden-hour light, wide cinematic composition, rich detailed texture, high dynamic range.",
+        "words": 61,
+        "checks": {
+          "quoted": [],
+          "negatives": [],
+          "praise": []
+        },
+        "file": "new-sunset-praise-old.jpg",
+        "ms": 6976,
+        "ok": true
+      },
+      "new": {
+        "prompt": "A sunset over a mountain range, composed for a wide 16:9 frame with the ridgelines stretching horizontally across the image. Layered peaks in deep blue and violet silhouette against a sky banded with orange, rose and pale gold near the horizon. Low clouds drift in streaks above the valleys, and mist pools in the lower valley floor. Soft warm light catches the snowy summits on the right, with a gradual fade to dusk tones at the top edge.",
+        "words": 78,
+        "checks": {
+          "quoted": [],
+          "negatives": [],
+          "praise": []
+        },
+        "file": "new-sunset-praise-new.jpg",
+        "ms": 7112,
+        "ok": true
+      }
+    },
+    {
+      "part": "edit",
+      "id": "two-people-snow",
+      "tests": "an edit says what stays",
+      "aspect": "1:1",
+      "seed": 1200,
+      "input": "make it snow (on seed/dream/two-people.jpg)",
+      "old": {
+        "prompt": "Add falling snowflakes and a light winter snow covering throughout the street scene, keeping the woman's yellow raincoat, the blue umbrella, and both people's expressions unchanged.",
+        "words": 26,
+        "checks": {
+          "saysWhatStays": true
+        },
+        "file": "edit-two-people-snow-old.jpg",
+        "ms": 12723,
+        "ok": true
+      },
+      "new": {
+        "prompt": "Add falling snowflakes and a light wintry dusting across the street and the umbrella, keeping the woman's red hair, yellow raincoat, the man's grey suit and smiles, the poses, framing, and daylight exactly as they are.",
+        "words": 36,
+        "checks": {
+          "saysWhatStays": true
+        },
+        "file": "edit-two-people-snow-new.jpg",
+        "ms": 12639,
+        "ok": true
+      }
+    },
+    {
+      "part": "edit",
+      "id": "two-people-hat",
+      "tests": "an edit says what stays",
+      "aspect": "1:1",
+      "seed": 1201,
+      "input": "give the man a black hat (on seed/dream/two-people.jpg)",
+      "old": {
+        "prompt": "Add a black hat to the bald man in the grey suit, keeping everything else in the scene unchanged.",
+        "words": 19,
+        "checks": {
+          "saysWhatStays": true
+        },
+        "file": "edit-two-people-hat-old.jpg",
+        "ms": 11994,
+        "ok": true
+      },
+      "new": {
+        "prompt": "Add a black hat to the bald man in the grey suit. Keep the red-haired woman, her yellow raincoat, the blue umbrella, both smiling faces, poses, framing, and the street lighting unchanged.",
+        "words": 32,
+        "checks": {
+          "saysWhatStays": true
+        },
+        "file": "edit-two-people-hat-new.jpg",
+        "ms": 12608,
+        "ok": true
+      }
+    },
+    {
+      "part": "edit",
+      "id": "hands-evening",
+      "tests": "an edit says what stays",
+      "aspect": "1:1",
+      "seed": 1202,
+      "input": "make it evening, lit by a lamp (on seed/dream/hands.jpg)",
+      "old": {
+        "prompt": "Change the lighting to evening, illuminated by a warm lamp, keeping the old man's hands and the wooden oud unchanged.",
+        "words": 20,
+        "checks": {
+          "saysWhatStays": true
+        },
+        "file": "edit-hands-evening-old.jpg",
+        "ms": 12989,
+        "ok": true
+      },
+      "new": {
+        "prompt": "Change the lighting to evening, lit by a warm lamp; keep the old man's hands, the wooden oud, the pose, the close-up framing, and all five fingers unchanged.",
+        "words": 28,
+        "checks": {
+          "saysWhatStays": true
+        },
+        "file": "edit-hands-evening-new.jpg",
+        "ms": 13074,
+        "ok": true
+      }
+    },
+    {
+      "part": "edit",
+      "id": "hands-sleeves",
+      "tests": "an edit says what stays",
+      "aspect": "1:1",
+      "seed": 1203,
+      "input": "make his sleeves dark green (on seed/dream/hands.jpg)",
+      "old": {
+        "prompt": "Change the old man's sleeves to dark green, leaving his hands, the wooden oud, and the soft window lighting unchanged.",
+        "words": 20,
+        "checks": {
+          "saysWhatStays": true
+        },
+        "file": "edit-hands-sleeves-old.jpg",
+        "ms": 11628,
+        "ok": true
+      },
+      "new": {
+        "prompt": "Change the man's sleeves to dark green; keep his hands, the wooden oud, the pose, the framing, and the soft window light exactly as they are.",
+        "words": 26,
+        "checks": {
+          "saysWhatStays": true
+        },
+        "file": "edit-hands-sleeves-new.jpg",
+        "ms": 11644,
+        "ok": true
+      }
+    },
+    {
+      "part": "edit",
+      "id": "shop-sunny",
+      "tests": "an edit says what stays",
+      "aspect": "1:1",
+      "seed": 1204,
+      "input": "make it a sunny morning (on seed/dream/shop-sign.jpg)",
+      "old": {
+        "prompt": "Change the lighting to a bright sunny morning: remove the rain and dusk darkness, make the sky clear with sunlight, and keep the coffee shop, wooden OPEN LATE sign, and window glow intact.",
+        "words": 33,
+        "checks": {
+          "saysWhatStays": true
+        },
+        "file": "edit-shop-sunny-old.jpg",
+        "ms": 12591,
+        "ok": true
+      },
+      "new": {
+        "prompt": "Change the scene to a sunny morning: clear blue sky, bright daylight, dry street, with the sign and shopfront unchanged. Keep the coffee shop, the OPEN LATE wooden sign, the framing, and the building layout as they are.",
+        "words": 38,
+        "checks": {
+          "saysWhatStays": true
+        },
+        "file": "edit-shop-sunny-new.jpg",
+        "ms": 12466,
+        "ok": true
+      }
+    },
+    {
+      "part": "edit",
+      "id": "shop-door",
+      "tests": "an edit says what stays",
+      "aspect": "1:1",
+      "seed": 1205,
+      "input": "paint the door red (on seed/dream/shop-sign.jpg)",
+      "old": {
+        "prompt": "Paint the coffee shop's front door bright red, keeping everything else in the scene unchanged.",
+        "words": 15,
+        "checks": {
+          "saysWhatStays": true
+        },
+        "file": "edit-shop-door-old.jpg",
+        "ms": 13330,
+        "ok": true
+      },
+      "new": {
+        "prompt": "Paint the coffee shop's front door bright red, keeping the wooden sign, rainy street, dusk light, and all other elements unchanged.",
+        "words": 21,
+        "checks": {
+          "saysWhatStays": true
+        },
+        "file": "edit-shop-door-new.jpg",
+        "ms": 12847,
+        "ok": true
+      }
+    },
+    {
+      "part": "style",
+      "id": "fox-watercolor",
+      "tests": "the style sentence last, or right after the first sentence",
+      "aspect": "1:1",
+      "seed": 1300,
+      "input": "A red fox curled up asleep in tall autumn grass. Morning mist hangs over the field behind it, and a few orange leaves lie on its back. (style watercolor)",
+      "old": {
+        "prompt": "A red fox curled up asleep in tall autumn grass. Morning mist hangs over the field behind it, and a few orange leaves lie on its back. Loose watercolour painting on textured paper, soft bleeding edges, gentle muted palette.",
+        "words": 39,
+        "checks": {},
+        "file": "style-fox-watercolor-old.jpg",
+        "ms": 6646,
+        "ok": true
+      },
+      "new": {
+        "prompt": "A red fox curled up asleep in tall autumn grass. Loose watercolour painting on textured paper, soft bleeding edges, gentle muted palette. Morning mist hangs over the field behind it, and a few orange leaves lie on its back.",
+        "words": 39,
+        "checks": {},
+        "file": "style-fox-watercolor-new.jpg",
+        "ms": 6933,
+        "ok": true
+      }
+    },
+    {
+      "part": "style",
+      "id": "ramen-anime",
+      "tests": "the style sentence last, or right after the first sentence",
+      "aspect": "3:4",
+      "seed": 1301,
+      "input": "A ramen stand on a narrow street at night. Steam rises from two bowls on the counter, and paper lanterns hang above it. (style anime)",
+      "old": {
+        "prompt": "A ramen stand on a narrow street at night. Steam rises from two bowls on the counter, and paper lanterns hang above it. Anime illustration, clean line art, cel shading, vivid colours, detailed background.",
+        "words": 34,
+        "checks": {},
+        "file": "style-ramen-anime-old.jpg",
+        "ms": 6714,
+        "ok": true
+      },
+      "new": {
+        "prompt": "A ramen stand on a narrow street at night. Anime illustration, clean line art, cel shading, vivid colours, detailed background. Steam rises from two bowls on the counter, and paper lanterns hang above it.",
+        "words": 34,
+        "checks": {},
+        "file": "style-ramen-anime-new.jpg",
+        "ms": 8082,
+        "ok": true
+      }
+    },
+    {
+      "part": "style",
+      "id": "bookshop-isometric",
+      "tests": "the style sentence last, or right after the first sentence",
+      "aspect": "1:1",
+      "seed": 1302,
+      "input": "A cosy corner bookshop with a cat in the window. Shelves fill the back wall, and a small table by the door holds a stack of books. (style isometric)",
+      "old": {
+        "prompt": "A cosy corner bookshop with a cat in the window. Shelves fill the back wall, and a small table by the door holds a stack of books. Isometric illustration, clean geometry, soft pastel colours, miniature diorama feel.",
+        "words": 37,
+        "checks": {},
+        "file": "style-bookshop-isometric-old.jpg",
+        "ms": 6470,
+        "ok": true
+      },
+      "new": {
+        "prompt": "A cosy corner bookshop with a cat in the window. Isometric illustration, clean geometry, soft pastel colours, miniature diorama feel. Shelves fill the back wall, and a small table by the door holds a stack of books.",
+        "words": 37,
+        "checks": {},
+        "file": "style-bookshop-isometric-new.jpg",
+        "ms": 7252,
+        "ok": true
+      }
+    },
+    {
+      "part": "style",
+      "id": "castle-pixel",
+      "tests": "the style sentence last, or right after the first sentence",
+      "aspect": "16:9",
+      "seed": 1303,
+      "input": "A small castle on a floating island with a waterfall. Clouds drift below it, and two birds fly past the tallest tower. (style pixel)",
+      "old": {
+        "prompt": "A small castle on a floating island with a waterfall. Clouds drift below it, and two birds fly past the tallest tower. 16-bit pixel art, limited palette, crisp square pixels, no blur.",
+        "words": 32,
+        "checks": {},
+        "file": "style-castle-pixel-old.jpg",
+        "ms": 6610,
+        "ok": true
+      },
+      "new": {
+        "prompt": "A small castle on a floating island with a waterfall. 16-bit pixel art, limited palette, crisp square pixels, no blur. Clouds drift below it, and two birds fly past the tallest tower.",
+        "words": 32,
+        "checks": {},
+        "file": "style-castle-pixel-new.jpg",
+        "ms": 6944,
+        "ok": true
+      }
+    },
+    {
+      "part": "style",
+      "id": "lemons-oil",
+      "tests": "the style sentence last, or right after the first sentence",
+      "aspect": "4:3",
+      "seed": 1304,
+      "input": "A still life of lemons and a copper jug on a wooden table. A folded linen cloth lies beside them, and soft light falls from the left. (style oil)",
+      "old": {
+        "prompt": "A still life of lemons and a copper jug on a wooden table. A folded linen cloth lies beside them, and soft light falls from the left. Oil painting with visible impasto brushstrokes, rich colour, classical composition.",
+        "words": 37,
+        "checks": {},
+        "file": "style-lemons-oil-old.jpg",
+        "ms": 7336,
+        "ok": true
+      },
+      "new": {
+        "prompt": "A still life of lemons and a copper jug on a wooden table. Oil painting with visible impasto brushstrokes, rich colour, classical composition. A folded linen cloth lies beside them, and soft light falls from the left.",
+        "words": 37,
+        "checks": {},
+        "file": "style-lemons-oil-new.jpg",
+        "ms": 6747,
+        "ok": true
+      }
+    },
+    {
+      "part": "style",
+      "id": "robot-comic",
+      "tests": "the style sentence last, or right after the first sentence",
+      "aspect": "3:4",
+      "seed": 1305,
+      "input": "A small robot leaping between two city rooftops. Traffic fills the street far below, and water towers stand on the roofs behind it. (style comic)",
+      "old": {
+        "prompt": "A small robot leaping between two city rooftops. Traffic fills the street far below, and water towers stand on the roofs behind it. Comic book art, bold ink outlines, halftone shading, dynamic framing.",
+        "words": 33,
+        "checks": {},
+        "file": "style-robot-comic-old.jpg",
+        "ms": 6698,
+        "ok": true
+      },
+      "new": {
+        "prompt": "A small robot leaping between two city rooftops. Comic book art, bold ink outlines, halftone shading, dynamic framing. Traffic fills the street far below, and water towers stand on the roofs behind it.",
+        "words": 33,
+        "checks": {},
+        "file": "style-robot-comic-new.jpg",
+        "ms": 6589,
+        "ok": true
+      }
+    }
+  ]
+}
