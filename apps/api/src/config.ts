@@ -60,7 +60,7 @@ export const AppConfig = Config.all({
   meshModel: text('MESH_MODEL', ''),
   /** With MESH_TASK=echo: how long the machine pretends to work, in ms. */
   meshEchoDelayMs: num('MESH_ECHO_DELAY_MS', 20_000),
-  /** Node ids (comma separated) whose results Darkroom accepts. Empty accepts any node with a good signature. */
+  /** Node ids (comma separated) that alone may take Darkroom's jobs, and whose results Darkroom accepts. Empty lets any node take them and accepts any good signature. */
   meshTrustedNodes: text('MESH_TRUSTED_NODES', '').pipe(
     Config.map((raw) =>
       raw

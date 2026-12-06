@@ -69,6 +69,7 @@ describe('darkroom', () => {
     Object.assign(process.env, { MESH_URL: mesh.url, MESH_API_KEY: TEST_MESH_KEY, MESH_TASK: 'image', MESH_TRUSTED_NODES: '', MESH_TIMEOUT_MS: '900000', DARKROOM_HOURLY_LIMIT: '6', DARKROOM_MAX_ACTIVE: '4', HOURLY_IMAGE_LIMIT: '30' });
     mesh.down = false;
     mesh.plain = false;
+    mesh.direct = false;
   });
 
   const send = async (prompt = 'a lighthouse at dusk, long exposure', aspect = '16:9', cookies = unlocked()) => {
@@ -111,6 +112,12 @@ describe('darkroom', () => {
     assert.equal(c.status, 'running');
     assert.equal(c.darkroom.stage, 'waiting');
     assert.deepEqual(mesh.submits.at(-1), { task: 'image', prompt: 'a lighthouse at dusk, long exposure', width: 1344, height: 768 });
+    // With the creation as its reference, so a retried submit can't queue it twice, and an expiry at
+    // Darkroom's deadline. Any machine may take it, since no trusted list is set.
+    const sent = mesh.requests.at(-1)!;
+    assert.equal(sent.clientRef, `darkroom:${c.id}`);
+    assert.equal(sent.nodes, undefined);
+    assert.ok(sent.expiresInSeconds! > 890 && sent.expiresInSeconds! <= 900, `expires in ${sent.expiresInSeconds} s`);
     assert.equal(c.darkroom.jobId, mesh.last().id);
     assert.equal(c.model, null);
 
@@ -135,6 +142,7 @@ describe('darkroom', () => {
     assert.equal(c.darkroom.seed, 1234);
     assert.equal(c.darkroom.nodeMs, 18_000);
     assert.equal(c.costUsd, 0);
+    // The image came through the mesh's redirect to its bucket, without the key.
     // 1344x768 is 1.75:1, so it is cropped to 16:9.
     assert.deepEqual([c.image.width, c.image.height], [1344, 756]);
     const img = await call(request(c.image.url));
@@ -158,8 +166,9 @@ describe('darkroom', () => {
     assert.equal(c.darkroom.nodeId, null);
   });
 
-  it('works with a mesh that leaves out the lease holder and queue position', async () => {
+  it('works with a mesh that leaves out the lease holder and queue position, and serves images itself', async () => {
     mesh.plain = true;
+    mesh.direct = true;
     await send();
     mesh.lease(mesh.last().id);
     await poll();
@@ -185,6 +194,8 @@ describe('darkroom', () => {
 
     process.env.MESH_TRUSTED_NODES = mesh.nodes.main;
     await send('a second lighthouse');
+    // Only the trusted machine may take it at the mesh; the receipt is still checked in case.
+    assert.deepEqual(mesh.requests.at(-1)!.nodes, [mesh.nodes.main]);
     mesh.lease(mesh.last().id, 'other');
     await mesh.complete(mesh.last().id, { node: 'other' });
     await poll();
