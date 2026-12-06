@@ -19,7 +19,7 @@ import { Effect } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
 import { Api, CurrentVisitor, type ChatForm } from '@dream-study/contract/api';
 import { closestAspect, isAspect, type AspectId } from '@dream-study/contract/aspect';
-import { describeMarks, pointCount, type Marks } from '@dream-study/contract/marks';
+import { describeMarks, pointCount, type Marks, type Region } from '@dream-study/contract/marks';
 import { anyModel } from '@dream-study/contract/models';
 import { getStyle } from '@dream-study/contract/styles';
 import type { ChatChips as ChipsView, ChatMessageView, ChatThread } from '@dream-study/contract/views';
@@ -156,7 +156,7 @@ function agentImage(c: Creation, subject: string | undefined): AgentImage {
     status: c.status,
     ready: c.status === 'done' && !!c.imageId,
     // An edit of a marked area can be redone on the same marks.
-    ...(c.meta?.region ? { marked: { object: c.meta.region.object ?? null } } : {}),
+    ...(c.meta?.region ? { marked: { object: c.meta.region.object ?? null, ...(c.meta.region.erase ? { erase: true } : {}) } } : {}),
   };
 }
 
@@ -363,6 +363,15 @@ function messageSpend(model: ChatChips['model'], photo: boolean, search: SearchS
 }
 
 /** The `marks` field of a form, as JSON; missing is null. */
+/**
+ * The area of an earlier marked edit, to be done again on that edit's own image: the same marks and
+ * what they were on. It is a removal when the plan says so, unless the area must now show words.
+ */
+function redoneRegion(redone: Region, plan: AgentPlan, text: string): Region {
+  const words = markedWords(plan.prompt, text, redone.words ?? []);
+  return { marks: redone.marks, area: redone.area, object: redone.object, words, ...(plan.erase && words.length === 0 ? { erase: true } : {}) };
+}
+
 const readMarksField = (raw: string | undefined) =>
   raw === undefined
     ? Effect.succeed(null)
@@ -705,9 +714,9 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
             const redone = plan.redo && action === 'edit' && !marks && target?.imageId && target.width && target.height ? (target.meta?.region ?? null) : null;
             const region =
               plan.region && marks && action === 'edit'
-                ? { marks, area: plan.region.area, object: plan.region.object, words: plan.region.words }
+                ? { marks, area: plan.region.area, object: plan.region.object, words: plan.region.words, ...(plan.region.erase ? { erase: true } : {}) }
                 : redone
-                  ? { marks: redone.marks, area: redone.area, object: redone.object, words: markedWords(plan.prompt, body.text, redone.words ?? []) }
+                  ? redoneRegion(redone, plan, body.text)
                   : null;
             if (region) used.styleId = 'none';
             // What an edit, or takes of one, would change: the photo sent, one of the visitor's images, or an earlier photo.

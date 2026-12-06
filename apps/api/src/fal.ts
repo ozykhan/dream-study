@@ -135,6 +135,8 @@ export function buildMaskInput(
   modelId: MaskModelId,
   args: { prompt: string; imageUri: string; maskUri: string; width: number; height: number },
 ): Record<string, unknown> {
+  // FLUX Erase takes no prompt. dilate_pixels 0: the app's mask is already grown past the marks.
+  if (modelId === 'flux-erase') return { image_url: args.imageUri, mask_url: args.maskUri, dilate_pixels: 0, output_format: 'jpeg', sync_mode: true };
   if (modelId === 'flux-fill-pro') {
     return {
       prompt: args.prompt,

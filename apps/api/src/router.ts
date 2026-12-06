@@ -12,13 +12,16 @@
 // Edits of a marked area choose between FLUX.1 Fill [pro] and GPT Image 2 with a mask the same
 // way as photo edits, except that the rest of the photo doesn't count: only the marked part is
 // redone, so people, words and objects outside what the prompt asks for are left out (maskSignals).
+// A marked edit that only removes something goes to FLUX Erase, which takes no prompt: asked for
+// "plain cream paper", FLUX.1 Fill [pro] drew a new leaf among the leaves around the mask, and
+// FLUX Erase left paper (evals/results/probe-erase-2026-12-06.json).
 
 import { Effect, Option, Schema, SchemaGetter } from 'effect';
 import { AppConfig } from './config';
 import { UnreadableAnswer } from './errors';
 import { recordedChat } from './llm';
 import { orElse } from './schemas';
-import { anyModel, editModelForTier, maskModelForTier, modelForTier, type AnyModelId, type Tier } from '@dream-study/contract/models';
+import { anyModel, editModelForTier, ERASE_MASK_MODEL, maskModelForTier, modelForTier, type AnyModelId, type Tier } from '@dream-study/contract/models';
 import { checkPromptRules } from './safety';
 import { extractJson, type ChatMessage } from './singular';
 import { annotate } from './tracing';
@@ -239,6 +242,16 @@ export function decide(signals: Signals, source: RouteSource, mode: RouteMode = 
   return { model: fast, source, reason: 'No fiddly objects or groups of people, so the fast model is enough', signals };
 }
 
+/** The decision for a marked edit that only removes what is marked: no prompt, so no signal counts. */
+export function decideErase(signals: Signals, source: RouteSource): RouteDecision {
+  return {
+    model: ERASE_MASK_MODEL,
+    source,
+    reason: 'Only removes what is marked, so the eraser model rebuilds what was behind it, with no prompt',
+    signals: { ...signals, text: [], objects: [] },
+  };
+}
+
 const plain = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 
 /**
@@ -325,17 +338,22 @@ export function mergeSignals(rules: Signals, answer: ClassifierAnswer): Signals 
 export const routePrompt = Effect.fn('routePrompt')(function* (
   prompt: string,
   choice: ModelChoice,
-  /** `words`: for a marked edit, the words the area must show (markedWords). */
-  opts: { classify?: boolean; creationId?: string; mode?: RouteMode; image?: string; words?: readonly string[] } = {},
+  /**
+   * `words`: for a marked edit, the words the area must show (markedWords). `erase`: the marked
+   * edit only removes what is marked. The classifier still runs, as the safety check.
+   */
+  opts: { classify?: boolean; creationId?: string; mode?: RouteMode; image?: string; words?: readonly string[]; erase?: boolean } = {},
 ) {
   const mode = opts.mode ?? 'generate';
+  const erase = mode === 'mask' && opts.erase === true;
   const rulesSafety = checkPromptRules(prompt);
   if (rulesSafety.blocked) return blocked(rulesSafety.reason, 'rules');
 
   // A marked edit is routed by what its area must show, whoever found the signals.
   const counted = (s: Signals) => (mode === 'mask' ? maskSignals(s, prompt, opts.words) : s);
   const rules = ruleSignals(prompt);
-  let decision: RouteDecision = decide(counted(rules), 'rules', mode);
+  const decideFor = (s: Signals, source: RouteSource) => (erase ? decideErase(s, source) : decide(counted(s), source, mode));
+  let decision: RouteDecision = decideFor(rules, 'rules');
 
   if (opts.classify !== false) {
     const image = mode === 'generate' ? undefined : opts.image;
@@ -349,14 +367,15 @@ export const routePrompt = Effect.fn('routePrompt')(function* (
       if (!answer.value.safe) {
         return blocked(answer.value.unsafe_reason?.trim() || 'not allowed here', 'classifier');
       }
-      decision = decide(counted(mergeSignals(rules, answer.value)), 'classifier', mode);
+      decision = decideFor(mergeSignals(rules, answer.value), 'classifier');
     } else {
       decision = { ...decision, reason: `${decision.reason} (rules only: the classifier did not answer)` };
     }
   }
 
   if (choice === 'fast' || choice === 'best') {
-    const model = modelFor(choice, mode);
+    // A removal picked as fast stays on the eraser: it is the fast model for that job.
+    const model = erase && choice === 'fast' ? ERASE_MASK_MODEL : modelFor(choice, mode);
     const autoLabel = anyModel(decision.model)?.label ?? decision.model;
     return routed({
       model,

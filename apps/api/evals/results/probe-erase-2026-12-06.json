@@ -1,0 +1,85 @@
+{
+  "ranAt": "2026-12-06T17:39:11.751Z",
+  "image": "https://dream-study-vercel-proxy.vercel.app/api/images/75872973-bfbd-4c19-ae31-33fbf7a363c2",
+  "size": "1024x1024",
+  "spentUsd": 0.08,
+  "note": "Costs are list prices; fal returns none with an answer.",
+  "checks": [
+    {
+      "name": "FLUX Erase",
+      "ok": true,
+      "ms": 7115,
+      "costUsd": 0.03,
+      "detail": {
+        "endpoint": "fal-ai/flux-pro/v1/erase",
+        "dilatePixels": 0,
+        "crop": "461x461 at 254,155, sent at 992x992",
+        "answeredAt": "992x992",
+        "falMs": 7112,
+        "requestId": "01a24c70-3ca9-7e72-803c-defa3cafaa00",
+        "insideMarksBefore": {
+          "paper": 233.9,
+          "markedPixels": 12361,
+          "faint": 7194,
+          "mid": 3055,
+          "ink": 1307,
+          "inkShare": 0.106,
+          "faintShare": 0.582
+        },
+        "insideMarksAfter": {
+          "paper": 234.1,
+          "markedPixels": 12361,
+          "faint": 1547,
+          "mid": 1226,
+          "ink": 803,
+          "inkShare": 0.065,
+          "faintShare": 0.125
+        },
+        "changedOutsideMask": 0.12,
+        "files": [
+          "evals/results/probe-erase-2026-12-06/erase-3-answer.jpeg",
+          "evals/results/probe-erase-2026-12-06/erase-4-result.jpg",
+          "evals/results/probe-erase-2026-12-06/erase-5-view.jpg"
+        ]
+      }
+    },
+    {
+      "name": "FLUX.1 Fill [pro]",
+      "ok": false,
+      "ms": 12487,
+      "costUsd": 0.05,
+      "detail": {
+        "endpoint": "fal-ai/flux-pro/v1/fill",
+        "prompt": "plain cream paper background. Match the surrounding image: the same style, light, colours and perspective.",
+        "crop": "461x461 at 254,155, sent at 992x992",
+        "answeredAt": "992x992",
+        "falMs": 12487,
+        "requestId": "01a24c70-5626-7d13-a6c3-a577a17aab0e",
+        "insideMarksBefore": {
+          "paper": 233.9,
+          "markedPixels": 12361,
+          "faint": 7194,
+          "mid": 3055,
+          "ink": 1307,
+          "inkShare": 0.106,
+          "faintShare": 0.582
+        },
+        "insideMarksAfter": {
+          "paper": 234.1,
+          "markedPixels": 12361,
+          "faint": 3687,
+          "mid": 3141,
+          "ink": 2528,
+          "inkShare": 0.205,
+          "faintShare": 0.298
+        },
+        "changedOutsideMask": 0.1,
+        "files": [
+          "evals/results/probe-erase-2026-12-06/fill-3-answer.jpeg",
+          "evals/results/probe-erase-2026-12-06/fill-4-result.jpg",
+          "evals/results/probe-erase-2026-12-06/fill-5-view.jpg"
+        ]
+      }
+    }
+  ]
+}

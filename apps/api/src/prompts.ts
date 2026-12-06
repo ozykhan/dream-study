@@ -90,11 +90,15 @@ export function reimagineEditPrompt(originalPrompt: string, critique?: Critique 
   return parts.join(' ');
 }
 
+/** Shown as the prompt sent for a removal: FLUX Erase gets none. */
+export const ERASE_NOTE = 'No prompt: FLUX Erase works from the image and the marked area alone.';
+
 /**
  * The prompt for an edit of a marked area. The agent writes what the area should show; FLUX.1 Fill
  * [pro] takes that as a description of the fill, GPT Image 2 as an instruction about the mask.
  */
 export function maskEditPrompt(model: MaskModelId, area: string): string {
+  if (model === 'flux-erase') return ERASE_NOTE;
   const what = area.trim().replace(/[.\s]+$/, '');
   if (model === 'flux-fill-pro') return `${what}. Match the surrounding image: the same style, light, colours and perspective.`;
   return `Change only the masked area so it shows: ${what}. Keep anything new, and all of its words, fully inside the masked area. Match the rest of the image in style, light, colours and perspective, and leave everything outside the mask exactly as it is.`;

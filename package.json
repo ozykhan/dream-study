@@ -26,6 +26,7 @@
     "mock-singular": "npm run mock-singular -w @dream-study/api",
     "probe": "npm run probe -w @dream-study/api --",
     "probe:marks": "npm run probe:marks -w @dream-study/api --",
+    "probe:erase": "npm run probe:erase -w @dream-study/api --",
     "probe:wording": "npm run probe:wording -w @dream-study/api --",
     "style-thumbs": "npm run style-thumbs -w @dream-study/api --",
     "reimagine-seeds": "npm run reimagine-seeds -w @dream-study/api --",

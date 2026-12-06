@@ -162,7 +162,7 @@ const runEdit = Effect.fn('runEdit')(function* (c: Creation) {
 
 /**
  * An edit of a marked area (regions.ts). The router picks the mask model from the prompt and a
- * small copy of the image. A point that is about the thing under it goes to SAM 3 first, to pick
+ * small copy of the image; an edit that only removes what is marked goes to FLUX Erase, with no prompt. A point that is about the thing under it goes to SAM 3 first, to pick
  * that thing out; when that fails, a circle around the point stands in. Only the marked area of
  * the answer is kept, so the rest of the image stays as it was (one JPEG re-encode aside).
  */
@@ -170,7 +170,7 @@ const runMarkedEdit = Effect.fn('runMarkedEdit')(function* (c: Creation, region:
   const source = yield* loadImageBytes(c.sourceImageId!);
   if (!source) return yield* markFailed(c, 'The image to edit is missing.');
   const preview = yield* previewUri(source);
-  const route = yield* routePrompt(c.prompt, c.requested, { creationId: c.id, mode: 'mask', image: preview, words: region.words });
+  const route = yield* routePrompt(c.prompt, c.requested, { creationId: c.id, mode: 'mask', image: preview, words: region.words, erase: region.erase });
   if (route.blocked) return yield* markBlocked(c, route);
   const model = maskModel(route.model);
   if (!model) return yield* markFailed(c, `The router picked a model this path can't run (${route.model}).`);
