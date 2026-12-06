@@ -163,7 +163,7 @@ const runMarkedEdit = Effect.fn('runMarkedEdit')(function* (c: Creation, region:
   const source = yield* loadImageBytes(c.sourceImageId!);
   if (!source) return yield* markFailed(c, 'The image to edit is missing.');
   const preview = yield* previewUri(source);
-  const route = yield* routePrompt(c.prompt, c.requested, { creationId: c.id, mode: 'mask', image: preview });
+  const route = yield* routePrompt(c.prompt, c.requested, { creationId: c.id, mode: 'mask', image: preview, words: region.words });
   if (route.blocked) return yield* markBlocked(c, route);
   const model = maskModel(route.model);
   if (!model) return yield* markFailed(c, `The router picked a model this path can't run (${route.model}).`);

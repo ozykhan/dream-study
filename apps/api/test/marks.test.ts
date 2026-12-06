@@ -6,12 +6,12 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 import { Schema } from 'effect';
 import sharp from 'sharp';
 import { describeMarks, markShapes, Marks, marksBounds, placeWords, segmentCalls, tidyMarks, type Mark } from '@dream-study/contract/marks';
-import { guessArea, guessObject, cleanObject } from '../src/agent';
+import { agentSystemPrompt, areaOnly, cleanObject, guessArea, guessObject, parseAgentAnswer, planFromAnswer, type AgentContext, type AgentImage } from '../src/agent';
 import { chatMessages, creations, llmCalls } from '../src/db/schema';
 import { buildMaskInput, buildSegmentInput } from '../src/fal';
 import { maskEditPrompt } from '../src/prompts';
 import { CROP_MAX_PIXELS, CROP_MIN_PIXELS, maskBounds, planCrop, traceFrom } from '../src/regions';
-import { decide, maskSignals } from '../src/router';
+import { decide, markedWords, maskSignals } from '../src/router';
 import { waitForJobs } from '../src/runtime';
 import { call, getDb, request, setupApp, unlocked } from './helpers/app';
 import type { MockFal } from './helpers/mock-fal';
@@ -140,6 +140,69 @@ describe('marked edit maths', () => {
     assert.deepEqual(sign.text, ['OPEN']);
     assert.equal(decide(sign, 'classifier', 'mask').model, 'gpt-image-2-mask');
     assert.deepEqual(maskSignals(seen, 'a polished grand piano with its lid open').objects, ['grand piano']);
+  });
+
+  it('keeps only what the marked area shows in a marked edit\'s prompt', () => {
+    // The prompt the real agent wrote on 2026-12-06 for "remove the selected leaf".
+    const real =
+      'Replace the marked spot with plain cream paper matching the surrounding background and soft even daylight, fully erasing the faint grey translucent leaf shape. Keep the branch, the remaining leaves, the open blossom, the black ink line style, the composition and the caption "I brew, therefore I..." unchanged.';
+    assert.equal(areaOnly(real), 'plain cream paper matching the surrounding background and soft even daylight');
+    assert.equal(areaOnly('plain cream paper, keeping the caption "I brew, therefore I am." and everything else unchanged'), 'plain cream paper');
+    assert.equal(areaOnly('Plain cream paper where the leaf was; the caption "I brew, therefore I am." and everything else unchanged.'), 'Plain cream paper where the leaf was');
+    assert.equal(areaOnly('plain cream paper matching the background, with everything else unchanged'), 'plain cream paper matching the background');
+    assert.equal(areaOnly('a wooden sign reading "QUIET MEADOW". Leave the fence as it is.'), 'a wooden sign reading "QUIET MEADOW".');
+    // Descriptions pass as they are, and a prompt that would be cut to nothing is kept whole.
+    for (const p of ['empty sand and gentle waves', 'a small leaf with fine veins, and leaves behind it', 'a castle keep on a hill', 'a small eraser removing pencil marks', 'Keep it empty']) assert.equal(areaOnly(p), p);
+  });
+
+  it('counts words for a marked area only on two signs', () => {
+    const caption = 'I brew, therefore I am.';
+    // The visitor asked for the words, and the prompt has them as text.
+    assert.deepEqual(markedWords('a wooden sign reading "QUIET MEADOW"', 'make the sign say quiet meadow'), ['QUIET MEADOW']);
+    // The agent listed them for the area, and its prompt has them.
+    assert.deepEqual(markedWords(`the caption "${caption}" in serif type`, 'fix the spelling', [`“${caption}”`]), [caption]);
+    // One sign is not enough: a caption the prompt only mentions, or one the agent lists without writing it.
+    assert.deepEqual(markedWords(`plain paper above the caption "${caption}"`, 'remove the selected leaf'), []);
+    assert.deepEqual(markedWords('plain cream paper', 'remove the selected leaf', [caption]), []);
+    // With the area's words known, nothing else is text: not the classifier's view of the image, not a quote in the prompt.
+    const seen = { text: [caption, 'OPEN'], objects: [], people: 0 };
+    assert.deepEqual(maskSignals(seen, `plain paper above the caption "${caption}"`, []).text, []);
+    assert.equal(decide(maskSignals(seen, `plain paper above the caption "${caption}"`, []), 'classifier', 'mask').model, 'flux-fill-pro');
+    assert.deepEqual(maskSignals(seen, 'a sign', ['OPEN LATE']).text, ['OPEN LATE']);
+  });
+
+  it('plans a marked edit from the area alone, and tells the agent to', () => {
+    const fox: AgentImage = { id: 'poster', subject: 'tea branch', prompt: 'A tea branch', styleId: 'none', aspect: '1:1', model: 'FLUX.2 [dev]', status: 'done', ready: true };
+    const ctx: AgentContext = {
+      text: 'remove the selected leaf',
+      chips: { styleId: 'none', aspect: '1:1', model: 'auto' },
+      photo: false,
+      clicked: fox,
+      images: [fox],
+      history: [],
+      edits: 'open',
+      forced: null,
+      leftUsd: 0.4,
+      search: 'off',
+      research: null,
+      marks: { described: 'a brush stroke in the top left', points: 0 },
+    };
+    const plan = planFromAnswer(
+      parseAgentAnswer(JSON.stringify({ action: 'edit', prompt: 'Plain cream paper. Keep the caption "I brew, therefore I..." and everything else unchanged.', area: 'object', object: 'leaf', words: ['I brew, therefore I...'] })),
+      ctx,
+    );
+    assert.equal(plan.prompt, 'Plain cream paper.');
+    assert.deepEqual(plan.region, { area: 'object', object: 'leaf', words: [] });
+    const sign = planFromAnswer(parseAgentAnswer(JSON.stringify({ action: 'edit', prompt: 'a small sign reading "OPEN LATE"', area: 'spot', words: ['OPEN LATE'] })), { ...ctx, text: 'add a sign here' });
+    assert.deepEqual(sign.region, { area: 'spot', object: null, words: ['OPEN LATE'] });
+
+    const marked = agentSystemPrompt(0.4, 'off', true);
+    assert.match(marked, /name nothing outside the area, add no list of what to keep or leave unchanged, and never repeat a caption/);
+    assert.match(marked, /This message is a marked edit: rule 9 says how to write its prompt/);
+    assert.match(marked, /"area": "object", "object": null, "words": \[\]/);
+    assert.doesNotMatch(marked, /what to change, then what must stay as it is/);
+    assert.match(agentSystemPrompt(0.4), /For an edit, write one short instruction: what to change, then what must stay as it is/);
+    assert.doesNotMatch(agentSystemPrompt(0.4), /"words"/);
   });
 
   it('guesses what a message means when the agent does not say', () => {
@@ -328,6 +391,22 @@ describe('marked edits in the chat', () => {
     // The classifier was told that only the marked part is redrawn.
     const asked = mock.chats().filter((x) => JSON.stringify(x.body.messages).includes('You check prompts for an image generator')).at(-1)!;
     assert.match(JSON.stringify(asked.body.messages), /Only a marked part of it is redrawn/);
+  });
+
+  it('cuts a list of what to keep from a marked edit: the caption it names is neither drawn nor counted', async () => {
+    const poster = await say('A branch of tea leaves drawn in ink, with the caption "I brew, therefore I am."');
+    await finished(poster.json.creationId);
+    // The agent's prompt of 2026-12-06, and its caption listed as words for the area too.
+    const r = await say('remove the selected leaf [agent-keeps] [agent-lists-caption]', { targetId: poster.json.creationId, marks: boxMark });
+    const c = await finished(r.json.creationId);
+    assert.equal(c.status, 'done', c.error);
+    assert.equal(c.prompt, 'plain cream paper matching the surrounding background and soft even daylight');
+    assert.equal(c.model.id, 'flux-fill-pro');
+    assert.match(c.routeReason, /Only the marked area changes/);
+    assert.equal(c.costUsd, 0.05);
+    const submit = fal.submits().filter((s) => s.path === '/fal-ai/flux-pro/v1/fill').at(-1)!;
+    assert.equal(submit.body.prompt, 'plain cream paper matching the surrounding background and soft even daylight. Match the surrounding image: the same style, light, colours and perspective.');
+    assert.ok(!fal.submits().some((s) => /I brew|unchanged|leaf shape/.test(String(s.body.prompt)) && s.path !== '/fal-ai/flux-2'));
   });
 
   it('redoes the same marked area when the visitor says the change did not work, instead of redrawing the image', async () => {
