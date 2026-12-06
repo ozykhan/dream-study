@@ -314,6 +314,9 @@ describe('boards on Create', () => {
     // One fixed level: no influence step or palette lock to read.
     assert.doesNotMatch(user.content, /^Influence:/m);
     assert.match(user.content, /^Palette: .+ \(lean on these colours\)$/m);
+    // The codes are there for a route's spec; prompts name colours in words.
+    assert.match(user.content, /^Palette as hex codes, darkest first: #[0-9a-f]{6}.* \(for a route's "spec" only, never in a prompt\)$/m);
+    assert.match(system.content, /Name the board's colours in words in a prompt/);
     assert.match(user.content, /^Pin \(generated\): .*lighthouse/im);
     assert.match(user.content, /^Note: Keep the lamp warm, everything else cold\.$/m);
     // The mock puts the palette in the prompt and says so, like the real agent is asked to.
@@ -321,6 +324,17 @@ describe('boards on Create', () => {
     await waitForJobs();
     const c = (await call(request(`/api/creations/${r.json.creationId}`, { cookies: unlocked() }))).json.creation;
     assert.match(c.prompt, /palette/);
+    // The agent wrote the colours as words; FLUX.2 gets the board's codes next to them, added after routing.
+    assert.doesNotMatch(c.prompt, /color #/);
+    assert.equal(c.model.id, 'flux-2-dev');
+    assert.match(c.finalPrompt, /\(color #[0-9a-f]{6}\)/);
+    const codes = (await getBoard(id)).json.board.palette as string[];
+    assert.ok([...c.finalPrompt.matchAll(/\(color (#[0-9a-f]{6})\)/g)].every((m) => codes.includes(m[1])));
+
+    // A set in the board's thread: each route's spec keeps the board's own codes.
+    const set = await call(request('/api/chat', { body: { text: 'Three directions for a harbour poster', ...chips, thread: String(thread) }, cookies: unlocked() }));
+    assert.deepEqual(set.json.agent.directions[0].spec.palette, codes.slice(0, 5));
+    await waitForJobs();
 
     // A thread without a board gets no brief.
     mock.reset();

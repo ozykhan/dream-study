@@ -11,6 +11,8 @@ export const Signals = Schema.Struct({
   text: Schema.Array(Schema.String),
   objects: Schema.Array(Schema.String),
   people: Schema.Number,
+  /** Fictional characters and brands the prompt names. They do not change the model; the image carries a note. Optional, for reports from before it. */
+  named: Schema.optional(Schema.Array(Schema.String)),
 });
 export type Signals = typeof Signals.Type;
 

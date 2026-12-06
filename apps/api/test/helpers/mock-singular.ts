@@ -35,6 +35,8 @@ export function fakeClassifier(prompt: string) {
     text_to_render: [...new Set(text)],
     specific_objects: /\boud\b/i.test(prompt) ? ['oud'] : /\bbanjo\b/i.test(prompt) ? ['banjo'] : [],
     people: /\bcrowd\b/i.test(prompt) ? 10 : /\bfour friends\b/i.test(prompt) ? 4 : /woman.*\bman\b/i.test(prompt) ? 2 : 0,
+    // A character and a brand the mock can name; everything else has no names.
+    named: [...(/\bmickey mouse\b/i.test(prompt) ? ['Mickey Mouse'] : []), ...(/\bnike\b/i.test(prompt) ? ['Nike'] : [])],
     note: 'mock',
   };
 }
@@ -70,7 +72,11 @@ function mockSubject(text: string): string {
  * one image or a set of three, as takes of the photo when that request came with one.
  * Takes: a set asked for a change (a photo, or a change to the clicked or latest image) is takes of
  * it, each an edit. [agent-look] (or a message that starts "Look at") asks to look at the clicked or
- * latest image, and answers once shown.
+ * latest image, and answers once shown; when the image is an edit and the one it was made from is
+ * shown with it, the answer compares the two.
+ * A set comes with a spec per route (the board's hex codes as its palette when a board is briefed),
+ * and the second route as the one the agent would go with; [agent-no-pick] leaves the pick out.
+ * [agent-ask-again] asks the question about how many even when the state line says it was asked.
  */
 export function fakeAgent(content: string): string {
   let text = content.match(/New message:\n<<<\n([\s\S]*?)\n>>>/)?.[1] ?? content;
@@ -122,12 +128,14 @@ export function fakeAgent(content: string): string {
     '\n```';
 
   if (text.includes('[agent-look]') || /^look at\b/i.test(text.trim())) {
+    if (shownId && /^Shown to you: .*the image that edit was made from/m.test(content)) return answer('answer', { reply: 'I compared the two: the change is there, and nothing else differs.' });
     if (shownId) return answer('answer', { reply: 'I looked at it: the picture came out as a soft gradient.' });
     if (canLook && (clicked ?? latest)) return answer('answer', { reply: 'I can only tell from its prompt.', look: clicked ?? latest });
   }
   // MOCK_ASK_FIRST=1 (for clicking through locally) asks before the first image of every thread, as the real agent is told to.
   const askFirst = process.env.MOCK_ASK_FIRST === '1' && !/\?\s*$/.test(said) && !/\b(one|two|three|four|\d)\b/i.test(said);
-  if (countLine === 'not asked yet' && !forcedSet && !marked && (said.includes('[agent-ask]') || /^(?:some|a few)\s/i.test(said.trim()) || askFirst)) {
+  const asksAgain = said.includes('[agent-ask-again]') && countLine !== '';
+  if ((countLine === 'not asked yet' || asksAgain) && !forcedSet && !marked && (asksAgain || said.includes('[agent-ask]') || /^(?:some|a few)\s/i.test(said.trim()) || askFirst)) {
     return answer('ask', {
       reply: text.includes('[agent-ask-bare]') ? '' : 'One image, or three to compare?',
       options: text.includes('[agent-ask-bare]') ? [] : ['Just one', 'Three to compare'],
@@ -198,6 +206,7 @@ export function fakeAgent(content: string): string {
       reply: 'Three takes: one light, one clear, one bold.',
       suggestions: ['Three bolder takes', 'Try them at 16:9', 'Make them warmer'],
       directions: ways.slice(0, count).map((w) => ({ name: w.name, idea: w.idea, prompt: `${words}, ${w.how}, keep everything else the same${tags ? ` ${tags}` : ''}` })),
+      ...(text.includes('[agent-no-pick]') ? {} : { recommended: 2, why: 'The change is plain to see without taking over.' }),
       ...(photoShown ? { photo: 'a blue test card' } : {}),
     });
   }
@@ -215,18 +224,21 @@ export function fakeAgent(content: string): string {
     const tags = text.match(/\[[^\]]+\]/g)?.filter((m) => !m.startsWith('[agent-') && !/^\[(two|four)\]$/.test(m)).join(' ') ?? '';
     const routes = chosenRoute
       ? [
-          { name: 'Wide scene', idea: 'The whole setting, with room for a headline.', look: 'wide establishing shot' },
-          { name: 'Close detail', idea: 'One texture, close enough to touch.', look: 'macro detail, shallow focus' },
-          { name: 'In use', idea: 'A hand brings it into daily life.', look: 'candid lifestyle moment' },
-          { name: 'From above', idea: 'A calm flat lay.', look: 'top-down flat lay' },
+          { name: 'Wide scene', idea: 'The whole setting, with room for a headline.', look: 'wide establishing shot', palette: ['#E9E2D4', '#8A9A86', '#2F3B33'], light: 'Even daylight', layout: 'Wide, subject small, sky above' },
+          { name: 'Close detail', idea: 'One texture, close enough to touch.', look: 'macro detail, shallow focus', palette: ['#D9C7A8', '#7A5C3E', '#2B2118'], light: 'Soft side light', layout: 'Macro, detail fills the frame' },
+          { name: 'In use', idea: 'A hand brings it into daily life.', look: 'candid lifestyle moment', palette: ['#F2E8DC', '#C98B5E', '#3A2D26'], light: 'Warm window light', layout: 'Hand enters from the right' },
+          { name: 'From above', idea: 'A calm flat lay.', look: 'top-down flat lay', palette: ['#EFEDE8', '#B8B2A6', '#4A4640'], light: 'Flat studio light', layout: 'Top down, objects on a grid' },
         ]
       : [
-          { name: 'Quiet morning', idea: 'Soft light and empty space make it feel calm.', look: 'pale morning light, generous negative space' },
-          { name: 'Bold graphic', idea: 'Flat colour blocks make it read from across the street.', look: 'flat colour blocks, hard shadows' },
-          { name: 'Night market', idea: 'Warm lamps and a crowd make it feel alive.', look: 'warm lantern light, busy street at night' },
-          { name: 'Paper cut', idea: 'Layered paper makes it feel handmade.', look: 'layered cut paper, soft studio light' },
+          { name: 'Quiet morning', idea: 'Soft light and empty space make it feel calm.', look: 'pale morning light, generous negative space', palette: ['#F4EFE6', '#CFDAD3', '#8FA89B', '#2F3B33'], light: 'Pale morning light, soft shadows', layout: 'Subject low, empty space above' },
+          { name: 'Bold graphic', idea: 'Flat colour blocks make it read from across the street.', look: 'flat colour blocks, hard shadows', palette: ['#E4572E', '#F2C14E', '#1B1B1E', '#F7F3E8'], light: 'Hard noon sun, sharp shadows', layout: 'Centred, three flat colour blocks' },
+          { name: 'Night market', idea: 'Warm lamps and a crowd make it feel alive.', look: 'warm lantern light, busy street at night', palette: ['#1A1423', '#C8553D', '#F2A65A', '#EDE3D0'], light: 'Warm lantern glow at night', layout: 'Busy street, subject in the foreground' },
+          { name: 'Paper cut', idea: 'Layered paper makes it feel handmade.', look: 'layered cut paper, soft studio light', palette: ['#F6E7CB', '#DD9F6E', '#7A9E7E', '#3D405B'], light: 'Soft studio light, paper shadows', layout: 'Layers stacked front to back' },
         ];
     const paletteLine = content.match(/^Palette: ([^(\n]+?) \(lean on/m)?.[1] ?? null;
+    // With a board, a route's spec keeps the board's own codes.
+    const boardCodes = content.match(/^Palette as hex codes, darkest first: ([^(\n]+?) \(for a route/m)?.[1]?.split(/,\s*/) ?? null;
+    const type = [...text.matchAll(/"([^"]+)"/g)].length > 0 ? 'Bold sans capitals' : 'none';
     return answer('directions', {
       reply: chosenRoute ? `Three frames of ${chosenRoute}.` : 'Three routes: one calm, one graphic, one busy.',
       suggestions: ['Three bolder routes', 'Try them at 16:9', 'Make them warmer'],
@@ -234,7 +246,9 @@ export function fakeAgent(content: string): string {
         name: r.name,
         idea: r.idea,
         prompt: `${subject}, ${r.look}${text.includes('[agent-unsafe-route]') && i === 1 ? ', nude figure study' : ''}${chosenRoute ? `, in the route ${chosenRoute}` : ''}${paletteLine ? `, ${paletteLine} palette` : ''}${tags ? ` ${tags}` : ''}`,
+        ...(text.includes('[agent-no-spec]') ? {} : { spec: { palette: boardCodes ?? r.palette, light: r.light, composition: r.layout, type } }),
       })),
+      ...(text.includes('[agent-no-pick]') ? {} : { recommended: 2, why: `${routes[1].name} reads fastest for this brief.` }),
     });
   }
   // The routes of the latest set by name: a message that is just one of the names answers "Which one should change?".

@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { Effect } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
 import { Api, CurrentVisitor, type PhotoEditForm } from '@dream-study/contract/api';
+import { isAspect } from '@dream-study/contract/aspect';
 import { checkPrompt, createCreation, photosEnabled, spendFor } from '../actions';
 import { budget, checkLimits } from '../budget';
 import { query } from '../db';
@@ -96,7 +97,7 @@ export const CreationsHandlers = HttpApiBuilder.group(Api, 'creations', (handler
           Effect.gen(function* () {
             yield* checkPrompt(payload.prompt);
             if ((yield* budget()).messages.leftUsd < 0.01) return yield* refuse(429, 'budget', "Today's budget for the chat model is used up. It resets at 00:00 UTC.");
-            const out = yield* enhancePrompt(payload.prompt).pipe(
+            const out = yield* enhancePrompt(payload.prompt, payload.aspect && isAspect(payload.aspect) ? payload.aspect : null).pipe(
               Effect.mapError((err) => refuse(502, 'enhance_failed', err._tag === 'SingularError' ? err.message : 'Enhance is not available right now.')),
             );
             return { prompt: out.prompt };

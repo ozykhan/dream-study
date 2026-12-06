@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { namedNote } from '@dream-study/contract/format';
 import { formatSeconds } from '@dream-study/contract/models';
 import { IDEAS } from '@dream-study/contract/presets';
 import { settingsChanges } from '@dream-study/contract/settings-reply';
@@ -216,6 +217,7 @@ function ImageTurn(props: {
             )}
           </div>
           {c.routeReason && <span className="turn-why">{c.routeReason}.</span>}
+          {namedNote(c.named) && <span className="turn-why turn-named">{namedNote(c.named)}</span>}
           {(c.status === 'failed' || c.status === 'blocked') && c.error && <span className="turn-why turn-error">{c.error}</span>}
           {c.finalPrompt && (
             <details className="turn-prompt">
@@ -265,13 +267,44 @@ function RouteCard(props: {
       <div className="route-body">
         <span className="route-n">
           {props.take ? 'Take' : 'Route'} {props.n}
+          {d.recommended && <span className="route-rec">Recommended</span>}
         </span>
         <h3 className="route-name">{d.name}</h3>
         {d.idea && <p className="route-idea">{d.idea}</p>}
+        {d.recommended && d.why && <p className="route-rec-why">{d.why}</p>}
+        {d.spec && (
+          <dl className="route-spec">
+            {d.spec.palette.length > 0 && (
+              <div className="route-spec-row">
+                <dt>Palette</dt>
+                <dd className="route-swatches">
+                  {d.spec.palette.map((hex) => (
+                    <span key={hex} className="route-swatch" style={{ background: hex }} title={hex} aria-label={hex} role="img" />
+                  ))}
+                </dd>
+              </div>
+            )}
+            {(
+              [
+                ['Light', d.spec.light],
+                ['Layout', d.spec.composition],
+                ['Type', d.spec.type],
+              ] as const
+            ).map(([label, value]) =>
+              value ? (
+                <div key={label} className="route-spec-row">
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ) : null,
+            )}
+          </dl>
+        )}
         <div className="turn-facts">
           <ModelPill c={c} />
           {done && c.renderMs != null && <span className="turn-numbers">{formatSeconds(c.renderMs)}</span>}
         </div>
+        {namedNote(c.named) && <span className="turn-why turn-named">{namedNote(c.named)}</span>}
         {(c.status === 'failed' || c.status === 'blocked') && c.error && <span className="turn-why turn-error">{c.error}</span>}
         {c.finalPrompt && (
           <details className="turn-prompt">

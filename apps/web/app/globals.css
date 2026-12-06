@@ -2659,6 +2659,10 @@ html[data-rail-closed] .rail {
 .turn-error {
   color: var(--danger);
 }
+/* The prompt names a character or a brand: made anyway, with a line to check the rights. */
+.turn-named {
+  color: var(--muted);
+}
 .turn-prompt summary {
   width: fit-content;
   display: inline-flex;
@@ -2784,6 +2788,67 @@ html[data-rail-closed] .rail {
   display: block;
   margin-top: 8px;
   color: var(--faint);
+}
+/* The route the agent would go with: a small mark by its number, and why in one line. */
+.route-n {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.route-rec {
+  padding: 1px 7px;
+  border: 1px solid rgb(108 60 233 / 0.45);
+  border-radius: 999px;
+  font-size: 10.5px;
+  line-height: 15px;
+  color: var(--accent-ink);
+}
+.route-rec-why {
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--accent-ink);
+}
+/* The route at a glance: its colours, light, layout and lettering. */
+.route-spec {
+  width: 100%;
+  margin: 0;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.route-spec-row {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+}
+.route-spec dt {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 17px;
+  color: var(--faint);
+}
+.route-spec dd {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 17px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.route-swatches {
+  display: flex;
+  gap: 5px;
+  align-self: center;
+}
+.route-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
 }
 .route-go,
 .route-chosen {

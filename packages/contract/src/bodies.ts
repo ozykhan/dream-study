@@ -41,7 +41,8 @@ export const LabBody = Schema.Struct({
   aspect,
 });
 
-export const EnhanceBody = Schema.Struct({ prompt });
+/** `aspect` is the shape the image will have, so the rewrite composes for it. Optional, for pages from before it. */
+export const EnhanceBody = Schema.Struct({ prompt, aspect: Schema.optional(Schema.String) });
 
 /** A Darkroom image: a prompt and one of the shapes the mesh makes. */
 export const DarkroomBody = Schema.Struct({

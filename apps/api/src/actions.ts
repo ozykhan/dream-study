@@ -23,7 +23,7 @@ import {
 } from '@dream-study/contract/models';
 import { segmentCalls, type Region } from '@dream-study/contract/marks';
 import { getPreset } from '@dream-study/contract/presets';
-import { reimagineEditPrompt } from './prompts';
+import { reimagineEditPrompt, type PaletteColour } from './prompts';
 import { runCreation } from './render';
 import { routePrompt } from './router';
 import { blockedMessage, checkPromptRules } from './safety';
@@ -110,6 +110,8 @@ type CreateInput = {
   region?: Region | null;
   /** The visitor's language, for the reason line under the image. */
   lang?: Lang;
+  /** The colours of the thread's moodboard, kept with the creation for models that read hex codes. */
+  palette?: PaletteColour[] | null;
 };
 
 /** Checks, then queues one render. The router and the render run in the background. Returns the creation's id. */
@@ -122,6 +124,8 @@ export const createCreation = Effect.fn('createCreation')(function* (input: Crea
   const estimateUsd = estimateFor(input.choice, edit, marked);
   yield* checkLimits({ visitorId: who.visitorId, ip: who.ip, spend: spendFor(input.choice, edit, marked), images: 1 });
 
+  // Only a new image takes the board's colours as codes: an edit keeps the colours of what it edits.
+  const palette = !edit && input.palette && input.palette.length > 0 ? input.palette.slice(0, 8) : null;
   const id = randomUUID();
   yield* query((db) =>
     db.insert(creations).values({
@@ -139,7 +143,10 @@ export const createCreation = Effect.fn('createCreation')(function* (input: Crea
       sourceImageId: input.sourceImageId ?? null,
       status: 'routing',
       estimateUsd,
-      meta: region || input.lang === 'tr' ? { ...(region ? { region } : {}), ...(input.lang === 'tr' ? { lang: 'tr' as const } : {}) } : null,
+      meta:
+        region || input.lang === 'tr' || palette
+          ? { ...(region ? { region } : {}), ...(input.lang === 'tr' ? { lang: 'tr' as const } : {}), ...(palette ? { palette } : {}) }
+          : null,
     }),
   );
   yield* startRender(id);

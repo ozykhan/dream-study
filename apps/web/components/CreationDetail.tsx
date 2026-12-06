@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { formatWhen } from '@dream-study/contract/format';
+import { formatWhen, namedNote } from '@dream-study/contract/format';
 import { formatSeconds, formatUsd } from '@dream-study/contract/models';
 import type { CreationView } from '@dream-study/contract/views';
 import { AddToAlbum } from './AddToAlbum';
@@ -88,6 +88,7 @@ export function CreationDetail({ initial }: { initial: CreationView }) {
           <dd>{formatWhen(c.createdAt)}</dd>
         </dl>
         {c.notes.length > 0 && <p className="hint-faint">{c.notes.join('. ')}.</p>}
+        {namedNote(c.named) && <p className="hint-faint">{namedNote(c.named)}</p>}
         {c.finalPrompt !== c.prompt && (
           <details>
             <summary className="hint">Prompt sent to the model</summary>
