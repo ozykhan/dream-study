@@ -11,6 +11,7 @@ import { chatMessages, creations, llmCalls } from '../src/db/schema';
 import { buildMaskInput, buildSegmentInput } from '../src/fal';
 import { maskEditPrompt } from '../src/prompts';
 import { CROP_MAX_PIXELS, CROP_MIN_PIXELS, maskBounds, planCrop, traceFrom } from '../src/regions';
+import { decide, maskSignals } from '../src/router';
 import { waitForJobs } from '../src/runtime';
 import { call, getDb, request, setupApp, unlocked } from './helpers/app';
 import type { MockFal } from './helpers/mock-fal';
@@ -125,6 +126,20 @@ describe('marked edit maths', () => {
     assert.equal(gpt.mask_image_url, undefined);
     assert.equal(gpt.quality, 'medium');
     assert.deepEqual(buildSegmentInput({ imageUri: 'data:i', x: 10.6, y: 20.2, object: 'hand' }).point_prompts, [{ x: 11, y: 20, label: 1, object_id: 1 }]);
+  });
+
+  it('counts only what the prompt asks for when routing a marked edit', () => {
+    const seen = { text: ['I brew, therefore I am.', 'OPEN'], objects: ['oud', 'grand piano'], people: 2 };
+    // Words and objects the classifier saw elsewhere in the image drop out; the fast model fills the area.
+    const removal = maskSignals(seen, 'blank cream paper, matching the background');
+    assert.deepEqual(removal.text, []);
+    assert.deepEqual(removal.objects, []);
+    assert.equal(decide(removal, 'classifier', 'mask').model, 'flux-fill-pro');
+    // What the prompt itself asks for still counts.
+    const sign = maskSignals(seen, 'a wooden sign that reads "open" above the door');
+    assert.deepEqual(sign.text, ['OPEN']);
+    assert.equal(decide(sign, 'classifier', 'mask').model, 'gpt-image-2-mask');
+    assert.deepEqual(maskSignals(seen, 'a polished grand piano with its lid open').objects, ['grand piano']);
   });
 
   it('guesses what a message means when the agent does not say', () => {
@@ -292,6 +307,27 @@ describe('marked edits in the chat', () => {
     const size = submit.body.image_size as { width: number; height: number };
     assert.equal(size.width % 16, 0);
     assert.ok(size.width * size.height >= 655_360);
+  });
+
+  it('does not count words elsewhere in the image: removing a leaf above a caption stays on FLUX.1 Fill [pro]', async () => {
+    const { defaultChat } = await import('./helpers/mock-singular');
+    const poster = await say('A branch of tea leaves drawn in ink, with the caption "I brew, therefore I am."');
+    await finished(poster.json.creationId);
+    // The classifier sees the whole image and reports its caption, as the real one did on 2026-12-06.
+    mock.onChat((body) => {
+      const messages = body.messages as Array<{ role: string; content: unknown }>;
+      if (!String(messages[0].content).includes('You check prompts for an image generator')) return defaultChat(body);
+      const answer = { safe: true, unsafe_reason: null, text_to_render: ['I brew, therefore I am.'], specific_objects: ['oud'], people: 0, named: [], note: 'mock' };
+      return { status: 200, body: { choices: [{ message: { role: 'assistant', content: JSON.stringify(answer) }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 10 } } };
+    });
+    const r = await say('Remove this leaf', { targetId: poster.json.creationId, marks: boxMark });
+    const c = await finished(r.json.creationId);
+    assert.equal(c.status, 'done', c.error);
+    assert.equal(c.model.id, 'flux-fill-pro');
+    assert.match(c.routeReason, /Only the marked area changes/);
+    // The classifier was told that only the marked part is redrawn.
+    const asked = mock.chats().filter((x) => JSON.stringify(x.body.messages).includes('You check prompts for an image generator')).at(-1)!;
+    assert.match(JSON.stringify(asked.body.messages), /Only a marked part of it is redrawn/);
   });
 
   it('marks an attached photo too, sent as JSON in the form', async () => {
