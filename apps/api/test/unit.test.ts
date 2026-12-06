@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { Effect } from 'effect';
 import sharp from 'sharp';
 import { accessToken } from '../src/access';
-import { agentMessages, agentSystemPrompt, alternativeFromReply, answersQuestion, cleanDirections, cleanHex, cleanSpec, cleanSubject, fallbackPlan, parseAgentAnswer, planFromAnswer, readsAsChange, styleNamedIn, type AgentContext, type AgentImage } from '../src/agent';
+import { AGENT_MAX_TOKENS, AGENT_TIMEOUT_MS, agentMessages, agentSystemPrompt, alternativeFromReply, answersQuestion, briefOfSet, cleanDirections, cleanHex, cleanSpec, cleanSubject, fallbackPlan, parseAgentAnswer, planFromAnswer, readsAsChange, styleNamedIn, type AgentContext, type AgentImage } from '../src/agent';
 import { cropBox, planSize } from '@dream-study/contract/aspect';
 import { CritiqueUnreadable, parseCritique } from '../src/critic';
 import { scoreText } from '../src/evals';
@@ -16,7 +16,7 @@ import { promptForModel, reimagineEditPrompt, withHexCodes } from '../src/prompt
 import { REWRITE_RULES, shapeLine } from '../src/enhance';
 import { namedNote } from '@dream-study/contract/format';
 import { checkPromptRules } from '../src/safety';
-import { extractJson } from '../src/singular';
+import { extractCutJson, extractJson } from '../src/singular';
 import { applyStyle } from '@dream-study/contract/styles';
 import { PRESETS } from '@dream-study/contract/presets';
 
@@ -649,6 +649,59 @@ describe('chat agent answers', () => {
     assert.match(system, /The spec must agree with the prompt/);
     // With a board, prompts name colours in words and the codes are for the spec.
     assert.match(agentSystemPrompt(0.4, 'off', false, true), /its hex codes are for a route's "spec" palette only/);
+  });
+
+  it('keeps the routes that arrived whole when the answer is cut off at the token limit', () => {
+    const route = (name: string) => ({ name, idea: `${name} idea.`, prompt: `A tea shop poster, ${name.toLowerCase()}`, spec: { palette: ['#1f3a2e', '#f4ead5'], light: 'Soft', composition: 'Centred', type: 'none' } });
+    const whole = JSON.stringify({ action: 'directions', prompt: '', target: null, settings: {}, reply: 'Three routes.', alternative: null, suggestions: ['Go bolder'], directions: [route('Ink wash'), route('Colour blocks'), route('Rainy window')], recommended: 2, why: 'Reads fastest.' });
+    // Cut in the third route's prompt: the first two are kept, with their specs; the pick and the rest after the cut are gone.
+    const cut = whole.slice(0, whole.indexOf('Rainy window') + 40);
+    const kept = planFromAnswer(parseAgentAnswer(cut, 'length'), ctx({ images: [] }));
+    assert.equal(kept.action, 'directions');
+    assert.deepEqual(kept.directions.map((d) => d.name), ['Ink wash', 'Colour blocks']);
+    assert.deepEqual(kept.directions[1].spec?.palette, ['#1f3a2e', '#f4ead5']);
+    assert.equal(kept.reply, 'Three routes.');
+    assert.equal(kept.recommended, null);
+    assert.equal(kept.fallback, false);
+    // Cut inside the third route's spec, after its prompt: all three are kept.
+    const late = planFromAnswer(parseAgentAnswer(whole.slice(0, whole.lastIndexOf('"light"')), 'length'), ctx({ images: [] }));
+    assert.deepEqual(late.directions.map((d) => d.name), ['Ink wash', 'Colour blocks', 'Rainy window']);
+    assert.deepEqual(late.directions[2].spec, { palette: ['#1f3a2e', '#f4ead5'], light: '', composition: '', type: '' });
+    // Inside a code fence that never closed, too.
+    assert.equal(parseAgentAnswer('Here you go:\n```json\n' + cut, 'length').directions.length, 2);
+    // Cut before any route arrived whole, or not cut at all: unreadable, so the visitor's own words go through.
+    assert.throws(() => parseAgentAnswer(whole.slice(0, whole.indexOf('Ink wash') + 30), 'length'), /unreadable agent answer/);
+    assert.throws(() => parseAgentAnswer(cut, 'stop'), /unreadable agent answer/);
+    assert.throws(() => parseAgentAnswer(cut), /unreadable agent answer/);
+    // One image cut after its prompt is still that image; cut inside the prompt it is not.
+    const one = '{"action": "create", "prompt": "A red fox in tall grass", "target": null, "settings": {}, "reply": "On it", "sugg';
+    assert.equal(parseAgentAnswer(one, 'length').prompt, 'A red fox in tall grass');
+    assert.throws(() => parseAgentAnswer('{"action": "create", "prompt": "A red fox in ta', 'length'), /unreadable agent answer/);
+    assert.throws(() => parseAgentAnswer('{"action": "create", "settings": {}, "prompt": "A red fox in ta', 'length'), /unreadable agent answer/);
+
+    assert.deepEqual(extractCutJson('{"a": [1, {"b": "x } ] \\" y"}, {"c": 2'), { a: [1, { b: 'x } ] " y' }] });
+    assert.deepEqual(extractCutJson('{"a": {"b": 1}} trailing'), { a: { b: 1 } });
+    assert.throws(() => extractCutJson('{"a": "never closes'), /nothing complete/);
+    assert.throws(() => extractCutJson('no json here'), /no JSON object/);
+    // Room for a set of four with specs, and time for the model to write it.
+    assert.ok(AGENT_MAX_TOKENS >= 4000);
+    assert.ok(AGENT_TIMEOUT_MS >= 45_000);
+  });
+
+  it('makes one image of the brief, not of the words, when a set falls back', () => {
+    assert.equal(briefOfSet('Three directions for a tea shop poster'), 'a tea shop poster');
+    assert.equal(briefOfSet('give me 4 different options for a logo of a fox'), 'a logo of a fox');
+    assert.equal(briefOfSet('Show me a few routes on a jazz night flyer'), 'a jazz night flyer');
+    assert.equal(briefOfSet('directions for a hiking map'), 'a hiking map');
+    // Not a request for a set: left alone.
+    assert.equal(briefOfSet('A signpost with three directions'), 'A signpost with three directions');
+    assert.equal(briefOfSet('three options'), 'three options');
+    const p = fallbackPlan(ctx({ text: 'Three directions for a tea shop poster', images: [] }));
+    assert.equal(p.action, 'create');
+    assert.equal(p.prompt, 'a tea shop poster');
+    assert.equal(p.fallback, true);
+    // A change keeps the visitor's words.
+    assert.equal(fallbackPlan(ctx({ text: 'make three versions of it warmer', clicked: image('fox') })).prompt, 'make three versions of it warmer');
   });
 
   it('takes one image when the question about how many is asked again or left unanswered', () => {

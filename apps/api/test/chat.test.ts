@@ -738,6 +738,25 @@ describe('directions', () => {
     assert.equal(fal.submits().length, 2);
   });
 
+  it('renders the routes that arrived whole when the agent answer is cut off at the token limit', async () => {
+    const { fakeAgent: answerOf, defaultChat } = await import('./helpers/mock-singular');
+    mock.onChat((body) => {
+      const messages = body.messages as Array<{ role: string; content: unknown }>;
+      if (!String(messages[0].content).includes('You are the image agent')) return defaultChat(body);
+      const full = answerOf(String(messages[1].content)).replace(/^[^{]*/, '');
+      // Cut in the third route's prompt, as a real answer was on 2026-12-06.
+      const content = full.slice(0, full.indexOf('"Night market"') + 80);
+      return { status: 200, body: { choices: [{ message: { role: 'assistant', content }, finish_reason: 'length' }], usage: { prompt_tokens: 3000, completion_tokens: 4000 } } };
+    });
+    const r = await say('Three directions for a poster of a tea shop');
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    assert.deepEqual(r.json.agent.directions.map((d: { name: string }) => d.name), ['Quiet morning', 'Bold graphic']);
+    assert.ok(r.json.agent.directions[0].spec);
+    assert.equal(r.json.agent.text, 'Three routes: one calm, one graphic, one busy.');
+    await waitForJobs();
+    assert.equal(fal.submits().length, 2);
+  });
+
   it('shows a set without a spec or a pick when the agent gives none', async () => {
     const r = await say('Three directions for a tea shop poster [agent-no-spec] [agent-no-pick]');
     assert.equal(r.json.agent.directions.length, 3);

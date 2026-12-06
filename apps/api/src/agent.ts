@@ -50,23 +50,30 @@ import { answerLang, HOW_MANY, reply as replyIn, type Lang } from './lang';
 import { recordedChat } from './llm';
 import { orElse } from './schemas';
 import type { Research, SearchState } from './search';
-import { extractJson, type ChatMessage } from './singular';
+import { extractCutJson, extractJson, type ChatMessage } from './singular';
 
 /**
  * An agent call is about 3,000 tokens in and 300 out (about $0.0005 on Haiku 5.5), and at most
- * 2,000 out (about $0.0012); the caps count it at this, rounded up.
+ * 4,000 out (about $0.0022); the caps count it at this, rounded up.
  */
-export const AGENT_ESTIMATE_USD = 0.002;
+export const AGENT_ESTIMATE_USD = 0.003;
 
 /**
  * Room for the answer and whatever the model writes before it. On Singular, Haiku 5.5 can spend
  * hundreds of tokens before the JSON: at 600 a real call was cut off (2026-12-04), and an answer
  * cut off at the limit has no closing brace.
  */
-export const AGENT_MAX_TOKENS = 2000;
+export const AGENT_MAX_TOKENS = 4000;
+// 2,000 was enough until 2026-12-06: a set of three routes with their specs was cut off there
+// after 17.9 s (a set without specs had taken 17.8 s the day before, so it was already close),
+// and the visitor got one image of their raw words. An answer that is still cut keeps the routes
+// that arrived whole (parseAgentAnswer).
 
-/** A real agent call took over 15 s, the default for chat calls (2026-12-04). */
-export const AGENT_TIMEOUT_MS = 30_000;
+/**
+ * A real agent call took over 15 s, the default for chat calls (2026-12-04), and 2,000 tokens out
+ * took 17.9 s (2026-12-06), so a full answer can pass 30 s.
+ */
+export const AGENT_TIMEOUT_MS = 45_000;
 
 /** How many earlier messages the agent sees. */
 export const AGENT_HISTORY = 12;
@@ -286,10 +293,31 @@ function withSettingKeys(json: unknown): unknown {
 }
 
 /** Reads the agent's answer. Throws UnreadableAnswer if it is not the JSON asked for. */
+/**
+ * What can be kept of an answer cut off at the token limit, or null: the routes of a set that
+ * arrived whole, or an answer whose own field (the prompt, the reply) had already closed.
+ */
+function cutAgentAnswer(text: string): AgentAnswer | null {
+  try {
+    const answer = decodeAgentAnswer(withSettingKeys(extractCutJson(text)));
+    const usable =
+      answer.action === 'directions'
+        ? answer.directions.some((d) => d.prompt.trim().length >= 3)
+        : answer.action === 'create' || answer.action === 'edit'
+          ? answer.prompt.trim().length >= 3
+          : answer.action === 'settings' || answer.reply.trim().length > 0;
+    return usable ? answer : null;
+  } catch {
+    return null;
+  }
+}
+
 export function parseAgentAnswer(text: string, finishReason: string | null = null): AgentAnswer {
   try {
     return decodeAgentAnswer(withSettingKeys(extractJson(text)));
   } catch (err) {
+    const kept = finishReason === 'length' ? cutAgentAnswer(text) : null;
+    if (kept) return kept;
     const head = text.slice(0, 300).replace(/\s+/g, ' ');
     throw new UnreadableAnswer({ message: `unreadable agent answer: ${String((err as Error)?.message ?? err).slice(0, 200)}`, finishReason, head });
   }
@@ -712,6 +740,18 @@ export const readsAsChange = (text: string): boolean => CHANGE_WORDS.test(text) 
  * so does a message that reads as a change (readsAsChange) in a thread with an image: an edit of
  * the latest one. Otherwise it is a new image.
  */
+/**
+ * The brief inside a request for a set: "Three directions for a tea shop poster" is "a tea shop
+ * poster". Sent whole to an image model, the request came back as a poster with three panels
+ * headed "DIRECTION:" (2026-12-06). Anything else comes back as it is.
+ */
+export function briefOfSet(text: string): string {
+  const m = text
+    .trim()
+    .match(/^(?:(?:please\s+)?(?:give|show|make|get)\s+me\s+|i(?:'d| would)?\s+(?:like|want)\s+)?(?:(?:two|three|four|a few|some|several|\d)\s+)?(?:different\s+|more\s+)?(?:directions|routes|options|concepts|takes|variations|versions)\s+(?:for|of|on)\s+(.{3,})$/is);
+  return m ? m[1].trim() : text;
+}
+
 export function fallbackPlan(ctx: AgentContext): AgentPlan {
   const lang = ctx.lang ?? 'en';
   if (ctx.marks) {
@@ -734,15 +774,17 @@ export function fallbackPlan(ctx: AgentContext): AgentPlan {
   const edit = ctx.photo || !!target;
   // A new image in a thread with a board keeps at least the board's colours.
   const hint = !edit && ctx.board ? paletteHint(ctx.board) : null;
+  // One image of a request for a set is an image of its brief, not of the words "three directions".
+  const words = edit ? ctx.text : briefOfSet(ctx.text);
   return {
     action: edit ? 'edit' : 'create',
-    prompt: hint ? `${ctx.text}, ${hint}` : ctx.text,
+    prompt: hint ? `${words}, ${hint}` : words,
     targetId: target?.id ?? null,
     named: {},
     reply: replyIn(target ? 'fallbackEdit' : 'fallback', lang),
     alternative: null,
     suggestions: [],
-    subject: target ? target.subject : subjectFromPrompt(ctx.text),
+    subject: target ? target.subject : subjectFromPrompt(words),
     fallback: true,
     search: null,
     region: null,
@@ -779,6 +821,12 @@ const SEARCH_RULES: Record<SearchMode, string> = {
 /** The extra rule for a message with marks on the image. */
 const MARK_RULE = `
 9. Marked area: the visitor marked part of the image (described above the message), so the action is "edit" and only that area changes. Write "prompt" as a short description of what the marked area should show after the change, fitting the rest of the image, such as "a relaxed human hand with five fingers resting on the table" or "a small red kite high in the sky". To remove something, describe what should be there instead, such as "empty sand and gentle waves". Put "object" in "area" when the message is about the thing at the marks (fix, remove, recolour or replace it), or "spot" when it adds something new there. With "object", name that thing in one or two words in "object", such as "hand" or "shirt"; otherwise leave "object" null. Ignore style and aspect ratio for a marked edit.`;
+
+/**
+ * How an edit instruction is written. The makers' own edit rewriters (FLUX.2, Qwen, HunyuanImage)
+ * all name what stays, because an edit model told only what to change is free to change the rest.
+ */
+export const EDIT_RULE = 'write one short instruction: what to change, then in a few words what must stay as it is, such as the face, the pose, the framing and the light.';
 
 /** How to write a set of directions. */
 const DIRECTIONS_RULE = `
@@ -834,7 +882,7 @@ Language: write "reply" and "suggestions" in the language of the visitor's messa
 
 Rules:
 1. Act on your best guess and never ask for confirmation: the only question you may ask is the one rule 13 names. When a message could be a new image or an edit (such as "a dog on the beach" after a lighthouse), pick the likelier reading, say in the reply what you did, and put the other reading in "alternative" as the bare word "edit" or "create". Never ask which image the visitor means or ask them to send a photo again: pick the likeliest image or photo from the conversation.
-2. Write the prompt like this. ${REWRITE_RULES} Compose for the aspect ratio in Chips: spread a wide image sideways, stack a tall one. For an edit, write one short instruction: what to change, then in a few words what must stay as it is, such as the face, the pose, the framing and the light.
+2. Write the prompt like this. ${REWRITE_RULES} Compose for the aspect ratio in Chips: spread a wide image sideways, stack a tall one. For an edit, ${EDIT_RULE}
 3. Settings: put in "settings" only what this message names, under exactly these keys: "styleId" (a style id from the list), "aspect" (a ratio from the list) and "model" (auto, fast or best). For example {"aspect": "16:9"} or {"styleId": "watercolor", "model": "best"}. Leave out everything it does not name; the chips hold the rest. A style asked for in words ("in watercolour", "pixel art style") goes in "styleId", not in the prompt, because the app adds the style to the prompt itself. When the message names a loose look (such as "cartoon") and the chips already hold a style that fits it (such as anime or comic), keep the chips' style. Never say a setting changed unless you put it in "settings".
 4. Models: "auto" leaves the choice to routing, "fast" always uses ${fast.label} and "best" always uses ${best.label}. Never pick a model yourself and never say which model an image will use. Routing decides and each image says why.
 5. Scope: images, styles, models, costs and this app only. Anything else gets one polite sentence and action "answer".
@@ -953,6 +1001,10 @@ export function researchLines(r: Research): string[] {
 export const runAgent = Effect.fn('runAgent')(function* (ctx: AgentContext) {
   const { routerModel } = yield* AppConfig.pipe(Effect.orDie);
   const out = yield* recordedChat('agent', { model: routerModel, maxTokens: AGENT_MAX_TOKENS, temperature: 0.3, timeoutMs: AGENT_TIMEOUT_MS, messages: agentMessages(ctx) });
+  // One line per call, so a slow or cut-off answer can be told from the deploy log.
+  yield* out.finishReason === 'length'
+    ? Effect.logWarning(`agent answer cut off at ${out.completionTokens} tokens after ${out.ms} ms; keeping what arrived whole`)
+    : Effect.logInfo(`agent call: ${out.promptTokens} tokens in, ${out.completionTokens} out, ${out.ms} ms`);
   const answer = yield* Effect.try({ try: () => parseAgentAnswer(out.text, out.finishReason), catch: (err) => err as UnreadableAnswer });
   return planFromAnswer(answer, ctx);
 });

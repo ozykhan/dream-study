@@ -128,6 +128,46 @@ export class Singular extends Context.Service<
 }
 
 /** Pulls the first JSON object out of a model's answer (it may wrap it in prose or a code fence). Throws if there is none. */
+/**
+ * The JSON object in an answer that was cut off at the token limit: everything up to the last
+ * object or list that closed, with what was still open closed after it. A list cut in its third
+ * entry keeps the first two. Throws when nothing complete is left.
+ */
+export function extractCutJson(text: string): unknown {
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*)$/i);
+  const candidate = fenced ? fenced[1] : text;
+  const start = candidate.indexOf('{');
+  if (start === -1) throw new Error('no JSON object in the answer');
+  // What is open at each point, as the brackets that would close it, and every place something closed.
+  const open: string[] = [];
+  const cuts: Array<{ at: number; closers: string }> = [];
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < candidate.length; i++) {
+    const ch = candidate[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+    } else if (ch === '"') inString = true;
+    else if (ch === '{' || ch === '[') open.push(ch === '{' ? '}' : ']');
+    else if (ch === '}' || ch === ']') {
+      open.pop();
+      // The object closed after all: nothing was cut.
+      if (open.length === 0) return JSON.parse(candidate.slice(start, i + 1));
+      cuts.push({ at: i + 1, closers: [...open].reverse().join('') });
+    }
+  }
+  for (const cut of cuts.reverse()) {
+    try {
+      return JSON.parse(candidate.slice(start, cut.at) + cut.closers);
+    } catch {
+      // An earlier place may still parse.
+    }
+  }
+  throw new Error('nothing complete in the cut-off answer');
+}
+
 export function extractJson(text: string): unknown {
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidate = fenced ? fenced[1] : text;

@@ -307,7 +307,8 @@ export function fakeAgent(content: string): string {
 /** Prompts whose classifier call has already failed once ([router-once]). */
 const failedOnce = new Set<string>();
 
-function defaultChat(body: Record<string, unknown>): Reply {
+/** What the mock answers when a test has not set its own handler. */
+export function defaultChat(body: Record<string, unknown>): Reply {
   const prompt = promptOf(body);
   const system = systemOf(body);
   const usage = { prompt_tokens: 240, completion_tokens: 60, total_tokens: 300 };
