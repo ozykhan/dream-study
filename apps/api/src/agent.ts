@@ -693,6 +693,8 @@ export function cleanObject(raw: string | null): string | null {
 const KEEP_FROM = /(?:^|,\s*|\s+(?:and|while|but)\s+)(?:(?:and|while|but)\s+)?(?:keep(?:ing)?|leav(?:e|ing)|preserv(?:e|ing)|retain(?:ing)?|maintain(?:ing)?|do not (?:change|touch|alter|modify)|don't (?:change|touch|alter|modify)|without (?:changing|touching|altering|affecting|disturbing))\b.*$/i;
 /** A tail that names the thing to take away ("..., fully erasing the faint leaf shape"): a fill model draws what it reads. */
 const ERASING = /(?:,\s*(?:and\s+)?|\s+and\s+)(?:(?:fully|completely|entirely|cleanly)\s+)?(?:erasing|removing|deleting|eliminating|getting rid of)\b.*$/i;
+/** A tail that says what is missing ("..., smooth and even with no marks or leaves"): naming a thing invites the model to draw it. */
+const WITHOUT = /(?:,\s*|\s+)(?:and\s+)?(?:with no|with nothing|without any|without|free of|free from|no trace of|empty of)\b.*$/i;
 /** An instruction's opening, which is not part of what the area shows ("Replace the marked spot with ..."). */
 const REPLACE_WITH = /^(?:replace|fill|cover|paint over)\s+(?:in\s+)?(?:the|this|that)\s+(?:marked|masked|selected|brushed)\s+\w+\s+with\s+/i;
 /** Words that say something stays as it was. */
@@ -713,7 +715,7 @@ export function areaOnly(prompt: string): string {
   const kept = bare
     .split(/(?<=[.!?;])\s+/)
     .map((clause) => {
-      const head = clause.replace(KEEP_FROM, '').replace(ERASING, '').replace(REPLACE_WITH, '');
+      const head = clause.replace(KEEP_FROM, '').replace(ERASING, '').replace(WITHOUT, '').replace(REPLACE_WITH, '');
       const stays = head.search(STAYS);
       if (stays < 0) return head;
       // "..., with everything else unchanged": what comes before the comma is still about the area.
@@ -874,7 +876,7 @@ const SEARCH_RULES: Record<SearchMode, string> = {
 
 /** The extra rule for a message with marks on the image. */
 const MARK_RULE = `
-9. Marked area: the visitor marked part of the image (described above the message), so the action is "edit" and only that area changes. Write "prompt" as a short description of what the marked area should show after the change, fitting the rest of the image, such as "a relaxed human hand with five fingers resting on the table" or "a small red kite high in the sky". To remove something, describe what should be there instead, such as "empty sand and gentle waves", and never name the thing to remove. Describe the inside of the marked area and nothing else: the rest of the image cannot change, so name nothing outside the area, add no list of what to keep or leave unchanged, and never repeat a caption, a sign or other words from elsewhere in the image. The model draws whatever the prompt names inside the area. Put in "words" the exact words the marked area itself must show after the change, such as ["OPEN LATE"] for a sign the visitor wants written there, and leave it [] when the area shows no words, as for anything removed, fixed or recoloured. Put "object" in "area" when the message is about the thing at the marks (fix, remove, recolour or replace it), or "spot" when it adds something new there. With "object", name that thing in one or two words in "object", such as "hand" or "shirt"; otherwise leave "object" null. Ignore style and aspect ratio for a marked edit.`;
+9. Marked area: the visitor marked part of the image (described above the message), so the action is "edit" and only that area changes. Write "prompt" as a short description of what the marked area should show after the change, fitting the rest of the image, such as "a relaxed human hand with five fingers resting on the table" or "a small red kite high in the sky". To remove something, describe what should be there instead, such as "empty sand and gentle waves", and never name the thing to remove. Describe the inside of the marked area and nothing else: the rest of the image cannot change, so name nothing outside the area, add no list of what to keep or leave unchanged, never repeat a caption, a sign or other words from elsewhere in the image, and name nothing in order to say it is missing ("no leaves", "without marks"). The model draws whatever the prompt names inside the area. Put in "words" the exact words the marked area itself must show after the change, such as ["OPEN LATE"] for a sign the visitor wants written there, and leave it [] when the area shows no words, as for anything removed, fixed or recoloured. Put "object" in "area" when the message is about the thing at the marks (fix, remove, recolour or replace it), or "spot" when it adds something new there. With "object", name that thing in one or two words in "object", such as "hand" or "shirt"; otherwise leave "object" null. Ignore style and aspect ratio for a marked edit.`;
 
 /**
  * How an edit instruction is written. The makers' own edit rewriters (FLUX.2, Qwen, HunyuanImage)
@@ -900,7 +902,7 @@ const LOOK_RULE = `
  * Nano Banana 2 drew the leaf back in full. Doing the same marked area again can only change that area.
  */
 const REDO_RULE = `
-15. Redo: an image described as "an edit of a marked area" was made by redrawing only the part the visitor marked. When the new message says that change did not work or is not finished (the thing is still there, only half gone, came out wrong), answer "edit" with that image's id in "target" and "redo": true. Write "prompt" as a short description of what the marked area should show, fitting the rest of the image; to remove something, describe what should be there instead, such as "plain cream paper matching the background", and never name the thing to remove. Name nothing outside that area and add no list of what to keep: only the area is redrawn, and the model draws whatever the prompt names inside it. The app then redoes the same marked area on that image and leaves everything else untouched. Any other change to it is an ordinary edit with "redo": false.`;
+15. Redo: an image described as "an edit of a marked area" was made by redrawing only the part the visitor marked. When the new message says that change did not work or is not finished (the thing is still there, only half gone, came out wrong), answer "edit" with that image's id in "target" and "redo": true. Write "prompt" as a short description of what the marked area should show, fitting the rest of the image; to remove something, describe what should be there instead, such as "plain cream paper matching the background", and never name the thing to remove. Name nothing outside that area, add no list of what to keep and name nothing in order to say it is missing ("no leaves"): only the area is redrawn, and the model draws whatever the prompt names inside it. The app then redoes the same marked area on that image and leaves everything else untouched. Any other change to it is an ordinary edit with "redo": false.`;
 
 /** The extra rule for a thread where the visitor went with one route. */
 const CHOSEN_RULE = `

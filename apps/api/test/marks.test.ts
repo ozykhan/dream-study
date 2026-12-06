@@ -3,14 +3,14 @@
 
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
-import { Schema } from 'effect';
+import { Effect, Schema } from 'effect';
 import sharp from 'sharp';
 import { describeMarks, markShapes, Marks, marksBounds, placeWords, segmentCalls, tidyMarks, type Mark } from '@dream-study/contract/marks';
 import { agentSystemPrompt, areaOnly, cleanObject, guessArea, guessObject, parseAgentAnswer, planFromAnswer, type AgentContext, type AgentImage } from '../src/agent';
 import { chatMessages, creations, llmCalls } from '../src/db/schema';
 import { buildMaskInput, buildSegmentInput } from '../src/fal';
 import { maskEditPrompt } from '../src/prompts';
-import { CROP_MAX_PIXELS, CROP_MIN_PIXELS, maskBounds, planCrop, traceFrom } from '../src/regions';
+import { CROP_MAX_PIXELS, CROP_MIN_PIXELS, cutRegion, FEATHER, GROW, growMask, maskBounds, paintMarks, pasteBack, planCrop, traceFrom } from '../src/regions';
 import { decide, markedWords, maskSignals } from '../src/router';
 import { waitForJobs } from '../src/runtime';
 import { call, getDb, request, setupApp, unlocked } from './helpers/app';
@@ -128,6 +128,46 @@ describe('marked edit maths', () => {
     assert.deepEqual(buildSegmentInput({ imageUri: 'data:i', x: 10.6, y: 20.2, object: 'hand' }).point_prompts, [{ x: 11, y: 20, label: 1, object_id: 1 }]);
   });
 
+  it('grows the mask past the marks and replaces everything inside them', async () => {
+    // The brush stroke of 2026-12-06 that left a ghost: the mask came out soft and smaller than the marks,
+    // and the paste let about a quarter of the old image show through.
+    const W = 1024;
+    const marks: Mark[] = [
+      { tool: 'brush', size: 0.06, points: [[0.5017, 0.3155], [0.4885, 0.328], [0.4819, 0.3438], [0.4924, 0.3564], [0.4878, 0.3669], [0.4595, 0.3656], [0.4621, 0.3544], [0.4536, 0.3755], [0.4456, 0.4078]] },
+      { tool: 'brush', size: 0.03, points: [[0.447, 0.444], [0.4476, 0.4572]] },
+    ];
+    const painted = await Effect.runPromise(paintMarks(marks, W, W, 0.05));
+    const grown = await Effect.runPromise(growMask(painted, GROW * W));
+    let paintedOn = 0;
+    let grownOn = 0;
+    for (let i = 0; i < W * W; i++) {
+      // Black or white, nothing between, and never smaller than what was marked.
+      assert.ok(grown.data[i] === 0 || grown.data[i] === 255);
+      if (painted.data[i] >= 128) {
+        paintedOn++;
+        assert.equal(grown.data[i], 255);
+      }
+      if (grown.data[i] === 255) grownOn++;
+    }
+    assert.ok(grownOn > paintedOn * 1.4, `${grownOn} of ${paintedOn}`);
+    const reach = Math.round(GROW * W);
+    assert.equal(grown.data[Math.round(0.4078 * W + 0.03 * W + reach * 0.6) * W + Math.round(0.4456 * W)], 255);
+
+    // A white answer over a black image: white everywhere inside the marks, black away from them, and the model gets the grown mask.
+    const source = await sharp({ create: { width: W, height: W, channels: 3, background: '#000' } }).jpeg().toBuffer();
+    const crop = planCrop(maskBounds(grown)!, W, W);
+    const cut = await Effect.runPromise(cutRegion(source, grown, crop));
+    const sent = await sharp(Buffer.from(cut.maskUri.split(',')[1], 'base64')).resize(crop.width, crop.height, { fit: 'fill' }).extractChannel(0).raw().toBuffer();
+    assert.ok(sent.filter((v) => v >= 128).length > paintedOn * 1.4);
+    const answer = await sharp({ create: { width: crop.outW, height: crop.outH, channels: 3, background: '#fff' } }).jpeg().toBuffer();
+    const out = await sharp(await Effect.runPromise(pasteBack(source, answer, grown, crop, FEATHER * W))).extractChannel(0).raw().toBuffer();
+    let least = 255;
+    for (let i = 0; i < W * W; i++) if (painted.data[i] >= 128 && out[i] < least) least = out[i];
+    assert.ok(least >= 235, `inside the marks the answer is only ${least} of 255`);
+    assert.ok(out[10 * W + 10] <= 3);
+    assert.ok(out[Math.round(0.36 * W) * W + Math.round(0.62 * W)] <= 3);
+  });
+
   it('counts only what the prompt asks for when routing a marked edit', () => {
     const seen = { text: ['I brew, therefore I am.', 'OPEN'], objects: ['oud', 'grand piano'], people: 2 };
     // Words and objects the classifier saw elsewhere in the image drop out; the fast model fills the area.
@@ -151,6 +191,8 @@ describe('marked edit maths', () => {
     assert.equal(areaOnly('Plain cream paper where the leaf was; the caption "I brew, therefore I am." and everything else unchanged.'), 'Plain cream paper where the leaf was');
     assert.equal(areaOnly('plain cream paper matching the background, with everything else unchanged'), 'plain cream paper matching the background');
     assert.equal(areaOnly('a wooden sign reading "QUIET MEADOW". Leave the fence as it is.'), 'a wooden sign reading "QUIET MEADOW".');
+    // The redo's prompt of the same day named what should be missing.
+    assert.equal(areaOnly('plain cream paper matching the background, smooth and even with no marks or leaves'), 'plain cream paper matching the background, smooth and even');
     // Descriptions pass as they are, and a prompt that would be cut to nothing is kept whole.
     for (const p of ['empty sand and gentle waves', 'a small leaf with fine veins, and leaves behind it', 'a castle keep on a hill', 'a small eraser removing pencil marks', 'Keep it empty']) assert.equal(areaOnly(p), p);
   });
@@ -197,7 +239,8 @@ describe('marked edit maths', () => {
     assert.deepEqual(sign.region, { area: 'spot', object: null, words: ['OPEN LATE'] });
 
     const marked = agentSystemPrompt(0.4, 'off', true);
-    assert.match(marked, /name nothing outside the area, add no list of what to keep or leave unchanged, and never repeat a caption/);
+    assert.match(marked, /name nothing outside the area, add no list of what to keep or leave unchanged, never repeat a caption/);
+    assert.match(marked, /name nothing in order to say it is missing/);
     assert.match(marked, /This message is a marked edit: rule 9 says how to write its prompt/);
     assert.match(marked, /"area": "object", "object": null, "words": \[\]/);
     assert.doesNotMatch(marked, /what to change, then what must stay as it is/);

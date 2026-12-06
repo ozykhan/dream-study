@@ -96,15 +96,18 @@ export function unionMasks(a: Mask, b: Mask): Mask {
   return { ...a, data };
 }
 
-/** Grows a mask by about `grow` pixels (a blur, then a low threshold), so the model has room to blend. */
+/**
+ * Grows a mask by about `grow` pixels (a blur, then a low threshold), so the model has room to blend
+ * and the paste covers everything the visitor marked. The two steps are two sharp pipelines on
+ * purpose: inside one pipeline sharp runs threshold before blur whatever order they are called in,
+ * which left a soft, smaller mask until 2026-12-06. The model then got less than the visitor
+ * marked, and the paste let about a quarter of the old image show through the marked area: the
+ * "ghost" of every removal.
+ */
 export const growMask = (m: Mask, grow: number) =>
   withSharp('could not grow the mask', async (): Promise<Mask> => {
-    const { data, info } = await sharp(m.data, raw(m))
-      .blur(Math.max(0.3, grow))
-      .threshold(40)
-      .extractChannel(0)
-      .raw()
-      .toBuffer({ resolveWithObject: true });
+    const soft = await sharp(m.data, raw(m)).blur(Math.max(0.3, grow)).extractChannel(0).raw().toBuffer();
+    const { data, info } = await sharp(soft, raw(m)).threshold(40).extractChannel(0).raw().toBuffer({ resolveWithObject: true });
     return { data, width: info.width, height: info.height };
   });
 
