@@ -16,10 +16,14 @@ const ENDPOINTS = new Set([
   'fal-ai/flux-2/edit',
   'fal-ai/nano-banana-2/edit',
   'fal-ai/flux-pro/v1/fill',
+  'fal-ai/flux-pro/v1/erase',
   'openai/gpt-image-2/edit',
   'fal-ai/sam-3/image',
 ]);
 const FILL = 'fal-ai/flux-pro/v1/fill';
+/** FLUX Erase takes the image and the mask as FLUX.1 Fill [pro] does, and no prompt. */
+const ERASE = 'fal-ai/flux-pro/v1/erase';
+const fluxMask = (endpoint: string) => endpoint === FILL || endpoint === ERASE;
 const GPT_EDIT = 'openai/gpt-image-2/edit';
 const SAM = 'fal-ai/sam-3/image';
 
@@ -49,10 +53,10 @@ async function regionResult(job: Job): Promise<Reply> {
     const mask = { url: `data:image/png;base64,${png.toString('base64')}`, content_type: 'image/png', width: size[0], height: size[1] };
     return { status: 200, body: { masks: [mask], image: mask, metadata: [{}] } };
   }
-  const image = await sizeOf(job.endpoint === FILL ? job.body.image_url : (job.body.image_urls as unknown[] | undefined)?.[0]);
+  const image = await sizeOf(fluxMask(job.endpoint) ? job.body.image_url : (job.body.image_urls as unknown[] | undefined)?.[0]);
   // Both take the mask as mask_url (fal drops fields it doesn't know, so a wrong name would go unnoticed).
   const mask = await sizeOf(job.body.mask_url);
-  if (!image) return bad('image is required', job.endpoint === FILL ? 'image_url' : 'image_urls');
+  if (!image) return bad('image is required', fluxMask(job.endpoint) ? 'image_url' : 'image_urls');
   if (!mask) return bad('mask is required', 'mask_url');
   if (mask[0] !== image[0] || mask[1] !== image[1]) return bad('Mask must match the dimensions of the input image', 'mask_url');
   const asked = job.body.image_size as { width?: number; height?: number } | undefined;
@@ -60,7 +64,7 @@ async function regionResult(job: Job): Promise<Reply> {
   if (job.endpoint === GPT_EDIT && (w % 16 !== 0 || h % 16 !== 0 || w * h < 655_360)) return bad('image_size must be multiples of 16 and at least 655,360 pixels', 'image_size');
   const bytes = await mockPatch(Math.round(w / 4), Math.round(h / 4), prompt);
   const out = { url: `data:image/jpeg;base64,${bytes.toString('base64')}`, content_type: 'image/jpeg', width: w, height: h };
-  return { status: 200, body: job.endpoint === FILL ? { images: [out], seed: 7, has_nsfw_concepts: [false], prompt, timings: {} } : { images: [out] } };
+  return { status: 200, body: fluxMask(job.endpoint) ? { images: [out], seed: 7, has_nsfw_concepts: [false], prompt, timings: {} } : { images: [out] } };
 }
 /** FLUX.2 [dev] (text to image and edit) has a safety checker that flags instead of failing. */
 const isFlux = (endpoint: string) => endpoint.startsWith('fal-ai/flux-2');
@@ -83,7 +87,7 @@ function dims(endpoint: string, body: Record<string, unknown>): [number, number]
 
 async function result(job: Job): Promise<Reply> {
   const prompt = String(job.body.prompt ?? '');
-  if (job.endpoint === FILL || job.endpoint === GPT_EDIT || job.endpoint === SAM) {
+  if (fluxMask(job.endpoint) || job.endpoint === GPT_EDIT || job.endpoint === SAM) {
     if (prompt.includes('[fal-policy]')) {
       return { status: 422, body: { detail: [{ loc: ['body', 'prompt'], msg: 'The content could not be processed because it violated content policy.', type: 'content_policy_violation' }] } };
     }

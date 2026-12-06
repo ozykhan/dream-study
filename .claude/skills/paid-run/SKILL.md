@@ -1,6 +1,6 @@
 ---
 name: paid-run
-description: Run one of the scripts that call paid APIs (probe, probe:marks, probe:wording, eval, eval:router, reimagine-seeds, style-thumbs, compare:probe-edits), with the cost agreed first.
+description: Run one of the scripts that call paid APIs (probe, probe:marks, probe:erase, probe:wording, eval, eval:router, reimagine-seeds, style-thumbs, compare:probe-edits), with the cost agreed first.
 disable-model-invocation: true
 ---
 
