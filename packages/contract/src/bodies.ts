@@ -4,6 +4,7 @@
 import { Effect, Schema, SchemaGetter } from 'effect';
 import { isAspect, type AspectId } from './aspect';
 import { BOARD_DESCRIPTION_MAX, BOARD_NAME_MAX, CAPTION_MAX, isReferenceTag, NOTE_MAX, type ReferenceTag } from './boards';
+import { isDarkroomAspect } from './darkroom';
 import { Marks } from './marks';
 import { isStyleId } from './styles';
 
@@ -41,6 +42,12 @@ export const LabBody = Schema.Struct({
 });
 
 export const EnhanceBody = Schema.Struct({ prompt });
+
+/** A Darkroom image: a prompt and one of the shapes the mesh makes. */
+export const DarkroomBody = Schema.Struct({
+  prompt,
+  aspect: withDefault(Schema.String.check(Schema.makeFilter((a: string) => isDarkroomAspect(a), { message: 'Darkroom makes square, 3:4, 4:3, 9:16 and 16:9 images.' })), '1:1'),
+});
 
 /**
  * What the agent did with a message. `settings`, `answer` and `ask` render nothing. "directions" is

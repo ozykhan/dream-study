@@ -4,7 +4,8 @@
 import { Schema } from 'effect';
 import { Marks } from './marks';
 
-export const CreationKind = Schema.Literals(['create', 'reimagine', 'lab', 'seed']);
+/** `darkroom`: made on the mesh (Darkroom), not on fal. */
+export const CreationKind = Schema.Literals(['create', 'reimagine', 'lab', 'seed', 'darkroom']);
 export type CreationKind = typeof CreationKind.Type;
 
 export const CreationStatus = Schema.Literals(['routing', 'running', 'done', 'failed', 'blocked']);
@@ -21,6 +22,50 @@ export type RouteSource = typeof RouteSource.Type;
 export const ProviderId = Schema.Literals(['singular', 'fal']);
 
 const ImageUrls = Schema.Struct({ url: Schema.String, thumbUrl: Schema.String });
+
+/**
+ * Where a Darkroom image is: the prompt being checked, waiting in the mesh's queue for a machine,
+ * developing on one, or finished (done, failed or cancelled).
+ */
+export const DarkroomStage = Schema.Literals(['checking', 'waiting', 'developing', 'done', 'failed', 'cancelled']);
+export type DarkroomStage = typeof DarkroomStage.Type;
+
+/** A mesh receipt: the node that made the image and its signature over the output, as Darkroom checked them. */
+export const DarkroomReceipt = Schema.Struct({
+  nodeId: Schema.String,
+  outputHash: Schema.String,
+  signature: Schema.String,
+  startedAt: Schema.String,
+  completedAt: Schema.String,
+  /** The signature is the node's, over this output. */
+  verified: Schema.Boolean,
+  /** The node is on this app's list of trusted machines (true when there is no list). */
+  trusted: Schema.Boolean,
+});
+export type DarkroomReceipt = typeof DarkroomReceipt.Type;
+
+/** A Darkroom image's progress on the mesh. */
+export const DarkroomInfo = Schema.Struct({
+  stage: DarkroomStage,
+  /** The mesh's job id, once the job is queued there. */
+  jobId: Schema.NullOr(Schema.String),
+  /** How many machines have taken the job; more than one means a machine went quiet and it moved. */
+  attempts: Schema.Number,
+  /** The machine working on it now, or the one that made it, when the mesh says. */
+  nodeId: Schema.NullOr(Schema.String),
+  /** Jobs ahead of it in the queue, when the mesh says. */
+  queuePosition: Schema.NullOr(Schema.Number),
+  /** What ran: the model, its seed and how long it took on the machine. Null until it is done. */
+  model: Schema.NullOr(Schema.String),
+  seed: Schema.NullOr(Schema.Number),
+  nodeMs: Schema.NullOr(Schema.Number),
+  /** The mesh task it ran as: `image`, or `echo` (a stand-in that makes a placeholder). */
+  task: Schema.String,
+  /** When Darkroom gives up on it. */
+  deadlineAt: Schema.String,
+  receipt: Schema.NullOr(DarkroomReceipt),
+});
+export type DarkroomInfo = typeof DarkroomInfo.Type;
 
 /** One image render, as pages show it. */
 export const CreationView = Schema.Struct({
@@ -59,8 +104,20 @@ export const CreationView = Schema.Struct({
   marks: Schema.optional(Schema.NullOr(Marks)),
   /** Running, but fal has not started on it yet (it is waiting for the model to start). Optional, for older backends. */
   waiting: Schema.optional(Schema.Boolean),
+  /** Darkroom images: their progress on the mesh. Optional, for older backends. */
+  darkroom: Schema.optional(Schema.NullOr(DarkroomInfo)),
 });
 export type CreationView = typeof CreationView.Type;
+
+/** The Darkroom page: the visitor's Darkroom images, newest first, and whether the mesh is connected. */
+export const DarkroomView = Schema.Struct({
+  /** The server has a mesh address and key, so new images can be sent. */
+  open: Schema.Boolean,
+  /** How long Darkroom waits for an image before it gives up, in seconds. */
+  timeoutSeconds: Schema.Number,
+  creations: Schema.Array(CreationView),
+});
+export type DarkroomView = typeof DarkroomView.Type;
 
 /** An old image next to its remake. */
 export const ReimagineView = Schema.Struct({

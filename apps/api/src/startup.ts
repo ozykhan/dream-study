@@ -1,4 +1,4 @@
-import { and, inArray, lt } from 'drizzle-orm';
+import { and, eq, lt, ne, or } from 'drizzle-orm';
 import { Effect } from 'effect';
 import { refreshOldPalettes } from './boards';
 import { query } from './db';
@@ -24,7 +24,13 @@ export const sweepStaleRenders = Effect.fn('sweepStaleRenders')(function* (now: 
     db
       .update(creations)
       .set({ status: 'failed', error: 'The server stopped during this render. Nothing was charged for it here.', costUsd: 0, finishedAt: now })
-      .where(and(inArray(creations.status, ['routing', 'running']), lt(creations.createdAt, new Date(now.getTime() - STALE_RENDER_MS)))),
+      .where(
+        and(
+          // A Darkroom image that is running is waiting on the mesh, which keeps it through a restart; darkroom.ts polls it and gives up on its own.
+          or(eq(creations.status, 'routing'), and(eq(creations.status, 'running'), ne(creations.kind, 'darkroom'))),
+          lt(creations.createdAt, new Date(now.getTime() - STALE_RENDER_MS)),
+        ),
+      ),
   );
 });
 

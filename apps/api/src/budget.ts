@@ -69,12 +69,11 @@ export const budget = Effect.fn('budget')(function* (now: Date = new Date()) {
 /** The worst-case cost of a request, per provider. */
 export type Spend = Partial<Record<Provider, number>>;
 
-/** Everything that must pass before a render starts. Fails with the Refusal to send back. */
-export const checkLimits = Effect.fn('checkLimits')(function* (args: { visitorId: string; ip: string | null; spend: Spend; images: number }) {
+/** The spend caps alone: each provider's estimate must fit its daily and total cap. Fails with the Refusal to send back. */
+export const checkSpend = Effect.fn('checkSpend')(function* (spend: Spend) {
   const c = yield* AppConfig.pipe(Effect.orDie);
   const now = new Date();
-
-  for (const [provider, estimate] of Object.entries(args.spend) as Array<[Provider, number]>) {
+  for (const [provider, estimate] of Object.entries(spend) as Array<[Provider, number]>) {
     if (!(estimate > 0)) continue;
     const caps = capsFor(c, provider);
     const what = provider === 'fal' ? 'image budget' : 'budget for the chat model';
@@ -91,6 +90,16 @@ export const checkLimits = Effect.fn('checkLimits')(function* (args: { visitorId
       return yield* refuse(429, 'budget', `Today's ${what} is used up ($${spent.toFixed(2)} of $${caps.daily.toFixed(2)}). It resets at 00:00 UTC.`);
     }
   }
+});
+
+/** Darkroom images run on the mesh with limits of their own (darkroom.ts), so the render limits here leave them out. */
+const notDarkroom = sql`${creations.kind} <> 'darkroom'`;
+
+/** Everything that must pass before a render starts. Fails with the Refusal to send back. */
+export const checkLimits = Effect.fn('checkLimits')(function* (args: { visitorId: string; ip: string | null; spend: Spend; images: number }) {
+  const c = yield* AppConfig.pipe(Effect.orDie);
+  const now = new Date();
+  yield* checkSpend(args.spend);
 
   const hourAgo = new Date(now.getTime() - 3_600_000);
   const who = args.ip ? or(eq(creations.visitorId, args.visitorId), eq(creations.ip, args.ip)) : eq(creations.visitorId, args.visitorId);
@@ -98,7 +107,7 @@ export const checkLimits = Effect.fn('checkLimits')(function* (args: { visitorId
     db
       .select({ n: sql<number>`count(*)` })
       .from(creations)
-      .where(and(gte(creations.createdAt, hourAgo), who)),
+      .where(and(gte(creations.createdAt, hourAgo), who, notDarkroom)),
   );
   if (Number(recent?.n ?? 0) + args.images > c.hourlyImageLimit) {
     return yield* refuse(429, 'rate_limited', `That's ${c.hourlyImageLimit} images this hour, the limit here. Try again later.`);
@@ -109,7 +118,7 @@ export const checkLimits = Effect.fn('checkLimits')(function* (args: { visitorId
     db
       .select({ n: sql<number>`count(*)` })
       .from(creations)
-      .where(and(inArray(creations.status, [...PENDING]), gte(creations.createdAt, tenMinutesAgo))),
+      .where(and(inArray(creations.status, [...PENDING]), gte(creations.createdAt, tenMinutesAgo), notDarkroom)),
   );
   if (Number(inFlight?.n ?? 0) + args.images > c.maxInFlight) {
     return yield* refuse(503, 'busy', 'Lots of renders are running right now. Try again in a minute.');

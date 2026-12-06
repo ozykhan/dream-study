@@ -6,10 +6,11 @@ import { liveEnv } from './config';
 import { Db } from './db';
 import { Fal } from './fal';
 import { Jobs } from './jobs';
+import { Mesh } from './mesh';
 import { Search } from './search';
 import { Singular } from './singular';
 
-export const AppLayer = Layer.mergeAll(Db.layer, Singular.layer, Fal.layer, Jobs.layer, Search.layer).pipe(Layer.provideMerge(ConfigProvider.layer(liveEnv)));
+export const AppLayer = Layer.mergeAll(Db.layer, Singular.layer, Fal.layer, Mesh.layer, Jobs.layer, Search.layer).pipe(Layer.provideMerge(ConfigProvider.layer(liveEnv)));
 
 export type AppServices = Layer.Success<typeof AppLayer>;
 type AppRuntime = ManagedRuntime.ManagedRuntime<AppServices, Layer.Error<typeof AppLayer>>;

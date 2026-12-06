@@ -11,6 +11,7 @@ import { AlbumsHandlers } from './albums';
 import { BoardsHandlers } from './boards';
 import { ChatHandlers } from './chat';
 import { CreationsHandlers } from './creations';
+import { DarkroomHandlers } from './darkroom';
 import { EvalsHandlers } from './evals';
 import { ImagesHandlers } from './images';
 import { LabHandlers } from './lab';
@@ -18,7 +19,7 @@ import { MiddlewareLayer } from './middleware';
 import { ReimagineHandlers } from './reimagine';
 import { SessionHandlers } from './session';
 
-const Handlers = Layer.mergeAll(SessionHandlers, CreationsHandlers, ChatHandlers, AlbumsHandlers, BoardsHandlers, LabHandlers, ReimagineHandlers, ImagesHandlers, EvalsHandlers);
+const Handlers = Layer.mergeAll(SessionHandlers, CreationsHandlers, ChatHandlers, AlbumsHandlers, BoardsHandlers, LabHandlers, ReimagineHandlers, DarkroomHandlers, ImagesHandlers, EvalsHandlers);
 
 const ApiRoutes = HttpApiBuilder.layer(Api, { openapiPath: '/api/openapi.json' }).pipe(Layer.provide(Handlers), Layer.provide(MiddlewareLayer));
 

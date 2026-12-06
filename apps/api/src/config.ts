@@ -51,6 +51,30 @@ export const AppConfig = Config.all({
   searchHourlyLimit: num('SEARCH_HOURLY_LIMIT', 10),
   /** Web searches across the whole app per UTC day, so a month's free searches can't go in one evening. */
   searchDailyLimit: num('SEARCH_DAILY_LIMIT', 50),
+  /** The mesh's coordinator (Darkroom). With no address or key, Darkroom is closed. */
+  meshUrl: url('MESH_URL', ''),
+  meshApiKey: text('MESH_API_KEY', ''),
+  /** The mesh task Darkroom sends: `image`, or `echo` (the mesh's stand-in, for trying the loop before its image task exists; Darkroom draws a placeholder). */
+  meshTask: text('MESH_TASK', 'image').pipe(Config.map((t): 'image' | 'echo' => (t === 'echo' ? 'echo' : 'image'))),
+  /** A model to ask the mesh for; empty lets any machine that makes images take it. */
+  meshModel: text('MESH_MODEL', ''),
+  /** With MESH_TASK=echo: how long the machine pretends to work, in ms. */
+  meshEchoDelayMs: num('MESH_ECHO_DELAY_MS', 20_000),
+  /** Node ids (comma separated) whose results Darkroom accepts. Empty accepts any node with a good signature. */
+  meshTrustedNodes: text('MESH_TRUSTED_NODES', '').pipe(
+    Config.map((raw) =>
+      raw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
+  ),
+  /** How long Darkroom waits for an image before it gives up and cancels it. */
+  meshTimeoutMs: num('MESH_TIMEOUT_MS', 15 * 60_000),
+  /** Darkroom images one visitor (or one IP) can start per rolling hour. */
+  darkroomHourlyLimit: num('DARKROOM_HOURLY_LIMIT', 6),
+  /** Darkroom images waiting or developing across the whole app, so the mesh's machines aren't flooded. */
+  darkroomMaxActive: num('DARKROOM_MAX_ACTIVE', 4),
   routerModel: text('ROUTER_MODEL', 'anthropic/claude-haiku-5.5'),
   imageTimeoutMs: num('IMAGE_TIMEOUT_MS', 180_000),
   chatTimeoutMs: num('CHAT_TIMEOUT_MS', 15_000),

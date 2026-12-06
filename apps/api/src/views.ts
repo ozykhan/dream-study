@@ -5,7 +5,7 @@ import { creations, type Creation } from './db/schema';
 import { imageUrls } from './images';
 import { reasonIn } from './lang';
 import { anyModel, formatUsd, type AnyModelId } from '@dream-study/contract/models';
-import type { CreationView } from '@dream-study/contract/views';
+import type { CreationView, DarkroomInfo } from '@dream-study/contract/views';
 import { getStyle } from '@dream-study/contract/styles';
 
 export type { CreationView };
@@ -71,7 +71,7 @@ export const creationView = Effect.fn('creationView')(function* (c: Creation, vi
     aspect: c.aspect,
     requested: c.requested,
     // The provider that made this one: images from a prompt came through Singular until 2026-12-04.
-    model: m ? { id: m.id, label: m.label, maker: m.maker, tier: m.tier, provider: c.provider } : null,
+    model: m && c.provider !== 'mesh' ? { id: m.id, label: m.label, maker: m.maker, tier: m.tier, provider: c.provider } : null,
     source: imageUrls(c.sourceImageId),
     fixes: Array.isArray(c.meta?.fixes) ? c.meta.fixes.filter((f): f is string => typeof f === 'string') : null,
     routeReason: reasonIn(c.routeReason, c.meta?.lang),
@@ -91,8 +91,30 @@ export const creationView = Effect.fn('creationView')(function* (c: Creation, vi
     mine: !!visitorId && c.visitorId === visitorId,
     marks: region?.marks ?? null,
     waiting: c.status === 'running' && c.meta?.queued === true,
+    darkroom: darkroomInfo(c),
   } satisfies CreationView;
 });
+
+/** A Darkroom image's progress, from the mesh job kept on it; null for every other creation. */
+export function darkroomInfo(c: Creation): DarkroomInfo | null {
+  const m = c.meta?.mesh;
+  if (c.kind !== 'darkroom' || !m) return null;
+  const stage: DarkroomInfo['stage'] =
+    c.status === 'routing' ? 'checking' : c.status === 'running' ? (m.status === 'leased' ? 'developing' : 'waiting') : c.status === 'done' ? 'done' : m.cancelled ? 'cancelled' : 'failed';
+  return {
+    stage,
+    jobId: m.jobId,
+    attempts: m.attempts ?? 0,
+    nodeId: m.receipt?.nodeId ?? m.nodeId ?? null,
+    queuePosition: c.status === 'running' && m.status === 'queued' ? (m.queuePosition ?? null) : null,
+    model: m.output?.model ?? null,
+    seed: m.output?.seed ?? null,
+    nodeMs: m.output?.ms ?? null,
+    task: m.task,
+    deadlineAt: m.deadlineAt,
+    receipt: m.receipt ?? null,
+  };
+}
 
 /** Visitors see their own creations and the featured ones. */
 export function canSee(c: Pick<Creation, 'visitorId' | 'featured'>, visitorId: string | null): boolean {

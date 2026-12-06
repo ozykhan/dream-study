@@ -6,7 +6,21 @@
 import { Context, Schema } from 'effect';
 import { Multipart } from 'effect/http';
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware, HttpApiSchema, HttpApiSecurity, OpenApi } from 'effect/http-api';
-import { AlbumBody, AlbumItemBody, BoardBody, BoardPatchBody, ChatBoardBody, ChatBody, CreateBody, EnhanceBody, LabBody, PinBody, PinPatchBody, UnlockBody } from './bodies';
+import {
+  AlbumBody,
+  AlbumItemBody,
+  BoardBody,
+  BoardPatchBody,
+  ChatBoardBody,
+  ChatBody,
+  CreateBody,
+  DarkroomBody,
+  EnhanceBody,
+  LabBody,
+  PinBody,
+  PinPatchBody,
+  UnlockBody,
+} from './bodies';
 import { ACCESS_COOKIE, VISITOR_COOKIE } from './cookies';
 import { ApiErrors, BadRequest, Forbidden, PayloadTooLarge } from './errors';
 import { EvalReport } from './evals';
@@ -22,6 +36,7 @@ import {
   ChatThread,
   ChatView,
   CreationView,
+  DarkroomView,
   LabRunView,
   Ok,
   ReimagineView,
@@ -201,6 +216,25 @@ export class ReimagineApi extends HttpApiGroup.make('reimagine')
   .middleware(Access)
   .annotateMerge(OpenApi.annotations({ title: 'Reimagine', description: 'An old image remade with today’s models.' })) {}
 
+export class DarkroomApi extends HttpApiGroup.make('darkroom')
+  .add(
+    HttpApiEndpoint.get('list', '/darkroom', { success: DarkroomView }),
+    HttpApiEndpoint.post('create', '/darkroom', {
+      payload: DarkroomBody,
+      success: Schema.Struct({ id: Schema.String, creation: Schema.NullOr(CreationView) }).pipe(HttpApiSchema.status(202)),
+      error: ApiErrors,
+    }),
+    HttpApiEndpoint.post('cancel', '/darkroom/:id/cancel', { params: id, success: Schema.Struct({ creation: CreationView }), error: ApiErrors }),
+  )
+  .middleware(Access)
+  .annotateMerge(
+    OpenApi.annotations({
+      title: 'Darkroom',
+      description:
+        "Slow images made on the mesh, a network of ordinary computers. A new one waits in the mesh's queue until a machine takes it, so it takes minutes; poll the list (or the creation) until it is done. Each finished image carries the machine's signed receipt.",
+    }),
+  ) {}
+
 export class ImagesApi extends HttpApiGroup.make('images')
   .add(
     HttpApiEndpoint.get('get', '/images/:id', {
@@ -225,6 +259,7 @@ export class Api extends HttpApi.make('dream-study')
   .add(BoardsApi)
   .add(LabApi)
   .add(ReimagineApi)
+  .add(DarkroomApi)
   .add(ImagesApi)
   .add(EvalsApi)
   .middleware(Visitor)

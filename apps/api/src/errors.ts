@@ -61,6 +61,19 @@ export class SearchError extends Schema.TaggedError<SearchError>()('SearchError'
   detail: Schema.String,
 }) {}
 
+// ---------- the mesh (Darkroom) ----------
+
+export const MeshErrorCode = Schema.Literals(['no_key', 'auth', 'not_found', 'bad_request', 'credits', 'upstream', 'timeout', 'network', 'bad_response']);
+export type MeshErrorCode = typeof MeshErrorCode.Type;
+
+/** A failed call to the mesh's coordinator. Mesh jobs cost no money, so nothing here is billed. */
+export class MeshError extends Schema.TaggedError<MeshError>()('MeshError', {
+  code: MeshErrorCode,
+  /** The coordinator's HTTP status, or 0 when there was none. */
+  status: Schema.Number,
+  detail: Schema.String,
+}) {}
+
 // ---------- everything else ----------
 
 /** The database could not be reached or a query failed. */

@@ -11,6 +11,8 @@ export type MaskModelId = 'flux-fill-pro' | 'gpt-image-2-mask';
 export type AnyModelId = ImageModelId | EditModelId | MaskModelId;
 export type Tier = 'fast' | 'best';
 export type Provider = 'singular' | 'fal';
+/** Who made a creation: the paid providers, or the mesh (Darkroom), which costs no money. */
+export type RenderProvider = Provider | 'mesh';
 
 type ModelBase = {
   tier: Tier;

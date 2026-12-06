@@ -1,4 +1,4 @@
-import type { Provider } from '@dream-study/contract/models';
+import type { RenderProvider } from '@dream-study/contract/models';
 import type { ChatAction } from '@dream-study/contract/bodies';
 import type { Marks, Region } from '@dream-study/contract/marks';
 import type { CreationKind, CreationStatus, ModelChoice, RouteSource } from '@dream-study/contract/views';
@@ -49,8 +49,8 @@ export const creations = pgTable(
     finalPrompt: text('final_prompt').notNull(),
     aspect: text('aspect').notNull().default('1:1'),
     requested: text('requested').$type<ModelChoice>().notNull().default('auto'),
-    /** Who rendered it: fal; until 2026-12-04 Singular made the renders from a prompt. Spend caps are per provider. */
-    provider: text('provider').$type<Provider>().notNull().default('singular'),
+    /** Who rendered it: fal; until 2026-12-04 Singular made the renders from a prompt; the mesh for Darkroom. Spend caps are per provider. */
+    provider: text('provider').$type<RenderProvider>().notNull().default('singular'),
     /** The photo an edit starts from (an image id); null for renders from a prompt alone. */
     sourceImageId: text('source_image_id'),
     model: text('model'),
@@ -304,6 +304,27 @@ export type ChatMeta = {
 
 // The contract names these, since the API sends them; the tables store them as text.
 export type { CreationKind, CreationStatus, ModelChoice, RouteSource };
+/** A Darkroom image's job on the mesh, kept on the creation so polling picks up again after a restart. */
+export type MeshMeta = {
+  /** The mesh's job id, once submitted. */
+  jobId: string | null;
+  task: 'image' | 'echo';
+  /** The size asked for, as WxH. */
+  size: string;
+  /** When Darkroom gives up on it (ISO). */
+  deadlineAt: string;
+  /** The job's status at the mesh when last polled. */
+  status?: 'queued' | 'leased' | 'done' | 'failed';
+  attempts?: number;
+  nodeId?: string | null;
+  queuePosition?: number | null;
+  /** The visitor cancelled it. */
+  cancelled?: boolean;
+  /** What the machine reported: the model, its seed and steps, and its own time in ms. */
+  output?: { model: string | null; seed: number | null; steps: number | null; ms: number | null };
+  receipt?: { nodeId: string; outputHash: string; signature: string; startedAt: string; completedAt: string; verified: boolean; trusted: boolean };
+};
+
 export type CreationMeta = {
   size?: string;
   croppedFrom?: string;
@@ -325,6 +346,8 @@ export type CreationMeta = {
   queued?: boolean;
   /** A marked edit: how the area was found ("brush", "segmented", "circle"), the crop sent and what picking out objects cost. */
   regionInfo?: { crop: string; segmented: number; fallbacks: number; segmentUsd: number };
+  /** Darkroom images: the job on the mesh. */
+  mesh?: MeshMeta;
   [key: string]: unknown;
 };
 
