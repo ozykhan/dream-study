@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { Effect } from 'effect';
 import sharp from 'sharp';
 import { accessToken } from '../src/access';
-import { agentMessages, agentSystemPrompt, alternativeFromReply, cleanDirections, cleanSubject, fallbackPlan, parseAgentAnswer, planFromAnswer, readsAsChange, styleNamedIn, type AgentContext, type AgentImage } from '../src/agent';
+import { agentMessages, agentSystemPrompt, alternativeFromReply, answersQuestion, cleanDirections, cleanHex, cleanSpec, cleanSubject, fallbackPlan, parseAgentAnswer, planFromAnswer, readsAsChange, styleNamedIn, type AgentContext, type AgentImage } from '../src/agent';
 import { cropBox, planSize } from '@dream-study/contract/aspect';
 import { CritiqueUnreadable, parseCritique } from '../src/critic';
 import { scoreText } from '../src/evals';
@@ -11,8 +11,10 @@ import { buildEditInput, buildImageInput, classifyFal, decodeDataUri, toDataUri 
 import { answerLang, langOf, messageLang, reasonIn, threadLang } from '../src/lang';
 import { editSourceUri, prepareImage, sniffImageType } from '../src/images';
 import { chatCostUsd, formatSeconds, formatUsd, IMAGE_MODELS } from '@dream-study/contract/models';
-import { decide, objectName, ruleSignals } from '../src/router';
-import { reimagineEditPrompt } from '../src/prompts';
+import { decide, mergeSignals, namedThings, objectName, parseClassifierAnswer, ROUTER_SYSTEM_PROMPT, ruleSignals } from '../src/router';
+import { promptForModel, reimagineEditPrompt, withHexCodes } from '../src/prompts';
+import { REWRITE_RULES, shapeLine } from '../src/enhance';
+import { namedNote } from '@dream-study/contract/format';
 import { checkPromptRules } from '../src/safety';
 import { extractJson } from '../src/singular';
 import { applyStyle } from '@dream-study/contract/styles';
@@ -585,7 +587,7 @@ describe('chat agent answers', () => {
     assert.match(String(system.content), /\n13\. How many: /);
     assert.match(String(system.content), /\n14\. Look: /);
     assert.match(String(system.content), /- "ask": one short question to the visitor/);
-    assert.match(String(system.content), /"directions": \[\], "options": \[\], "look": null, "subject": ""/);
+    assert.match(String(system.content), /"directions": \[\], "recommended": null, "why": "", "options": \[\], "look": null, "subject": ""/);
     assert.match(String(user.content), /^Images per request: not asked yet$/m);
     assert.match(String(user.content), /^Look: available$/m);
     assert.match(String(agentMessages(ctx({ count: 3 }))[1].content), /^Images per request: 3, as in the last request$/m);
@@ -610,6 +612,88 @@ describe('chat agent answers', () => {
     assert.match(shown[0].text ?? '', /The attached images are, in order: 1\. the photo sent with the new message; 2\. photo photo-1, the photo your question was about; 3\. image fox, which you asked to look at\./);
     const asked = agentMessages(ctx({ shown: [{ id: 'photo-1', subject: 'cat', uri: 'data:image/jpeg;base64,ASKED', why: 'asked_about' }] }))[1].content as Array<{ text?: string }>;
     assert.match(asked[0].text ?? '', /The attached image is photo photo-1, the photo your question was about\.$/);
+  });
+
+  it('keeps a spec per route and the route the agent would go with, by its place among the routes kept', () => {
+    const spec = { palette: ['#1F3A2E', 'f4ead5', '#abc', 'navy', '#1f3a2e', '#111111', '#222222', '#333333'], light: 'Pale morning light.', composition: 'Subject low — empty space above', type: 'none' };
+    const set = [
+      { name: 'Quiet morning', idea: 'Calm.', prompt: 'A tea shop poster, pale morning light', spec },
+      { name: 'No prompt', idea: 'Dropped.', prompt: '', spec },
+      { name: 'Night market', idea: 'Alive.', prompt: 'A tea shop poster, lantern light', spec: 'oops' },
+    ];
+    const p = planFromAnswer(answer({ action: 'directions', directions: set, recommended: 3, why: 'Lantern light fits an evening tea brand — and reads warm.' }), ctx({ images: [] }));
+    assert.deepEqual(p.directions.map((d) => d.name), ['Quiet morning', 'Night market']);
+    assert.deepEqual(p.directions[0].spec, { palette: ['#1f3a2e', '#f4ead5', '#aabbcc', '#111111', '#222222'], light: 'Pale morning light', composition: 'Subject low, empty space above', type: 'none' });
+    assert.equal(p.directions[1].spec, undefined);
+    // The third route in the answer is the second one kept.
+    assert.deepEqual(p.recommended, { index: 1, why: 'Lantern light fits an evening tea brand, and reads warm.' });
+    // A pick of a dropped route, or none, is no pick; a number in words still counts.
+    assert.equal(planFromAnswer(answer({ action: 'directions', directions: set, recommended: 2 }), ctx({ images: [] })).recommended, null);
+    assert.equal(planFromAnswer(answer({ action: 'directions', directions: set }), ctx({ images: [] })).recommended, null);
+    assert.equal(planFromAnswer(answer({ action: 'directions', directions: set, recommended: 'route 1' }), ctx({ images: [] })).recommended?.index, 0);
+    assert.equal(planFromAnswer(answer({ action: 'directions', directions: set, recommended: 7 }), ctx({ images: [] })).recommended, null);
+    // Takes are short edit instructions: no spec, but a pick.
+    const takes = planFromAnswer(answer({ action: 'directions', target: 'fox', directions: set, recommended: 1, why: 'Smallest change.' }), ctx());
+    assert.equal(takes.takes, true);
+    assert.ok(takes.directions.every((d) => d.spec === undefined));
+    assert.equal(takes.recommended?.index, 0);
+    // One image has no pick.
+    assert.equal(planFromAnswer(answer({ action: 'create', prompt: 'A dog', recommended: 1 }), ctx()).recommended, null);
+    assert.equal(cleanSpec({ palette: [], light: '', composition: '', type: '' }), null);
+    assert.equal(cleanHex('#ABC'), '#aabbcc');
+    assert.equal(cleanHex('rgb(1,2,3)'), null);
+
+    const system = agentSystemPrompt(0.4);
+    assert.match(system, /"spec": \{"palette": \[\], "light": "", "composition": "", "type": ""\}/);
+    assert.match(system, /Put in "recommended" the number of the route you would go with/);
+    assert.match(system, /The spec must agree with the prompt/);
+    // With a board, prompts name colours in words and the codes are for the spec.
+    assert.match(agentSystemPrompt(0.4, 'off', false, true), /its hex codes are for a route's "spec" palette only/);
+  });
+
+  it('takes one image when the question about how many is asked again or left unanswered', () => {
+    const asked = { text: 'some posters of a tea shop', options: ['Just one', 'Three to compare'] };
+    // Asked again after the visitor answered with a tap: one image of the request the question was about.
+    const again = planFromAnswer(answer({ action: 'ask', reply: 'One, or three?', options: ['One', 'Three'] }), ctx({ text: 'just one.', count: 'asked', asked, images: [] }));
+    assert.equal(again.action, 'create');
+    assert.equal(again.prompt, 'some posters of a tea shop');
+    assert.deepEqual(again.options, []);
+    // Asked again after a new request that ignored the question: one image of the new request.
+    const ignored = planFromAnswer(answer({ action: 'ask', reply: 'One, or three?' }), ctx({ text: 'a lighthouse at night', count: 'asked', asked, images: [] }));
+    assert.equal(ignored.action, 'create');
+    assert.equal(ignored.prompt, 'a lighthouse at night');
+    // The agent's own prompt wins over both.
+    assert.equal(planFromAnswer(answer({ action: 'ask', prompt: 'A lighthouse at night, long exposure' }), ctx({ count: 'asked', asked, images: [] })).prompt, 'A lighthouse at night, long exposure');
+    // Once the thread has a count, the question is never put again; with an image clicked it is a change to it.
+    assert.equal(planFromAnswer(answer({ action: 'ask', reply: 'How many?' }), ctx({ count: 3, text: 'make it night', clicked: image('fox') })).action, 'edit');
+    // Before it was asked, it is still a question.
+    assert.equal(planFromAnswer(answer({ action: 'ask', reply: 'How many?', options: ['One', 'Three'] }), ctx({ count: 'unasked' })).action, 'ask');
+    assert.equal(answersQuestion('Three to compare!', asked.options), true);
+    assert.equal(answersQuestion('three posters', asked.options), false);
+    const [system, user] = agentMessages(ctx({ count: 'asked' }));
+    assert.match(String(system.content), /When the line says you asked and the new message does not answer the question, take it as one image/);
+    assert.match(String(user.content), /^Images per request: you asked already; the new message is the answer, or one image when it does not answer$/m);
+  });
+
+  it('shows an edit next to the image it was made from, and asks for a check of the change', () => {
+    const shown = agentMessages(
+      ctx({
+        shown: [
+          { id: 'lighthouse', subject: 'lighthouse', uri: 'data:image/jpeg;base64,AFTER', why: 'looked' },
+          { id: 'fox', subject: 'fox', uri: 'data:image/jpeg;base64,BEFORE', why: 'before' },
+        ],
+      }),
+    );
+    const parts = shown[1].content as Array<{ type: string; text?: string; image_url?: { url: string } }>;
+    assert.deepEqual(parts.slice(1).map((c) => c.image_url?.url), ['data:image/jpeg;base64,AFTER', 'data:image/jpeg;base64,BEFORE']);
+    assert.match(parts[0].text ?? '', /^Shown to you: image lighthouse \("lighthouse"\), attached below$/m);
+    assert.match(parts[0].text ?? '', /^Shown to you: image fox \("fox"\), the image that edit was made from, attached below$/m);
+    assert.match(parts[0].text ?? '', /1\. image lighthouse, which you asked to look at; 2\. image fox, the image that edit was made from \(before the change\)\./);
+    assert.match(String(shown[0].content), /Checking an edit: when the message asks whether a change worked or whether anything else changed/);
+    assert.match(String(shown[0].content), /first whether the change that was asked for happened, then anything else that differs/);
+    // The follow-up that starts the check is only suggested where the agent can look.
+    assert.match(agentSystemPrompt(0.4, 'off', false, false, false, false, { look: true }), /for an edit, make one of them a check of the result, such as "Did anything else change\?"/);
+    assert.doesNotMatch(agentSystemPrompt(0.4), /Did anything else change/);
   });
 
   it('asks which route after an open set unless the change names or clicks one', () => {
@@ -643,7 +727,7 @@ describe('chat agent answers', () => {
     assert.match(String(system.content), /- "directions": several images to choose from, rendered side by side: routes of a brief, or takes of one change/);
     assert.match(String(system.content), /\n11\. Directions: put three routes in "directions"/);
     assert.match(String(system.content), /\n12\. Chosen direction: /);
-    assert.match(String(system.content), /"suggestions": \[\], "directions": \[\], "subject": ""/);
+    assert.match(String(system.content), /"suggestions": \[\], "directions": \[\], "recommended": null, "why": "", "subject": ""/);
     assert.match(String(user.content), /^Chosen direction: "Bold graphic", Flat colour blocks\.; prompt of its image "A tea shop poster, flat colour blocks"$/m);
     assert.match(String(user.content), /^The visitor chose: a set of directions$/m);
     assert.match(String(user.content), /^agent \(directions: route 1 "Quiet morning" is image a; route 2 "Bold graphic" is image b\): Three routes\.$/m);
@@ -654,8 +738,72 @@ describe('chat agent answers', () => {
     // A marked edit is never a set; a photo can have takes.
     assert.doesNotMatch(agentSystemPrompt(0.4, 'off', true), /11\. Directions/);
     assert.doesNotMatch(agentSystemPrompt(0.4, 'off', true, false, false, false, { count: true, look: true }), /13\. How many|14\. Look|"options": \[\]|"look": null/);
-    assert.match(agentSystemPrompt(0.4, 'off', false, false, true), /"directions": \[\], "subject": "", "lang": "", "photo": ""\}/);
+    assert.match(agentSystemPrompt(0.4, 'off', false, false, true), /"directions": \[\], "recommended": null, "why": "", "subject": "", "lang": "", "photo": ""\}/);
     assert.match(agentSystemPrompt(0.4, 'off', false, false, true), /Takes: when the set is for a change to an image or a photo/);
+  });
+});
+
+describe('prompt craft', () => {
+  it('writes prompts the way the model makers ask: quotes, blank signs, positives, plain words, a light touch', () => {
+    assert.match(REWRITE_RULES, /every count, colour and position they gave/);
+    assert.match(REWRITE_RULES, /Add no people or animals the user did not ask for/);
+    assert.match(REWRITE_RULES, /already detailed, polish it and add little/);
+    assert.match(REWRITE_RULES, /in double quotes, spelled and capitalised exactly/);
+    assert.match(REWRITE_RULES, /describe it as blank or facing away/);
+    assert.match(REWRITE_RULES, /never what is not: for a street with no cars, write an empty street/);
+    assert.match(REWRITE_RULES, /no praise words such as beautiful and no quality tags such as 8K/);
+    assert.match(REWRITE_RULES, /under 70 words/);
+    assert.doesNotMatch(REWRITE_RULES, /—/);
+    assert.match(shapeLine('16:9'), /^The image will be 16:9 \(width to height\): compose for that shape/);
+    // The agent writes by the same rules, composes for the chip, and an edit says what stays.
+    const system = agentSystemPrompt(0.4);
+    assert.ok(system.includes(REWRITE_RULES));
+    assert.match(system, /Compose for the aspect ratio in Chips/);
+    assert.match(system, /what to change, then in a few words what must stay as it is, such as the face, the pose, the framing and the light/);
+    assert.doesNotMatch(system, /only what to change/);
+  });
+
+  it('shapes the prompt for the model routing picked: style early and hex codes for FLUX.2 only', () => {
+    const prompt = 'A tea shop on a quiet street at dawn. Deep navy awning, cream walls, a sign that reads "NAVY & CREAM".';
+    const palette = [
+      { name: 'deep navy', hex: '#0B1F3A' },
+      { name: 'navy', hex: '#112244' },
+      { name: 'cream', hex: '#f4ead5' },
+    ];
+    const flux = promptForModel('flux-2-dev', prompt, 'watercolor', palette);
+    // The style sentence sits right after the first sentence; the longest colour name wins; quoted words are left alone.
+    assert.match(flux, /^A tea shop on a quiet street at dawn\. .*watercolo.*Deep navy \(color #0b1f3a\) awning, cream \(color #f4ead5\) walls, a sign that reads "NAVY & CREAM"\.$/i);
+    assert.equal(flux.match(/color #/g)?.length, 2);
+    // GPT Image 2 has no such guidance: the style stays last and colours stay words.
+    assert.equal(promptForModel('gpt-image-2', prompt, 'watercolor', palette), applyStyle(prompt, 'watercolor'));
+    // One sentence, or no style: nothing moves.
+    assert.equal(promptForModel('flux-2-dev', 'a fox in the snow', 'watercolor'), applyStyle('a fox in the snow', 'watercolor'));
+    assert.equal(promptForModel('flux-2-dev', prompt, 'none'), prompt);
+    // A full stop inside quoted words is not the end of the sentence.
+    assert.match(promptForModel('flux-2-dev', 'A poster that reads "Open. Daily." in red. A cat sits below.', 'watercolor'), /in red\. .*watercolo.* A cat sits below\.$/i);
+    // Each colour gets its code once, and a code already there is not doubled.
+    assert.equal(withHexCodes('cream cup on cream cloth', palette), 'cream (color #f4ead5) cup on cream cloth');
+    assert.equal(withHexCodes('a cream (color #f4ead5) cup', palette), 'a cream (color #f4ead5) cup');
+    assert.equal(withHexCodes('a creamy cup', palette), 'a creamy cup');
+    assert.equal(withHexCodes('a cup', [{ name: 'cream', hex: 'not a colour' }]), 'a cup');
+  });
+
+  it('notes named characters and brands without changing the model or blocking', () => {
+    assert.match(ROUTER_SYSTEM_PROMPT, /"named": \[\]/);
+    assert.match(ROUTER_SYSTEM_PROMPT, /This does not make a prompt unsafe/);
+    assert.deepEqual(namedThings(['Mickey Mouse (Disney)', ' Nike ', 'Nike', 'x', 'a', 'b2', 'c3', 'd4']), ['Mickey Mouse', 'Nike', 'b2', 'c3']);
+    const rules = ruleSignals('Mickey Mouse drinking tea');
+    const plain = mergeSignals(rules, parseClassifierAnswer('{"safe": true}'));
+    assert.equal(plain.named, undefined);
+    const named = mergeSignals(rules, parseClassifierAnswer('{"safe": true, "named": ["Mickey Mouse"]}'));
+    assert.deepEqual(named.named, ['Mickey Mouse']);
+    const [withNames, without] = [decide(named, 'classifier'), decide(plain, 'classifier')];
+    assert.equal(withNames.model, without.model);
+    assert.equal(withNames.reason, without.reason);
+    assert.equal(namedNote(['Mickey Mouse']), 'Names Mickey Mouse. Check the rights before client use.');
+    assert.equal(namedNote(['Mickey Mouse', 'Nike']), 'Names Mickey Mouse and Nike. Check the rights before client use.');
+    assert.equal(namedNote([]), null);
+    assert.equal(namedNote(undefined), null);
   });
 });
 

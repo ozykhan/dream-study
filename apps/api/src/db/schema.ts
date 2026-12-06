@@ -291,7 +291,9 @@ export type ChatMeta = {
   /** User rows: the marks sent with the message, and the image they were drawn on. */
   marked?: { imageId: string; width: number; height: number; marks: Marks };
   /** Agent rows that explored a brief: the routes, each with the image it started (a creation id). */
-  directions?: Array<{ creationId: string; name: string; idea: string }>;
+  directions?: Array<{ creationId: string; name: string; idea: string; spec?: { palette: string[]; light: string; composition: string; type: string } }>;
+  /** Agent rows with `directions`: the route the agent would go with, and why in one sentence. */
+  recommended?: { creationId: string; why: string };
   /** User rows: the route this message went with (the creation id of one image of an earlier set). */
   pick?: string;
   /** Agent rows with `directions`: the set is takes of one change, to this image (a creation id) or to a photo ("photo"). */
@@ -319,6 +321,8 @@ export type CreationMeta = {
   region?: Region;
   /** The visitor wrote in Turkish: the reason line is shown in Turkish (lang.ts). */
   lang?: 'tr';
+  /** The colours of the thread's moodboard when the image was asked for, for models that read hex codes (prompts.ts). */
+  palette?: Array<{ name: string; hex: string }>;
   /** How long fal kept the render waiting before it started on it, in ms. */
   queuedMs?: number;
   /** While running: fal has not started on it yet. */

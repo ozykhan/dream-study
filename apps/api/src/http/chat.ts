@@ -37,10 +37,11 @@ import {
   type AgentPlan,
   type AgentTurn,
   type ChatChips,
+  type DirectionSpec,
   type EditsState,
   type ShownImage,
 } from '../agent';
-import { boardBrief, chatBoard, getOwnBoard, setThreadBoard, threadBoard } from '../boards';
+import { boardBrief, chatBoard, getOwnBoard, setThreadBoard, threadBoard, type BoardBrief } from '../boards';
 import { budget, checkLimits, checkMessageLimit } from '../budget';
 import { query } from '../db';
 import { chatMessages, creations, images as imagesTable, type ChatMessage, type ChatMeta, type ChatSettings, type Creation } from '../db/schema';
@@ -91,7 +92,7 @@ const listThreads = Effect.fn('listThreads')(function* (visitorId: string) {
 const startedBy = (r: ChatMessage): string[] => [...(r.creationId ? [r.creationId] : []), ...(r.meta?.directions?.map((d) => d.creationId) ?? [])];
 
 /** One image of a set: a route of a brief, or (`take`) one way to carry out a change. */
-type Route = { creationId: string; name: string; idea: string; take?: boolean };
+type Route = { creationId: string; name: string; idea: string; take?: boolean; spec?: DirectionSpec };
 
 /** An image of one of the conversation's sets, by its creation. */
 function routeOf(rows: ChatMessage[], creationId: string): Route | null {
@@ -197,10 +198,15 @@ const conversationPhotos = Effect.fn('conversationPhotos')(function* (rows: Chat
  */
 const showImage = Effect.fn('showImage')(function* (image: AgentImage, why: ShownImage['why']) {
   const stored = image.photoImageId ?? (yield* getCreation(image.id))?.imageId ?? null;
-  const bytes = stored ? yield* loadImageBytes(stored) : null;
+  return stored ? yield* showStored(stored, image.id, image.subject, why) : null;
+});
+
+/** A small copy of a stored image for the agent, under the id and words the agent knows it by. */
+const showStored = Effect.fn('showStored')(function* (imageId: string, id: string, subject: string, why: ShownImage['why']) {
+  const bytes = yield* loadImageBytes(imageId);
   if (!bytes) return null;
   const uri = yield* previewUri(bytes).pipe(Effect.orElseSucceed(() => null));
-  return uri ? ({ id: image.id, subject: image.subject, uri, why } satisfies ShownImage) : null;
+  return uri ? ({ id, subject, uri, why } satisfies ShownImage) : null;
 });
 
 /** The settings line under a user message, from the reply to it. */
@@ -253,7 +259,18 @@ const chatViews = Effect.fn('chatViews')(function* (rows: ChatMessage[], visitor
       const directions = yield* Effect.forEach(set, (d) =>
         Effect.gen(function* () {
           const made = byId.get(d.creationId);
-          return made ? [{ name: d.name, idea: d.idea, creation: yield* creationView(made, visitorId), picked: picked(d.creationId) }] : [];
+          if (!made) return [];
+          const pick = r.meta?.recommended?.creationId === d.creationId ? r.meta.recommended : null;
+          return [
+            {
+              name: d.name,
+              idea: d.idea,
+              creation: yield* creationView(made, visitorId),
+              picked: picked(d.creationId),
+              ...(pick ? { recommended: true, ...(pick.why ? { why: pick.why } : {}) } : {}),
+              ...(d.spec ? { spec: d.spec } : {}),
+            },
+          ];
         }),
       ).pipe(Effect.map((list) => list.flat()));
       // To pages from before them, which only know the four actions, a set reads as "create" and a question as "answer".
@@ -541,6 +558,8 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
             let research: ChatMeta['research'] | null = null;
             // What the agent did before its final answer, for the chat to show.
             const steps: string[] = [];
+            // The board the thread uses, as the agent is briefed on it; its colours go with each new image it starts.
+            let brief: BoardBrief | null = null;
             const rules = checkPromptRules(body.text);
             if (rules.blocked) {
               plan = refusedPlan(blockedMessage(rules.reason));
@@ -561,6 +580,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                 );
               const hasEditable = images.some((i) => i.ready) || !!clickedView;
               const linked = yield* threadBoard(who.visitorId, conversation);
+              brief = linked ? yield* boardBrief(linked) : null;
               // The agent's last message was a question about a message with a photo: it sees that photo again with the answer.
               const before = rows.filter((r) => r.id !== userRow.id);
               const lastAgent = before[before.length - 1];
@@ -582,7 +602,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                 // A marked edit makes its own prompt from the marks; a web search would not help it.
                 search: marks ? 'off' : search,
                 research: null,
-                board: linked ? yield* boardBrief(linked) : null,
+                board: brief,
                 direction: followed ? { name: followed.name, idea: followed.idea, prompt: byId.get(followed.creationId)?.prompt ?? '' } : null,
                 openSet: waiting && !clicked,
                 marks: marks && markedOn ? { described: describeMarks(marks, markedOn.width / markedOn.height), points: pointCount(marks) } : null,
@@ -590,6 +610,11 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                 count: marks ? undefined : countState(before),
                 shown: pending ? [pending] : [],
                 canLook: !marks && images.some((i) => i.ready),
+                // The agent's last message was a question: the request it was about, and the answers it offered.
+                asked:
+                  lastAgent?.role === 'agent' && lastAgent.action === 'ask' && lastAgent.meta?.replyTo
+                    ? { text: before.find((r) => r.id === lastAgent.meta?.replyTo)?.text ?? '', options: lastAgent.meta.options ?? [] }
+                    : null,
               };
               plan = yield* runAgent(ctx).pipe(
                 Effect.catchTags({
@@ -632,11 +657,15 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                     plan = { ...first, look: null };
                     continue;
                   }
+                  // An edit is shown with the image it was made from, so the agent can say what changed.
+                  const sourceId = byId.get(wanted!.id)?.sourceImageId ?? null;
+                  const from = sourceId ? (images.find((i) => i.photoImageId === sourceId) ?? images.find((i) => !i.photoImageId && byId.get(i.id)?.imageId === sourceId) ?? null) : null;
+                  const source = sourceId ? yield* showStored(sourceId, from?.id ?? `${seen.id}-source`, from?.subject ?? 'earlier image', 'before') : null;
                   // One look per message: the next call can't ask for another.
-                  ctx = { ...ctx, shown: [...(ctx.shown ?? []), seen], canLook: false };
+                  ctx = { ...ctx, shown: [...(ctx.shown ?? []), seen, ...(source ? [source] : [])], canLook: false };
                   const second = yield* again(ctx, 'look');
                   plan = second ?? { ...first, look: null };
-                  if (second) steps.push(replyIn('lookedAt', second.lang ?? lang).replace('{name}', seen.subject));
+                  if (second) steps.push(replyIn(source ? 'comparedWith' : 'lookedAt', second.lang ?? lang).replace('{name}', seen.subject));
                 }
               }
               plan = { ...plan, search: null, look: null };
@@ -677,6 +706,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                   sourceImageId: action === 'edit' ? sourceImageId : null,
                   region: action === 'edit' ? region : null,
                   lang: plan.lang ?? lang,
+                  palette: action === 'create' ? (brief?.colours ?? null) : null,
                 },
                 who,
               ).pipe(
@@ -694,6 +724,8 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
             // 4b. A set: each route, or each take of a change, is its own image through the same path. The
             // limits are checked for the whole set first, so a set never starts in part because a cap ran out midway.
             const routes: Route[] = [];
+            // The agent's pick, kept by the image it started, so a route that was turned down can't shift it.
+            let favoured: { creationId: string; why: string } | null = null;
             // Takes are edits of one image; a set of takes with nothing to change can't start.
             const takes = action === 'directions' && plan.takes;
             if (action === 'directions') {
@@ -709,15 +741,20 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
               let refused: Refusal | null = full;
               if (!full) {
                 const started = yield* Effect.forEach(plan.directions, (d) =>
-                  createCreation({ prompt: d.prompt, styleId: used.styleId, aspect, choice: used.model, lang: plan.lang ?? lang, sourceImageId: takes ? editSource : null }, who).pipe(
-                    Effect.map((id): Route | Refusal => ({ creationId: id, name: d.name, idea: d.idea })),
+                  createCreation(
+                    { prompt: d.prompt, styleId: used.styleId, aspect, choice: used.model, lang: plan.lang ?? lang, sourceImageId: takes ? editSource : null, palette: takes ? null : (brief?.colours ?? null) },
+                    who,
+                  ).pipe(
+                    Effect.map((id): Route | Refusal => ({ creationId: id, name: d.name, idea: d.idea, ...(d.spec ? { spec: d.spec } : {}) })),
                     // A route the word rules or a limit turn down is left out; the others still render.
                     Effect.catchTag('Refusal', (r) => Effect.succeed<Route | Refusal>(r)),
                   ),
                 );
-                for (const s of started) {
-                  if ('creationId' in s) routes.push(s);
-                  else refused = s;
+                for (const [i, s] of started.entries()) {
+                  if ('creationId' in s) {
+                    routes.push(s);
+                    if (plan.recommended?.index === i) favoured = { creationId: s.creationId, why: plan.recommended.why };
+                  } else refused = s;
                 }
               }
               if (routes.length === 0) {
@@ -744,6 +781,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                 chips: chipsAfter,
                 ...(creationId ? { subject: plan.subject, targetId: action === 'edit' ? (target?.id ?? null) : null } : {}),
                 ...(routes.length > 0 ? { directions: routes } : {}),
+                ...(routes.length > 0 && favoured ? { recommended: favoured } : {}),
                 ...(routes.length > 0 && takes ? { takesOf: target?.id ?? 'photo' } : {}),
                 ...(action === 'ask' && plan.options.length > 0 ? { options: plan.options } : {}),
                 ...(steps.length > 0 ? { steps } : {}),

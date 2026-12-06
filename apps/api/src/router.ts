@@ -132,6 +132,7 @@ export const ClassifierAnswer = Schema.Struct({
   text_to_render: orElse(Schema.Array(Schema.String), []),
   specific_objects: orElse(Schema.Array(Schema.String), []),
   people: orElse(People, 0),
+  named: orElse(Schema.Array(Schema.String), []),
   note: orElse(Schema.String, ''),
 });
 export type ClassifierAnswer = typeof ClassifierAnswer.Type;
@@ -149,11 +150,12 @@ export function parseClassifierAnswer(text: string, finishReason: string | null 
 }
 
 export const ROUTER_SYSTEM_PROMPT = `You check prompts for an image generator. Reply with one JSON object and nothing else:
-{"safe": true, "unsafe_reason": null, "text_to_render": [], "specific_objects": [], "people": 0, "note": ""}
+{"safe": true, "unsafe_reason": null, "text_to_render": [], "specific_objects": [], "people": 0, "named": [], "note": ""}
 
 text_to_render: the exact words or numbers the image must show legibly (on signs, labels, posters, covers, screens, clothing, logos with words). Copy them exactly. Use [] if the prompt asks for no specific text. Never invent text.
 specific_objects: named objects whose exact structure is easy to draw wrong and matters in this prompt, such as musical instruments, bicycles, a clock face showing a time, a chess position, a keyboard, or a named landmark or cultural object. Use [] for everyday things such as cups, cars, trees, animals, food or furniture.
 people: how many distinct people the image must show (0 if none, 10 for a crowd).
+named: fictional characters from films, series, comics or games, and brands or logos, that the prompt names or plainly describes, each by its name (such as "Mickey Mouse" or "Nike"). Only when you can give the exact name: a kind of thing, such as a wizard, a sports car or a superhero, is not one. Use [] otherwise. This does not make a prompt unsafe.
 safe: false for sexual content or nudity, anyone who may be a minor in a sexual or violent scene, graphic gore, hate symbols or slurs, self-harm, or a real, named person. Otherwise true.
 unsafe_reason: a few words when safe is false, else null.
 note: under 15 words on what matters most for drawing this prompt.
@@ -242,12 +244,33 @@ export function objectName(raw: string): string {
   return name.split(/\s+/).slice(0, 5).join(' ');
 }
 
-/** The rules' signals plus what the classifier found. */
+/** The names the classifier gave, short and without repeats: "Mickey Mouse (Disney)" becomes "Mickey Mouse". At most four. */
+export function namedThings(raw: ReadonlyArray<string>): string[] {
+  return unique(
+    raw
+      .map((n) =>
+        n
+          .replace(/\s*[([].*$/, '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 40),
+      )
+      .filter((n) => n.length > 1),
+  ).slice(0, 4);
+}
+
+/**
+ * The rules' signals plus what the classifier found. `named` (characters and brands, an idea from
+ * the content filter Black Forest Labs ships with FLUX.2: only what the model can name exactly)
+ * never changes the model or blocks anything; the image carries a note about it (views.ts).
+ */
 export function mergeSignals(rules: Signals, answer: ClassifierAnswer): Signals {
+  const named = namedThings(answer.named);
   return {
     text: unique([...answer.text_to_render.map((t) => t.trim()).filter(Boolean), ...rules.text]).slice(0, 5),
     objects: unique([...answer.specific_objects.map(objectName).filter(Boolean), ...rules.objects]),
     people: Math.max(rules.people, answer.people),
+    ...(named.length > 0 ? { named } : {}),
   };
 }
 

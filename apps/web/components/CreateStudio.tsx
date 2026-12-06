@@ -156,7 +156,7 @@ export function CreateStudio(props: {
     setError('');
     setEnhancing(true);
     try {
-      const res = await fetch('/api/enhance', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt }) });
+      const res = await fetch('/api/enhance', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt, aspect }) });
       const j = await res.json().catch(() => null);
       if (!res.ok) return setError(j?.message ?? 'Enhance did not work.');
       setBeforeEnhance(prompt);

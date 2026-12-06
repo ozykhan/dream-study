@@ -502,6 +502,17 @@ describe('enhance', () => {
     const lockedOut = await call(request('/api/enhance', { body: { prompt: 'a fox in the snow' }, cookies: locked() }));
     assert.equal(lockedOut.status, 403);
   });
+
+  it('tells the rewriter the shape the image will have, when the page sends a known one', async () => {
+    const sent = () => JSON.stringify(mock.chats().at(-1)!.body.messages);
+    await call(request('/api/enhance', { body: { prompt: 'a fox in the snow' }, cookies: unlocked() }));
+    assert.doesNotMatch(sent(), /The image will be/);
+    await call(request('/api/enhance', { body: { prompt: 'a fox in the snow', aspect: '16:9' }, cookies: unlocked() }));
+    assert.match(sent(), /The image will be 16:9 \(width to height\): compose for that shape/);
+    assert.match(sent(), /Put every word the image must show in double quotes/);
+    await call(request('/api/enhance', { body: { prompt: 'a fox in the snow', aspect: 'as wide as it gets' }, cookies: unlocked() }));
+    assert.doesNotMatch(sent(), /The image will be/);
+  });
 });
 
 describe('albums', () => {

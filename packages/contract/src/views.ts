@@ -59,6 +59,8 @@ export const CreationView = Schema.Struct({
   marks: Schema.optional(Schema.NullOr(Marks)),
   /** Running, but fal has not started on it yet (it is waiting for the model to start). Optional, for older backends. */
   waiting: Schema.optional(Schema.Boolean),
+  /** Fictional characters and brands the prompt names, as the classifier read it: the image is made, with a note to check the rights. Optional, for older backends. */
+  named: Schema.optional(Schema.Array(Schema.String)),
 });
 export type CreationView = typeof CreationView.Type;
 
@@ -265,6 +267,19 @@ export const ChatDirection = Schema.Struct({
   idea: Schema.String,
   creation: CreationView,
   picked: Schema.Boolean,
+  /** The agent would go with this one. Optional, like the two below, for backends from before them. */
+  recommended: Schema.optional(Schema.Boolean),
+  /** With `recommended`: why, in one sentence. */
+  why: Schema.optional(Schema.String),
+  /** The route at a glance: its colours as hex codes, and its light, composition and lettering in a few words each. */
+  spec: Schema.optional(
+    Schema.Struct({
+      palette: Schema.Array(Schema.String),
+      light: Schema.String,
+      composition: Schema.String,
+      type: Schema.String,
+    }),
+  ),
 });
 export type ChatDirection = typeof ChatDirection.Type;
 

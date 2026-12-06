@@ -8,8 +8,9 @@ import { type DbError, isModelError } from './errors';
 import { Fal } from './fal';
 import { editSourceUri, loadImageBytes, prepareImage, previewUri, saveImage } from './images';
 import { segmentCalls, type Region } from '@dream-study/contract/marks';
+import { applyStyle } from '@dream-study/contract/styles';
 import { editModel, IMAGE_MODELS, imageModel, maskModel, SEGMENT_MODEL, type ImageModelId } from '@dream-study/contract/models';
-import { maskEditPrompt, reimagineEditPrompt } from './prompts';
+import { maskEditPrompt, promptForModel, reimagineEditPrompt } from './prompts';
 import { editMarkedArea } from './regions';
 import { routePrompt, type RouteResult } from './router';
 import { blockedMessage } from './safety';
@@ -43,17 +44,20 @@ export const runCreation = Effect.fn('runCreation')(function* (id: string) {
   const model = IMAGE_MODELS[modelId];
   const aspect: AspectId = isAspect(c.aspect) ? c.aspect : '1:1';
   const plan = planSize(model, aspect);
+  // Now that the model is known, the prompt is shaped for it (promptForModel). A prompt written
+  // for this creation by hand (a seed, a remake) is left as it is.
+  const finalPrompt = c.finalPrompt === applyStyle(c.prompt, c.styleId) ? promptForModel(modelId, c.prompt, c.styleId, c.meta?.palette) : c.finalPrompt;
   yield* query((db) =>
     db
       .update(creations)
-      .set({ status: 'running', model: modelId, estimateUsd: model.pricePerImageUsd, startedAt: new Date(), meta: { ...meta, size: plan.size, queued: true } })
+      .set({ status: 'running', model: modelId, finalPrompt, estimateUsd: model.pricePerImageUsd, startedAt: new Date(), meta: { ...meta, size: plan.size, queued: true } })
       .where(eq(creations.id, id)),
   );
 
   const fal = yield* Fal;
   const onStart = yield* startedAtFal(id, { ...meta, size: plan.size });
   yield* Effect.gen(function* () {
-    const out = yield* fal.generateImage({ model: modelId, prompt: c.finalPrompt, width: plan.width, height: plan.height, onStart });
+    const out = yield* fal.generateImage({ model: modelId, prompt: finalPrompt, width: plan.width, height: plan.height, onStart });
     const prepared = yield* prepareImage(out.bytes, aspectRatio(aspect));
     const imageId = yield* saveImage(prepared);
     yield* query((db) =>

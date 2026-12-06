@@ -97,6 +97,10 @@ export const REPLIES = {
     en: 'Looked at the {name} image',
     tr: '{name} görseline baktı',
   },
+  comparedWith: {
+    en: 'Compared the {name} image with the one before',
+    tr: '{name} görselini öncekiyle karşılaştırdı',
+  },
   goingWith: {
     en: 'Going with "{name}". New images in this thread follow it.',
     tr: '"{name}" ile devam ediyorum. Bu konuşmadaki yeni görseller onu izleyecek.',

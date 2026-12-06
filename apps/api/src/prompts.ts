@@ -1,7 +1,76 @@
 // Prompts the app writes for the image models.
 
-import type { MaskModelId } from '@dream-study/contract/models';
+import type { ImageModelId, MaskModelId } from '@dream-study/contract/models';
+import { applyStyle, getStyle } from '@dream-study/contract/styles';
 import type { Critique } from './critic';
+
+/** A colour of the thread's moodboard: its name as the agent read it ("deep navy") and its hex code. */
+export type PaletteColour = { name: string; hex: string };
+
+/**
+ * Where the first sentence of a prompt ends: after a full stop, ! or ? that is outside double
+ * quotes and followed by a new sentence. -1 when the prompt is one sentence.
+ */
+function firstSentenceEnd(prompt: string): number {
+  let quoted = false;
+  for (let i = 0; i < prompt.length - 2; i++) {
+    const ch = prompt[i];
+    if (ch === '"' || ch === '“' || ch === '”') quoted = ch === '“' ? true : ch === '”' ? false : !quoted;
+    else if (!quoted && (ch === '.' || ch === '!' || ch === '?') && /\s/.test(prompt[i + 1]) && /^\s+[\p{Lu}"“]/u.test(prompt.slice(i + 1))) return i + 1;
+  }
+  return -1;
+}
+
+const escapeRe = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The first mention of each palette colour gets its hex code: "deep navy" becomes "deep navy (color #0b1f3a)". */
+export function withHexCodes(prompt: string, palette: ReadonlyArray<PaletteColour>): string {
+  const hexOf = new Map<string, string>();
+  for (const c of palette) {
+    const name = c.name.trim().toLowerCase();
+    if (name && /^#[0-9a-f]{6}$/i.test(c.hex) && !hexOf.has(name)) hexOf.set(name, c.hex.toLowerCase());
+  }
+  if (hexOf.size === 0) return prompt;
+  // Longest names first, so "deep navy" is taken before "navy".
+  const names = [...hexOf.keys()].sort((a, b) => b.length - a.length).map(escapeRe);
+  const used = new Set<string>();
+  const find = new RegExp(`(?<![\\p{L}#])(${names.join('|')})(?![\\p{L}])(?! \\((?:color|hex) #)`, 'giu');
+  // Words in quotes are what the image must show, letter for letter, so they are left as they are.
+  return prompt
+    .split(/("[^"]*"|“[^”]*”)/)
+    .map((part, i) =>
+      i % 2 === 1
+        ? part
+        : part.replace(find, (m) => {
+            const key = m.toLowerCase();
+            if (used.has(key)) return m;
+            used.add(key);
+            return `${m} (color ${hexOf.get(key)})`;
+          }),
+    )
+    .join('');
+}
+
+/**
+ * The prompt for a new image, shaped for the model routing picked. The agent writes one prompt
+ * before the model is known, so anything that holds for one model only is done here, in code, with
+ * no extra model call.
+ *
+ * FLUX.2 [dev], from Black Forest Labs' prompting guide (read 2026-12-06): earlier words weigh
+ * more and the order is subject, action, style, context, so the style sentence goes right after
+ * the first sentence instead of last; and it follows hex codes that sit next to the thing they
+ * colour, so the moodboard's colours the prompt names get their codes.
+ * GPT Image 2 has no such guidance: the style stays last and colours stay as words.
+ */
+export function promptForModel(model: ImageModelId, prompt: string, styleId: string | null | undefined, palette?: ReadonlyArray<PaletteColour> | null): string {
+  if (model !== 'flux-2-dev') return applyStyle(prompt, styleId);
+  const base = palette && palette.length > 0 ? withHexCodes(prompt.trim(), palette) : prompt.trim();
+  const suffix = getStyle(styleId).suffix;
+  if (!suffix) return base;
+  const end = firstSentenceEnd(base);
+  if (end < 0) return applyStyle(base, styleId);
+  return `${base.slice(0, end)} ${suffix} ${base.slice(end).trim()}`;
+}
 
 /**
  * The edit prompt for Reimagine when the old image itself goes to the model. With the critic's

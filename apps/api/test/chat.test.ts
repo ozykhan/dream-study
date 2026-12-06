@@ -597,6 +597,11 @@ describe('directions', () => {
     assert.ok(r.json.agent.directions.every((d: { picked: boolean }) => !d.picked));
     assert.equal(r.json.user.note, '3 directions · Realistic · 3:4 · Auto');
     assert.deepEqual(r.json.suggestions, ['Three bolder routes', 'Try them at 16:9', 'Make them warmer']);
+    // Each route has its spec, and one is the agent's pick, with why.
+    assert.deepEqual(r.json.agent.directions[0].spec, { palette: ['#f4efe6', '#cfdad3', '#8fa89b', '#2f3b33'], light: 'Pale morning light, soft shadows', composition: 'Subject low, empty space above', type: 'none' });
+    assert.deepEqual(r.json.agent.directions.map((d: { recommended?: boolean }) => d.recommended ?? false), [false, true, false]);
+    assert.equal(r.json.agent.directions[1].why, 'Bold graphic reads fastest for this brief.');
+    assert.equal(r.json.agent.directions[0].why, undefined);
 
     await waitForJobs();
     const made = await (await getDb()).select().from(creations);
@@ -727,8 +732,16 @@ describe('directions', () => {
     const r = await say('Three directions for a tea shop poster [agent-unsafe-route]');
     assert.equal(r.status, 202);
     assert.deepEqual(r.json.agent.directions.map((d: { name: string }) => d.name), ['Quiet morning', 'Night market']);
+    // The agent's pick was the route left out: no other route takes its mark.
+    assert.ok(r.json.agent.directions.every((d: { recommended?: boolean }) => !d.recommended));
     await waitForJobs();
     assert.equal(fal.submits().length, 2);
+  });
+
+  it('shows a set without a spec or a pick when the agent gives none', async () => {
+    const r = await say('Three directions for a tea shop poster [agent-no-spec] [agent-no-pick]');
+    assert.equal(r.json.agent.directions.length, 3);
+    assert.ok(r.json.agent.directions.every((d: { recommended?: boolean; spec?: unknown }) => d.recommended === undefined && d.spec === undefined));
   });
 
   it('counts the whole set against the limits: before the agent call with the switch, and before any render otherwise', async () => {
@@ -857,6 +870,19 @@ describe('the agent asks, makes takes and looks', () => {
     assert.match(sentToAgent(-1), /^Images per request: 3, as in the last request$/m);
   });
 
+  it('makes one image when the visitor ignores the question and the agent asks again', async () => {
+    const asked = await say('some posters of a tea shop');
+    assert.deepEqual(asked.json.agent.options, ['Just one', 'Three to compare']);
+    const r = await say('A lighthouse at night [agent-ask-again]');
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    assert.match(sentToAgent(1), /^Images per request: you asked already; the new message is the answer, or one image when it does not answer$/m);
+    assert.equal(r.json.agent.action, 'create');
+    assert.equal(r.json.agent.options, null);
+    const c = await finished(r.json.creationId);
+    assert.match(c.prompt, /^A lighthouse at night/);
+    assert.equal(fal.submits().length, 1);
+  });
+
   it('asks about a photo, then edits that photo, which the agent sees again with the answer', async () => {
     const asked = await sayWithPhoto('Make it sunnier [agent-ask]');
     assert.equal(asked.status, 202, JSON.stringify(asked.json));
@@ -919,6 +945,36 @@ describe('the agent asks, makes takes and looks', () => {
     // Both calls are counted against the Singular cap, after the one that made the fox.
     const db = await getDb();
     assert.equal((await db.select().from(llmCalls)).filter((c) => c.purpose === 'agent').length, 3);
+  });
+
+  it('checks an edit against the image it was made from, and says so', async () => {
+    const fox = await say('A red fox asleep in tall grass');
+    await finished(fox.json.creationId);
+    const night = await say('Make it night');
+    assert.equal(night.json.agent.action, 'edit');
+    await finished(night.json.creationId);
+    mock.reset();
+    const r = await say('Did anything else change? [agent-look]');
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    assert.equal(r.json.agent.text, 'I compared the two: the change is there, and nothing else differs.');
+    assert.deepEqual(r.json.agent.steps, ['Compared the fox image with the one before']);
+    assert.equal(agentCalls().length, 2);
+    const second = sentToAgent(1) as Array<{ type: string; text?: string; image_url?: { url: string } }>;
+    assert.match(second[0].text ?? '', new RegExp(`^Shown to you: image ${night.json.creationId} \\("fox"\\), attached below$`, 'm'));
+    assert.match(second[0].text ?? '', new RegExp(`^Shown to you: image ${fox.json.creationId} \\("fox"\\), the image that edit was made from, attached below$`, 'm'));
+    assert.equal(second.filter((c) => c.type === 'image_url').length, 2);
+    // Nothing is rendered for a check.
+    assert.equal(r.json.creationId, null);
+  });
+
+  it('notes a character the classifier can name, and still makes the image', async () => {
+    const r = await say('Mickey Mouse drinking tea in a garden');
+    const c = await finished(r.json.creationId);
+    assert.equal(c.status, 'done');
+    assert.deepEqual(c.named, ['Mickey Mouse']);
+    assert.equal(c.model.id, 'flux-2-dev');
+    const plain = await finished((await say('A red fox asleep in tall grass')).json.creationId);
+    assert.deepEqual(plain.named, []);
   });
 
   it('keeps the first answer when the look fails, and never looks without an image', async () => {

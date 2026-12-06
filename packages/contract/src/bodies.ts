@@ -40,7 +40,8 @@ export const LabBody = Schema.Struct({
   aspect,
 });
 
-export const EnhanceBody = Schema.Struct({ prompt });
+/** `aspect` is the shape the image will have, so the rewrite composes for it. Optional, for pages from before it. */
+export const EnhanceBody = Schema.Struct({ prompt, aspect: Schema.optional(Schema.String) });
 
 /**
  * What the agent did with a message. `settings`, `answer` and `ask` render nothing. "directions" is

@@ -43,6 +43,12 @@ export const typicalSeconds = Effect.fn('typicalSeconds')(function* (modelId: An
   return value;
 });
 
+/** The characters and brands the classifier named in a creation's prompt (router.ts); empty when it named none. */
+function namedIn(signals: Record<string, unknown> | undefined): string[] {
+  const named = signals?.named;
+  return Array.isArray(named) ? named.filter((n): n is string => typeof n === 'string' && n.length > 0).slice(0, 4) : [];
+}
+
 /** A wait at fal this long gets a note on the image. */
 const QUEUE_NOTE_MS = 5_000;
 
@@ -91,6 +97,7 @@ export const creationView = Effect.fn('creationView')(function* (c: Creation, vi
     mine: !!visitorId && c.visitorId === visitorId,
     marks: region?.marks ?? null,
     waiting: c.status === 'running' && c.meta?.queued === true,
+    named: namedIn(c.meta?.signals),
   } satisfies CreationView;
 });
 
