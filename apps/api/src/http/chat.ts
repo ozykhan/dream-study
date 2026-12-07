@@ -25,13 +25,14 @@ import { getStyle } from '@dream-study/contract/styles';
 import type { ChatChips as ChipsView, ChatMessageView, ChatThread } from '@dream-study/contract/views';
 import { createCreation, estimateFor, imagesOff, photosEnabled, spendFor, type Marked, type Who } from '../actions';
 import {
-  AGENT_ESTIMATE_USD,
+  agentEstimateUsd,
   AGENT_HISTORY,
   DIRECTIONS,
   fallbackPlan,
   oneOfOffered,
   refusedPlan,
   runAgent,
+  stepTimeoutMs,
   subjectFromPrompt,
   type AgentContext,
   type AgentImage,
@@ -44,6 +45,7 @@ import {
 } from '../agent';
 import { boardBrief, chatBoard, getOwnBoard, setThreadBoard, threadBoard, type BoardBrief } from '../boards';
 import { budget, checkLimits, checkMessageLimit } from '../budget';
+import { AppConfig } from '../config';
 import { query } from '../db';
 import { chatMessages, creations, images as imagesTable, type ChatMessage, type ChatMeta, type ChatSettings, type Creation } from '../db/schema';
 import { refuse, type Refusal } from '../errors';
@@ -358,11 +360,11 @@ function times(spend: ReturnType<typeof spendFor>, n: number) {
   return { fal: (spend.fal ?? 0) * n, singular: (spend.singular ?? 0) * n };
 }
 
-/** What a message can spend at most before the agent has picked: the agent calls (two with a search) and the images it may start. */
-function messageSpend(model: ChatChips['model'], photo: boolean, search: SearchState, marked: Marked | null, images = 1) {
+/** What a message can spend at most before the agent has picked: the agent calls (`agentUsd` each at most) and the images it may start. */
+function messageSpend(model: ChatChips['model'], photo: boolean, search: SearchState, marked: Marked | null, agentUsd: number, images = 1) {
   const image = times(spendFor(model, photo || !!marked, marked), images);
   // The agent calls: one, one more after a search, and one more after a look at an image.
-  return { ...image, singular: image.singular + AGENT_ESTIMATE_USD * ((search === 'open' ? 2 : 1) + (marked ? 0 : 1)) };
+  return { ...image, singular: image.singular + agentUsd * ((search === 'open' ? 2 : 1) + (marked ? 0 : 1)) };
 }
 
 /** The `marks` field of a form, as JSON; missing is null. */
@@ -518,7 +520,8 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
             const search = yield* searchState(who.visitorId);
             // A set asked for with the switch (older pages had a Directions switch; it still works) is counted whole before the agent is called: routes of a brief, or takes of a change.
             const asked = body.action === 'directions' && !marks ? DIRECTIONS : 1;
-            yield* checkLimits({ ...who, spend: messageSpend(chips.model, photo || (asked > 1 && !!clicked), search, marked, asked), images: asked });
+            const { agentModel } = yield* AppConfig.pipe(Effect.orDie);
+            yield* checkLimits({ ...who, spend: messageSpend(chips.model, photo || (asked > 1 && !!clicked), search, marked, agentEstimateUsd(agentModel), asked), images: asked });
             const stored = photo ? yield* storeUpload(photoBytes, 'photo') : null;
             // The image the marks are on, with its size.
             const markedOn = marks
@@ -642,6 +645,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                     ? { text: before.find((r) => r.id === lastAgent.meta?.replyTo)?.text ?? '', options: lastAgent.meta.options ?? [] }
                     : null,
               };
+              const agentStarted = Date.now();
               plan = yield* runAgent(ctx).pipe(
                 Effect.catchTags({
                   SingularError: (err) => Effect.logWarning('agent call failed', err.code, err.detail.slice(0, 300)).pipe(Effect.as(fallbackPlan(ctx))),
@@ -652,8 +656,9 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
               // 3b. Steps before the final answer, at most MAX_STEPS: a web search, a look at an image.
               // The server runs the step and asks the agent again with what it gave. If the step or the
               // call after it fails, the answer before it stands, so a step can only make the answer better.
-              const again = (next: AgentContext, what: string) =>
-                runAgent(next).pipe(
+              // A step starts only while the message has time for another call (stepTimeoutMs).
+              const again = (next: AgentContext, what: string, timeoutMs: number) =>
+                runAgent(next, timeoutMs).pipe(
                   Effect.map((p): AgentPlan | null => p),
                   Effect.catchTags({
                     SingularError: (err) => Effect.logWarning(`agent call after ${what} failed`, err.code, err.detail.slice(0, 300)).pipe(Effect.as(null)),
@@ -662,6 +667,12 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                 );
               for (let step = 0; step < MAX_STEPS && (plan.search || plan.look); step++) {
                 const first: AgentPlan = plan;
+                const elapsed = Date.now() - agentStarted;
+                const timeoutMs = stepTimeoutMs(elapsed);
+                if (timeoutMs === null) {
+                  yield* Effect.logWarning(`agent step skipped: the agent calls took ${elapsed} ms already`);
+                  break;
+                }
                 if (first.search) {
                   const asked = first.search;
                   const found = yield* webSearch(who.visitorId, asked).pipe(
@@ -673,7 +684,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                     continue;
                   }
                   ctx = { ...ctx, research: found };
-                  const second = yield* again(ctx, 'search');
+                  const second = yield* again(ctx, 'search', timeoutMs);
                   plan = second ?? { ...first, search: null, look: null };
                   if (second) research = { query: asked, sources: found.hits.slice(0, SOURCES_SHOWN).map((h) => ({ title: h.title, url: h.url })) };
                 } else {
@@ -689,7 +700,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                   const source = sourceId ? yield* showStored(sourceId, from?.id ?? `${seen.id}-source`, from?.subject ?? 'earlier image', 'before') : null;
                   // One look per message: the next call can't ask for another.
                   ctx = { ...ctx, shown: [...(ctx.shown ?? []), seen, ...(source ? [source] : [])], canLook: false };
-                  const second = yield* again(ctx, 'look');
+                  const second = yield* again(ctx, 'look', timeoutMs);
                   plan = second ?? { ...first, look: null };
                   if (second) steps.push(replyIn(source ? 'comparedWith' : 'lookedAt', second.lang ?? lang).replace('{name}', seen.subject));
                 }

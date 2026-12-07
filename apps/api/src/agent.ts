@@ -1,6 +1,7 @@
 // The image agent behind the chat bar on the Create screen. Each message is one call to the
-// small chat model that also runs the classifier: it picks one action (a new image, an edit,
-// a change of chips, or an answer), writes the prompt for it and a one or two sentence reply.
+// agent's chat model (AGENT_MODEL, Claude Sonnet 5.5; the classifier stays on the smaller
+// ROUTER_MODEL): it picks one action (a new image, an edit, a change of chips, or an answer),
+// writes the prompt for it and a one or two sentence reply.
 // It answers in JSON, read like the classifier's answer, because Singular's chat wrapper sends
 // only messages, max_tokens and temperature. The server checks every field before acting
 // (planFromAnswer), and an answer it can't read falls back to the visitor's own words.
@@ -40,6 +41,7 @@ import {
   IMAGE_MODELS,
   MASK_MODELS,
   SEGMENT_MODEL,
+  chatCostUsd,
   formatUsd,
 } from '@dream-study/contract/models';
 import type { MarkArea } from '@dream-study/contract/marks';
@@ -59,10 +61,17 @@ import type { Research, SearchState } from './search';
 import { extractCutJson, extractJson, type ChatMessage } from './singular';
 
 /**
- * An agent call is about 3,000 tokens in and 300 out (about $0.0005 on Haiku 5.5), and at most
- * 4,000 out (about $0.0022); the caps count it at this, rounded up.
+ * The most a call reads: live calls read 3,500 to 6,000 tokens (2026-12-07), and a photo or a
+ * looked-at image adds some.
  */
-export const AGENT_ESTIMATE_USD = 0.003;
+export const AGENT_MAX_TOKENS_IN = 8000;
+
+/**
+ * What one agent call can cost at most on `model`, which the caps hold back before the call: a full
+ * read and a full answer. Live calls on Haiku 5.5 wrote 350 to 2,300 tokens (about $0.001 a call);
+ * the same calls on Sonnet 5.5 cost about 2 cents, and this is about 5 cents there.
+ */
+export const agentEstimateUsd = (model: string) => chatCostUsd(model, AGENT_MAX_TOKENS_IN, AGENT_MAX_TOKENS);
 
 /**
  * Room for the answer and whatever the model writes before it. On Singular, Haiku 5.5 can spend
@@ -77,9 +86,26 @@ export const AGENT_MAX_TOKENS = 4000;
 
 /**
  * A real agent call took over 15 s, the default for chat calls (2026-12-04), and 2,000 tokens out
- * took 17.9 s (2026-12-06), so a full answer can pass 30 s.
+ * took 17.9 s on Haiku 5.5 (2026-12-06), so a full answer can pass 30 s. Sonnet 5.5 writes more
+ * slowly than Haiku, so a set of routes (about 1,500 tokens) can take 20 to 30 s there.
  */
-export const AGENT_TIMEOUT_MS = 45_000;
+export const AGENT_TIMEOUT_MS = 60_000;
+
+/**
+ * How long the agent calls of one message may take together. Vercel gives up on the backend after
+ * 120 s without an answer, and the rest of the message needs a few seconds, so a step (a search or
+ * a look) only starts another call while there is time for it.
+ */
+export const AGENT_DEADLINE_MS = 100_000;
+
+/** The shortest call worth starting for a step; with less time left the answer before it stands. */
+const MIN_STEP_MS = 15_000;
+
+/** How long the call after a step may take, `elapsed` ms after the first call began; null when there is no time for one. */
+export function stepTimeoutMs(elapsed: number): number | null {
+  const left = AGENT_DEADLINE_MS - elapsed;
+  return left < MIN_STEP_MS ? null : Math.min(AGENT_TIMEOUT_MS, left);
+}
 
 /** How many earlier messages the agent sees. */
 export const AGENT_HISTORY = 12;
@@ -1153,9 +1179,9 @@ export function researchLines(r: Research): string[] {
 }
 
 /** One agent call, logged in llm_calls so the Singular caps count it. Fails with the provider's error or UnreadableAnswer. */
-export const runAgent = Effect.fn('runAgent')(function* (ctx: AgentContext) {
-  const { routerModel } = yield* AppConfig.pipe(Effect.orDie);
-  const out = yield* recordedChat('agent', { model: routerModel, maxTokens: AGENT_MAX_TOKENS, temperature: 0.3, timeoutMs: AGENT_TIMEOUT_MS, messages: agentMessages(ctx) });
+export const runAgent = Effect.fn('runAgent')(function* (ctx: AgentContext, timeoutMs: number = AGENT_TIMEOUT_MS) {
+  const { agentModel } = yield* AppConfig.pipe(Effect.orDie);
+  const out = yield* recordedChat('agent', { model: agentModel, maxTokens: AGENT_MAX_TOKENS, temperature: 0.3, timeoutMs, messages: agentMessages(ctx) });
   // One line per call, so a slow or cut-off answer can be told from the deploy log.
   yield* out.finishReason === 'length'
     ? Effect.logWarning(`agent answer cut off at ${out.completionTokens} tokens after ${out.ms} ms; keeping what arrived whole`)

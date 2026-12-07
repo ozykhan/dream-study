@@ -75,7 +75,14 @@ export const AppConfig = Config.all({
   darkroomHourlyLimit: num('DARKROOM_HOURLY_LIMIT', 6),
   /** Darkroom images waiting or developing across the whole app, so the mesh's machines aren't flooded. */
   darkroomMaxActive: num('DARKROOM_MAX_ACTIVE', 4),
+  /** The small chat model: the classifier, Enhance, the critic, board reads and the eval judge. */
   routerModel: text('ROUTER_MODEL', 'anthropic/claude-haiku-5.5'),
+  /**
+   * The chat agent on Create, which steers each thread. Sonnet 5.5 since 2026-12-07 (Haiku 5.5 was
+   * not smart enough to steer threads); about twenty times Haiku's price per call.
+   * AGENT_MODEL=anthropic/claude-haiku-5.5 puts the old one back without a code change.
+   */
+  agentModel: text('AGENT_MODEL', 'anthropic/claude-sonnet-5.5'),
   imageTimeoutMs: num('IMAGE_TIMEOUT_MS', 180_000),
   chatTimeoutMs: num('CHAT_TIMEOUT_MS', 15_000),
   repoUrl: text('REPO_URL', 'https://github.com/ozykhan/dream-study'),
