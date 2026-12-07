@@ -58,7 +58,7 @@ export function CreationDetail({ initial }: { initial: CreationView }) {
         <p className="prompt-quote">{c.prompt}</p>
         <dl>
           <dt>Why this model</dt>
-          <dd>{c.routeReason ?? '—'}</dd>
+          <dd>{c.routeReason ?? 'n/a'}</dd>
           {c.fixes && c.fixes.length > 0 && (
             <>
               <dt>Asked to fix</dt>
@@ -72,9 +72,9 @@ export function CreationDetail({ initial }: { initial: CreationView }) {
             </>
           )}
           <dt>Decided by</dt>
-          <dd>{c.routeSource ? SOURCE[c.routeSource] : '—'}</dd>
+          <dd>{c.routeSource ? SOURCE[c.routeSource] : 'n/a'}</dd>
           <dt>Time</dt>
-          <dd>{c.renderMs != null ? formatSeconds(c.renderMs) : isPending(c) ? 'rendering' : '—'}</dd>
+          <dd>{c.renderMs != null ? formatSeconds(c.renderMs) : isPending(c) ? 'rendering' : 'n/a'}</dd>
           <dt>Cost</dt>
           <dd>{c.status === 'done' ? `${formatUsd(c.costUsd)} (${c.model?.provider === 'fal' ? "fal's list price" : 'catalog price'})` : formatUsd(c.costUsd)}</dd>
           <dt>Style</dt>

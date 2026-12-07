@@ -6,8 +6,8 @@ import { api } from '@/lib/api';
 
 export const metadata: Metadata = { title: 'Evals' };
 
-const pct = (x: number | null) => (x == null ? '—' : `${Math.round(x * 100)}%`);
-const secs = (x: number | null) => (x == null ? '—' : `${x.toFixed(1)} s`);
+const pct = (x: number | null) => (x == null ? 'n/a' : `${Math.round(x * 100)}%`);
+const secs = (x: number | null) => (x == null ? 'n/a' : `${x.toFixed(1)} s`);
 
 function Method() {
   const fast = IMAGE_MODELS['flux-2-dev'];
@@ -242,7 +242,7 @@ function Router({ r }: { r: EvalReport }) {
                     <td style={{ whiteSpace: 'normal', minWidth: 240 }}>{m.prompt}</td>
                     <td>{m.label}</td>
                     <td>{m.rules}</td>
-                    <td>{m.classifier ?? '—'}</td>
+                    <td>{m.classifier ?? 'n/a'}</td>
                   </tr>
                 ))}
               </tbody>
