@@ -250,11 +250,16 @@ export type ChatRates = { inPerMillionUsd: number; outPerMillionUsd: number };
 export const CHAT_RATES: Record<string, ChatRates> = {
   'anthropic/claude-haiku-5.5': { inPerMillionUsd: 0.09500004, outPerMillionUsd: 0.4750002 },
   'anthropic/claude-haiku-4.5': { inPerMillionUsd: 0.9500004, outPerMillionUsd: 4.750002 },
+  /** The chat agent's model since 2026-12-07: twenty times Haiku 5.5's rate. */
+  'anthropic/claude-sonnet-5.5': { inPerMillionUsd: 1.9000008, outPerMillionUsd: 9.500004 },
 };
 
-/** Unknown chat models are counted at Haiku 4.5's rate, the higher of the two, so the cap stays safe. */
+/** The dearest Claude on Singular (Fable 5 and 5.1, 2026-12-07), for a model not in the table. */
+const UNKNOWN_CHAT_RATES: ChatRates = { inPerMillionUsd: 9.500004, outPerMillionUsd: 47.50002 };
+
+/** Unknown chat models are counted at the dearest Claude's rate, so a model set by name can't spend past the caps unseen. */
 export function chatCostUsd(model: string, promptTokens: number, completionTokens: number): number {
-  const rates = CHAT_RATES[model] ?? CHAT_RATES['anthropic/claude-haiku-4.5'];
+  const rates = CHAT_RATES[model] ?? UNKNOWN_CHAT_RATES;
   return (promptTokens * rates.inPerMillionUsd + completionTokens * rates.outPerMillionUsd) / 1_000_000;
 }
 

@@ -82,6 +82,10 @@ describe('chat actions', () => {
     const calls = await (await getDb()).select().from(llmCalls);
     assert.deepEqual(calls.map((x) => x.purpose).sort(), ['agent', 'route']);
     assert.ok(calls.every((x) => x.costUsd > 0));
+    // The agent runs on Sonnet 5.5; the classifier stays on Haiku 5.5.
+    const modelOf = (purpose: string) => calls.find((x) => x.purpose === purpose)!.model;
+    assert.equal(modelOf('agent'), 'anthropic/claude-sonnet-5.5');
+    assert.equal(modelOf('route'), 'anthropic/claude-haiku-5.5');
 
     const chat = await call(request('/api/chat', { cookies: unlocked() }));
     assert.equal(chat.json.messages.length, 2);

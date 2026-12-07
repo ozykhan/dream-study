@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { Effect } from 'effect';
 import sharp from 'sharp';
 import { accessToken } from '../src/access';
-import { AGENT_MAX_TOKENS, AGENT_TIMEOUT_MS, agentMessages, agentSystemPrompt, alternativeFromReply, answersQuestion, briefOfSet, cleanDirections, cleanHex, cleanSpec, cleanSubject, fallbackPlan, oneOfOffered, parseAgentAnswer, planFromAnswer, readsAsChange, setAskedFor, styleNamedIn, type AgentContext, type AgentImage } from '../src/agent';
+import { AGENT_DEADLINE_MS, AGENT_MAX_TOKENS, AGENT_TIMEOUT_MS, agentEstimateUsd, agentMessages, agentSystemPrompt, alternativeFromReply, answersQuestion, briefOfSet, cleanDirections, cleanHex, cleanSpec, cleanSubject, fallbackPlan, oneOfOffered, parseAgentAnswer, planFromAnswer, readsAsChange, setAskedFor, stepTimeoutMs, styleNamedIn, type AgentContext, type AgentImage } from '../src/agent';
 import { cropBox, planSize } from '@dream-study/contract/aspect';
 import { CritiqueUnreadable, parseCritique } from '../src/critic';
 import { scoreText } from '../src/evals';
@@ -162,7 +162,12 @@ describe('small helpers', () => {
   it('prices chat calls from token counts', () => {
     const c = chatCostUsd('anthropic/claude-haiku-5.5', 1_000_000, 1_000_000);
     assert.ok(Math.abs(c - 0.57000024) < 1e-9);
-    assert.ok(chatCostUsd('unknown/model', 1000, 0) > chatCostUsd('anthropic/claude-haiku-5.5', 1000, 0));
+    // Sonnet 5.5 is twenty times Haiku 5.5.
+    assert.ok(Math.abs(chatCostUsd('anthropic/claude-sonnet-5.5', 1_000_000, 1_000_000) - 20 * c) < 1e-6);
+    // A model the table doesn't know is counted above every model it does.
+    for (const known of ['anthropic/claude-haiku-5.5', 'anthropic/claude-haiku-4.5', 'anthropic/claude-sonnet-5.5']) {
+      assert.ok(chatCostUsd('unknown/model', 1000, 1000) > chatCostUsd(known, 1000, 1000), known);
+    }
   });
 
   it('pulls JSON out of prose and code fences', () => {
@@ -731,6 +736,22 @@ describe('chat agent answers', () => {
     // Room for a set of four with specs, and time for the model to write it.
     assert.ok(AGENT_MAX_TOKENS >= 4000);
     assert.ok(AGENT_TIMEOUT_MS >= 45_000);
+  });
+
+  it('holds back a full call per agent call, and starts a step only while the message has time', () => {
+    // A live Sonnet 5.5 call (5,000 tokens in, 1,500 out) is about 2.4 cents; the hold covers a full one.
+    assert.ok(agentEstimateUsd('anthropic/claude-sonnet-5.5') >= chatCostUsd('anthropic/claude-sonnet-5.5', 6000, AGENT_MAX_TOKENS));
+    assert.ok(agentEstimateUsd('anthropic/claude-sonnet-5.5') < 0.06);
+    assert.ok(agentEstimateUsd('anthropic/claude-haiku-5.5') < 0.003);
+
+    assert.equal(stepTimeoutMs(0), AGENT_TIMEOUT_MS);
+    assert.equal(stepTimeoutMs(10_000), AGENT_TIMEOUT_MS);
+    // Later, the call gets what is left before the deadline, so the message answers before Vercel's 120 s.
+    assert.equal(stepTimeoutMs(70_000), AGENT_DEADLINE_MS - 70_000);
+    assert.ok(AGENT_DEADLINE_MS + 10_000 <= 120_000);
+    // With too little left, no step: the answer before it stands.
+    assert.equal(stepTimeoutMs(AGENT_DEADLINE_MS - 5_000), null);
+    assert.equal(stepTimeoutMs(AGENT_DEADLINE_MS + 1), null);
   });
 
   it('makes one image of the brief, not of the words, when a set falls back', () => {
