@@ -11,7 +11,7 @@ import { MarksOverlay } from './Marks';
 
 export type Choice = 'auto' | 'fast' | 'best';
 export type Chips = { styleId: string; aspect: AspectId; model: Choice };
-export type Photo = { file: File; url: string; width: number; height: number };
+export type Photo = { file: Blob; url: string; width: number; height: number };
 
 const fast = IMAGE_MODELS['flux-2-dev'];
 const best = IMAGE_MODELS['gpt-image-2'];
@@ -246,7 +246,7 @@ export function ChatBar(props: {
             type="button"
             className="bar-plus"
             aria-label={props.photos ? 'Attach a photo to edit' : 'Photo edits are off on this server'}
-            title={props.photos ? 'Attach a photo to edit' : 'Photo edits are off on this server'}
+            title={props.photos ? 'Attach a photo to edit. You can also paste or drop one.' : 'Photo edits are off on this server'}
             disabled={!props.photos}
             onClick={() => fileInput.current?.click()}
           >
