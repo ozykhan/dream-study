@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { namedNote } from '@dream-study/contract/format';
 import { formatSeconds } from '@dream-study/contract/models';
 import { IDEAS } from '@dream-study/contract/presets';
@@ -27,7 +27,7 @@ import { Icon, type IconName } from './Icon';
 import { MarkEditor, MarksOverlay, type MarkImage } from './Marks';
 import { PinToBoard } from './PinToBoard';
 import { shapeOf } from './shape';
-import { shrinkPhoto } from './shrinkPhoto';
+import { dragsFiles, imageIn, shrinkPhoto } from './shrinkPhoto';
 import { ThreadRail } from './ThreadRail';
 import { elapsedMs, isPending, usePolledCreation, useTicker } from './useCreation';
 
@@ -553,9 +553,12 @@ export function ChatStudio(props: {
     el.scrollTop = el.scrollHeight;
   }, [messages.length, sending]);
 
-  function pickPhoto(file: File | null) {
+  async function pickPhoto(picked: File | null) {
     setError('');
-    if (!file) return;
+    if (!picked) return;
+    // A pasted image is often a big PNG (a photo copied from Photos comes as tens of MB) or a type
+    // the server can't read (TIFF, HEIC): it becomes a JPEG it takes, like a big photo does on send.
+    const file = await shrinkPhoto(picked);
     if (file.size > MAX_PHOTO_BYTES) return setError('Keep the photo under 8 MB.');
     const url = URL.createObjectURL(file);
     const img = new Image();
@@ -571,6 +574,46 @@ export function ChatStudio(props: {
     };
     img.src = url;
   }
+
+  // A photo pasted anywhere on Create (not into another field) or dropped on it is attached like
+  // one picked with +. Without this, a dropped file would open in the tab and leave the page.
+  const onPaste = useEffectEvent((e: ClipboardEvent) => {
+    const at = e.target instanceof HTMLElement ? e.target : null;
+    const field = at?.closest('input, textarea, select, [contenteditable]');
+    if (marking || (field && field !== input.current)) return;
+    const file = imageIn(e.clipboardData, 'paste');
+    if (!file) return;
+    e.preventDefault();
+    if (!props.photos) return setError('Photo edits are off on this server.');
+    void pickPhoto(file);
+  });
+  const onDragOver = useEffectEvent((e: DragEvent) => {
+    if (!dragsFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = marking ? 'none' : 'copy';
+  });
+  const onDrop = useEffectEvent((e: DragEvent) => {
+    if (!dragsFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    if (marking) return;
+    if (!props.photos) return setError('Photo edits are off on this server.');
+    const file = imageIn(e.dataTransfer, 'drop');
+    if (!file) return setError('Drop a photo: a JPEG, PNG or WebP.');
+    void pickPhoto(file);
+  });
+  useEffect(() => {
+    const paste = (e: ClipboardEvent) => onPaste(e);
+    const over = (e: DragEvent) => onDragOver(e);
+    const drop = (e: DragEvent) => onDrop(e);
+    document.addEventListener('paste', paste);
+    document.addEventListener('dragover', over);
+    document.addEventListener('drop', drop);
+    return () => {
+      document.removeEventListener('paste', paste);
+      document.removeEventListener('dragover', over);
+      document.removeEventListener('drop', drop);
+    };
+  }, []);
 
   async function send(raw: string, opts: { action?: 'create' | 'edit'; targetId?: string | null; pick?: string } = {}) {
     const message = raw.trim();
@@ -714,7 +757,7 @@ export function ChatStudio(props: {
                 <h1 className="serif-title">What should we make?</h1>
                 <p>
                   Describe an image, or give a brief: when it could go several ways, you get three routes side by side to go with one. Ask for a change to any image, or
-                  attach a photo with +, and ask for a few takes to compare. Each image goes to the model that suits it, and shows why and how long it took.
+                  attach a photo with + (or paste one), and ask for a few takes to compare. Each image goes to the model that suits it, and shows why and how long it took.
                 </p>
               </div>
             )}
