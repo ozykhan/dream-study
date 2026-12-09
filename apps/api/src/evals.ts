@@ -10,6 +10,9 @@ import { readJsonFile } from './files';
 
 export { isTextKind, type EvalItem, type EvalKind, type EvalRender, type EvalReport, type ModeId, type ModeSummary, type RouterScore } from '@dream-study/contract/evals';
 
+/** What the judge (a small vision model) is told: read the writing back letter by letter, so a slip shows. */
+export const JUDGE_SYSTEM_PROMPT = `You read the writing in images for an evaluation. Transcribe every piece of writing you can see, exactly as it appears, letter by letter: keep misspellings, missing, extra or swapped letters, accents and dots on letters, and odd characters. Do not correct, complete or guess words, and leave out writing you cannot make out. Reply with one JSON object and nothing else: {"text": ["each separate piece of writing, in reading order"]}. Use {"text": []} if there is no writing.`;
+
 /**
  * Upper case, letters and digits only, single spaces: the judge's reading vs the prompt's text.
  * A point or comma between digits stays, since 3.50 and 3,50 are not the same price.

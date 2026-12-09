@@ -95,6 +95,7 @@ Each reads keys from `.env` and prints what it spent.
 | `npm run style-thumbs` | Renders the style thumbnails in `apps/web/public/styles/` on fal, skipping styles that have one (`-- --only id,id` or `-- --force` to redo) | $0.012 a style, at most $0.25 a run |
 | `npm run eval` | The full eval. `-- --dry-run` prints the plan, `-- --only id,id` runs a few prompts. Resumes on the same day without paying twice, and stops at `EVAL_MAX_USD` (default $2.10) | about $1.65 (images on fal) |
 | `npm run eval:router` | Scores the router alone on the labelled prompts | under a cent |
+| `npm run eval:models` | Newer models against the ones the app uses, one picture each, in three parts. Make: FLUX 3.1 Fast on all 22 eval prompts, Nano Banana 3 and GPT Image 2.6 on the 9 hard ones, next to the 2026-12-04 eval's pictures. Edit: the six wording-test edits plus two more on Nano Banana 2, Nano Banana 3, FLUX 3.1 Fast and MAI-Image-2.7. Cut out: Bria RMBG 2.0 against RMBG-3 and the prompt-steered Guided Remove Background on 8 pictures. The judge reads the writing back as in `eval`. `-- --dry-run` prints the plan, `-- --only make,edit,cutout` runs a part, `-- --run id` names the run; a second run with the same id pays only for what is missing, and it stops at `EVAL_MODELS_MAX_USD` (default $3.50). Pictures and report in `apps/api/evals/results/models-<run>/` | about $3.05 ($3.02 on fal at list prices) |
 
 ## Tests
 

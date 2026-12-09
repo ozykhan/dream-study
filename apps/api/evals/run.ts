@@ -15,7 +15,7 @@ import { Config, Effect, Ref, Schema } from 'effect';
 import sharp from 'sharp';
 import { AppConfig } from '../src/config';
 import { isModelError } from '../src/errors';
-import { isTextKind, scoreText, summarize, type EvalItem, type EvalRender, type EvalReport } from '../src/evals';
+import { isTextKind, JUDGE_SYSTEM_PROMPT, scoreText, summarize, type EvalItem, type EvalRender, type EvalReport } from '../src/evals';
 import { makeDir, readJsonFile, readJsonIfExists, writeJsonFile } from '../src/files';
 import { chatCostUsd, formatUsd, IMAGE_MODELS, type ImageModelId } from '@dream-study/contract/models';
 import { orElse } from '../src/schemas';
@@ -26,8 +26,6 @@ import { FATAL, routeBoth, runRouterEval, type Routed } from './router';
 
 const MODELS: ImageModelId[] = ['flux-2-dev', 'gpt-image-2'];
 const SIZE = '1024x1024';
-
-export const JUDGE_SYSTEM_PROMPT = `You read the writing in images for an evaluation. Transcribe every piece of writing you can see, exactly as it appears, letter by letter: keep misspellings, missing, extra or swapped letters, accents and dots on letters, and odd characters. Do not correct, complete or guess words, and leave out writing you cannot make out. Reply with one JSON object and nothing else: {"text": ["each separate piece of writing, in reading order"]}. Use {"text": []} if there is no writing.`;
 
 const PromptFile = Schema.Struct({
   prompts: Schema.Array(
