@@ -142,11 +142,14 @@ export function parseReview(
 
 /**
  * The critic reads a 1024 px image (and a second for an edit) and writes a short answer: about 2,000
- * tokens in and 100 out on Haiku 5.5 (0.03 cents). The caps hold back room for the most it can be.
+ * tokens in on Haiku 5.5 (0.03 cents). Haiku 5.5 thinks before it answers too, and Singular bills the
+ * thinking as output without returning it: 23 to 630 tokens out on most pictures, but a hard one used
+ * all of 1,000 and wrote no answer (probe:check, 2026-12-09), so it may write 3,000. At its slowest,
+ * about 40 tokens a second, that takes 75 s. The caps hold back room for the most it can be.
  */
 export const REVIEW_MAX_TOKENS_IN = 5000;
-export const REVIEW_MAX_TOKENS = 1000;
-export const REVIEW_TIMEOUT_MS = 60_000;
+export const REVIEW_MAX_TOKENS = 3000;
+export const REVIEW_TIMEOUT_MS = 120_000;
 export const REVIEW_IMAGE_SIDE = 1024;
 export const reviewEstimateUsd = (model: string) =>
   chatCostUsd(model, REVIEW_MAX_TOKENS_IN, REVIEW_MAX_TOKENS);

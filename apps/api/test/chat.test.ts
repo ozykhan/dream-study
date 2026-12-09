@@ -1295,14 +1295,14 @@ describe('the agent loop checks what it made', () => {
   });
 
   it('skips a check the chat budget has no room for after a long first call, and keeps the first reply', async () => {
-    // The first agent call reads 165,000 tokens ($0.3135 on Sonnet 5.5): the image still fits under the
-    // $0.34 cap, but a check ($0.0285 at most) no longer does, though the hold before the call ($0.33) allowed it.
+    // The first agent call reads 185,000 tokens ($0.3515 on Sonnet 5.5): the image still fits under the
+    // $0.38 cap, but a check ($0.0475 at most) no longer does, though the hold before the call ($0.37) allowed it.
     mock.onChat((body) => {
       const reply = defaultChat(body);
       const agent = JSON.stringify(body.messages).includes('You are the image agent');
-      return agent ? { ...reply, body: { ...(reply.body as object), usage: { prompt_tokens: 165_000, completion_tokens: 0 } } } : reply;
+      return agent ? { ...reply, body: { ...(reply.body as object), usage: { prompt_tokens: 185_000, completion_tokens: 0 } } } : reply;
     });
-    const r = await withEnv({ DAILY_SPEND_CAP_USD: '0.34' }, () => say('A cat cafe sign that says "OPEN" [check-flaw]'));
+    const r = await withEnv({ DAILY_SPEND_CAP_USD: '0.38' }, () => say('A cat cafe sign that says "OPEN" [check-flaw]'));
     assert.equal(r.status, 202, JSON.stringify(r.json));
     assert.ok(r.json.creationId);
     assert.equal(checkCalls().length, 0);

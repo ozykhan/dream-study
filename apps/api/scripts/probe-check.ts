@@ -1,8 +1,8 @@
 // The small critic against the chat agent's check, on the same images (issue #12): before the app
 // relies on Claude Haiku 5.5 to check every image the chat agent does not (src/review.ts), both look
 // at the same pictures and this lists what each found, next to what was seen by eye where the
-// repo has a note. Only chat calls on Singular, no images made: about 15 cents, at most 45 (the
-// Sonnet check is most of it). The pictures are the repo's own: the 2026-12-04 comparison (Dream,
+// repo has a note. Only chat calls on Singular, no images made: about 13 cents (12.6 on 2026-12-09),
+// at most 75 (the Sonnet check is most of it). The pictures are the repo's own: the 2026-12-04 comparison (Dream,
 // FLUX.2 and GPT Image 2 on three prompts, with notes made by eye) and a few from the 2026-12-06
 // wording run (words, counts, and two edits shown with the image they changed).
 // Writes evals/results/check-compare-<run>/report.json.
@@ -59,7 +59,8 @@ function cases(manifest: Manifest): Case[] {
   ];
 }
 
-type Look = { ok: boolean | null; flaw: string | null; fix: string | null; ms: number; tokensIn: number; tokensOut: number; usd: number; error?: string };
+/** `finish` is "length" when the answer hit its token limit. */
+type Look = { ok: boolean | null; flaw: string | null; fix: string | null; ms: number; tokensIn: number; tokensOut: number; usd: number; finish?: string | null; error?: string };
 type Row = Case & { critic: Look; agent: Look };
 
 const args = process.argv.slice(2);
@@ -107,7 +108,7 @@ const program = Effect.gen(function* () {
         Effect.map((out): Look => {
           const usd = chatCostUsd(routerModel, out.promptTokens, out.completionTokens);
           spent.usd += usd;
-          const base = { ms: out.ms, tokensIn: out.promptTokens, tokensOut: out.completionTokens, usd };
+          const base = { ms: out.ms, tokensIn: out.promptTokens, tokensOut: out.completionTokens, usd, finish: out.finishReason };
           try {
             return { ...parseReview(out.text, out.finishReason), ...base };
           } catch (err) {
@@ -138,7 +139,7 @@ const program = Effect.gen(function* () {
         Effect.map((out): Look => {
           const usd = chatCostUsd(agentModel, out.promptTokens, out.completionTokens);
           spent.usd += usd;
-          const base = { ms: out.ms, tokensIn: out.promptTokens, tokensOut: out.completionTokens, usd };
+          const base = { ms: out.ms, tokensIn: out.promptTokens, tokensOut: out.completionTokens, usd, finish: out.finishReason };
           try {
             const check = parseCheck(out.text, out.finishReason);
             return { ok: check.ok, flaw: check.flaw, fix: check.fix, ...base };
@@ -161,7 +162,8 @@ const program = Effect.gen(function* () {
     return {
       looked: done.length,
       flawed: done.filter((r) => r[k].ok === false).length,
-      usd: Number(done.reduce((s, r) => s + r[k].usd, 0).toFixed(5)),
+      // An answer that could not be read was still paid for.
+      usd: Number(rows.reduce((s, r) => s + r[k].usd, 0).toFixed(5)),
       medianMs: done.map((r) => r[k].ms).sort((x, y) => x - y)[Math.floor(done.length / 2)] ?? null,
     };
   };

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { eq } from 'drizzle-orm';
 import { chatMessages, creations, llmCalls } from '../src/db/schema';
-import { checkView, parseReview, PENDING_STALE_MS, reviewCreation, saveCheck } from '../src/review';
+import { checkView, parseReview, PENDING_STALE_MS, REVIEW_MAX_TOKENS, REVIEW_TIMEOUT_MS, reviewCreation, reviewEstimateUsd, saveCheck } from '../src/review';
 import { runApp, waitForJobs } from '../src/runtime';
 import { call, getDb, OTHER, request, setupApp, unlocked } from './helpers/app';
 import type { MockFal } from './helpers/mock-fal';
@@ -274,6 +274,15 @@ describe('the check as pages see it', () => {
     assert.deepEqual(parseReview('{"ok": false}'), { ok: false, flaw: 'something does not match what was asked for', fix: null });
     assert.deepEqual(parseReview('{"ok": true, "flaw": "x", "fix": "y"}'), { ok: true, flaw: null, fix: null });
     assert.throws(() => parseReview('Looks lovely!'));
+  });
+
+  it('leaves Haiku room to think before it answers, and time to write all of it', () => {
+    // A hard picture used all of 1,000 tokens and wrote no answer (2026-12-09); Haiku 5.5 wrote
+    // about 40 tokens a second at its slowest.
+    assert.ok(REVIEW_MAX_TOKENS >= 3000);
+    assert.ok(REVIEW_TIMEOUT_MS >= (REVIEW_MAX_TOKENS / 40) * 1000);
+    // Still a fifth of a cent at most.
+    assert.ok(reviewEstimateUsd('anthropic/claude-haiku-5.5') < 0.002);
   });
 
   it('is stored without touching the rest of the meta', async () => {
