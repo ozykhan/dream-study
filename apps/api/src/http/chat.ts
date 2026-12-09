@@ -43,6 +43,8 @@ import {
   MAX_STEPS,
   oneOfOffered,
   refusedPlan,
+  LIVE_RENDER_WAIT_MS,
+  RENDER_WAIT_MS,
   renderWaitMs,
   runAgent,
   stepTimeoutMs,
@@ -408,8 +410,8 @@ const SOURCES_SHOWN = 3;
 
 // ---------- the loop after the answer: checking what was made ----------
 
-/** The time and the extra agent calls of one message's loop, which its steps share. */
-type LoopClock = { started: number; deadline: number; calls: number };
+/** The time and the extra agent calls of one message's loop, which its steps share, and the longest it waits for a render. */
+type LoopClock = { started: number; deadline: number; calls: number; renderCap: number };
 
 const elapsedOf = (clock: LoopClock) => Date.now() - clock.started;
 
@@ -507,12 +509,12 @@ const checkMade = Effect.fn('checkMade')(function* (args: {
   hooks: LoopHooks;
 }) {
   const { clock, lang, hooks } = args;
-  const wait = renderWaitMs(elapsedOf(clock), clock.deadline);
+  const wait = renderWaitMs(elapsedOf(clock), clock.deadline, clock.renderCap);
   if (wait === null || clock.calls >= MAX_STEPS) return null;
   const made = yield* waitForRender(args.creationId, wait);
   if (!made || made.status !== 'done' || !made.imageId) return null;
   // A fix needs two more calls (this check and the fix's) and time to wait for its render after this check.
-  const canFix = clock.calls + 2 <= MAX_STEPS && (renderWaitMs(elapsedOf(clock) + CHECK_TYPICAL_MS, clock.deadline) ?? 0) >= FIX_MIN_WAIT_MS;
+  const canFix = clock.calls + 2 <= MAX_STEPS && (renderWaitMs(elapsedOf(clock) + CHECK_TYPICAL_MS, clock.deadline, clock.renderCap) ?? 0) >= FIX_MIN_WAIT_MS;
   yield* hooks.doing(replyIn('doingCheck', lang).replace('{name}', args.image.subject));
   const check = yield* lookAtMade({ made, image: args.image, text: args.text, firstReply: args.firstReply, fix: canFix, clock, agentModel: args.agentModel });
   if (!check) return null;
@@ -532,7 +534,7 @@ const checkMade = Effect.fn('checkMade')(function* (args: {
     check,
     fix: null,
   });
-  const fixWait = renderWaitMs(elapsedOf(clock), clock.deadline);
+  const fixWait = renderWaitMs(elapsedOf(clock), clock.deadline, clock.renderCap);
   if (fixWait === null || fixWait < FIX_MIN_WAIT_MS) return notFixed(replyIn('noTimeToFix', lang));
   // An edit of a marked area is fixed by drawing that area again, so the rest of the image can't change.
   const region = made.meta?.region ? redoneRegion(made.meta.region, { prompt: check.fix, erase: check.erase }, args.text) : null;
@@ -776,7 +778,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
             const search = yield* searchState(who.visitorId);
             // A set asked for with the switch (older pages had a Directions switch; it still works) is counted whole before the agent is called: routes of a brief, or takes of a change.
             const asked = body.action === 'directions' && !marks ? DIRECTIONS : 1;
-            const { agentModel, agentDeadlineMs } = yield* AppConfig.pipe(Effect.orDie);
+            const { agentModel, agentDeadlineMs, liveDeadlineMs } = yield* AppConfig.pipe(Effect.orDie);
             yield* checkLimits({
               ...who,
               spend: messageSpend(chips.model, photo || (asked > 1 && !!clicked), search, marked, agentEstimateUsd(agentModel), asked, checkEstimateUsd(agentModel)),
@@ -944,7 +946,10 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                       ? { text: before.find((r) => r.id === lastAgent.meta?.replyTo)?.text ?? '', options: lastAgent.meta.options ?? [] }
                       : null,
                 };
-                const loop: LoopClock = { started: Date.now(), deadline: agentDeadlineMs, calls: 0 };
+                // A live turn answers no request, so it has longer: it can wait out a slow render and still check it.
+                const loop: LoopClock = live
+                  ? { started: Date.now(), deadline: liveDeadlineMs, calls: 0, renderCap: LIVE_RENDER_WAIT_MS }
+                  : { started: Date.now(), deadline: agentDeadlineMs, calls: 0, renderCap: RENDER_WAIT_MS };
                 clock = loop;
                 plan = yield* runAgent(ctx).pipe(
                   Effect.catchTags({

@@ -121,21 +121,28 @@ export function stepTimeoutMs(elapsed: number, deadline: number = AGENT_DEADLINE
 }
 
 /**
- * The longest the loop waits for one render. FLUX.2 [dev] and the edit models finish well inside
- * it; GPT Image 2 (30 to 45 s) does not, so its image shows when it is done, unchecked, as before.
+ * The longest the loop of a send that waits for its turn waits for one render. FLUX.2 [dev] and the
+ * edit models finish well inside it when fal has them warm; GPT Image 2 (30 to 45 s) does not, so
+ * its image shows when it is done, unchecked.
  */
 export const RENDER_WAIT_MS = 30_000;
+
+/**
+ * The same for a live turn, which has no request to answer in time: long enough for a render that
+ * waits in fal's queue (78 s on 2026-12-09) and for GPT Image 2, so those are checked too.
+ */
+export const LIVE_RENDER_WAIT_MS = 150_000;
 
 /** A wait shorter than this would rarely see a render end, so it is not started. */
 const MIN_RENDER_WAIT_MS = 3_000;
 
 /**
- * How long the loop may wait for a render `elapsed` ms after the first call began, leaving time for
- * the call that checks it; null when there is no time for both.
+ * How long the loop may wait for a render `elapsed` ms after the first call began, `cap` at most,
+ * leaving time for the call that checks it; null when there is no time for both.
  */
-export function renderWaitMs(elapsed: number, deadline: number = AGENT_DEADLINE_MS): number | null {
+export function renderWaitMs(elapsed: number, deadline: number = AGENT_DEADLINE_MS, cap: number = RENDER_WAIT_MS): number | null {
   const left = deadline - elapsed - MIN_STEP_MS;
-  return left < MIN_RENDER_WAIT_MS ? null : Math.min(RENDER_WAIT_MS, left);
+  return left < MIN_RENDER_WAIT_MS ? null : Math.min(cap, left);
 }
 
 /** About how long a check takes (3 to 7 s for a usual call on Sonnet 5.5), so a fix only starts when its own wait and check still fit after it. */
