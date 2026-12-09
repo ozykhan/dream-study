@@ -404,7 +404,13 @@ export type ChatThread = typeof ChatThread.Type;
 /** What sending a message returns: both new messages, the chips to show from now on, and the follow-ups. */
 export const ChatSent = Schema.Struct({
   user: ChatMessageView,
+  /** The turn's last agent message. */
   agent: ChatMessageView,
+  /**
+   * Agent messages of the same turn before `agent`, oldest first: the image the agent fixed, when it
+   * checked what it made and fixed it. Optional, for backends from before the loop.
+   */
+  earlier: Schema.optional(Schema.Array(ChatMessageView)),
   creationId: Schema.NullOr(Schema.String),
   chips: ChatChips,
   suggestions: Schema.Array(Schema.String),

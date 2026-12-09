@@ -304,6 +304,8 @@ export type ChatMeta = {
   options?: string[];
   /** Agent rows: what the agent did before answering, in short lines in the visitor's language ("Looked at the lighthouse image"). */
   steps?: string[];
+  /** Agent rows: a fix the loop made, of the image of the message before it in the same turn (a creation id). */
+  fixOf?: string;
 };
 
 // The contract names these, since the API sends them; the tables store them as text.

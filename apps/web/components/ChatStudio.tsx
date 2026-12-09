@@ -659,6 +659,8 @@ export function ChatStudio(props: {
             ? list.map((m) => (m.directions && !!m.takes === take ? { ...m, directions: m.directions.map((d) => ({ ...d, picked: d.creation.id === opts.pick })) } : m))
             : list),
           j.user,
+          // The agent's earlier messages of this turn, such as the image it fixed, then its last one.
+          ...(j.earlier ?? []),
           j.agent,
         ];
       });

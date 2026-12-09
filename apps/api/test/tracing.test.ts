@@ -127,6 +127,8 @@ describe('traces', () => {
     assert.equal(r.status, 202);
     await waitForJobs();
     const run = await arrived('runCreation', ['creation.status', 'done']);
+    // The render ends inside the message now (the loop waits for it), so the request's own span comes after it.
+    await arrived('POST /api/chat');
     const spans = inTrace(run.traceId);
     const turn = spans.find((s) => s.attributes['chat.action'] !== undefined)!;
     assert.equal(turn.attributes['chat.text'], 'a red fox in fresh snow');
@@ -137,6 +139,12 @@ describe('traces', () => {
     assert.equal(agent.attributes['agent.action'], 'create');
     assert.match(String(agent.attributes['agent.plan']), /fox/);
     assert.ok(spans.some((s) => s.name === 'recordedChat' && s.attributes['llm.purpose'] === 'agent'));
+    // Each step of the loop after the answer is a span of the same trace: the wait for the render and the check of it.
+    assert.ok(spans.some((s) => s.name === 'waitForRender' && s.attributes['wait.status'] === 'done'));
+    assert.ok(spans.some((s) => s.name === 'runCheck' && s.attributes['check.ok'] === true));
+    assert.ok(spans.some((s) => s.name === 'recordedChat' && s.attributes['llm.purpose'] === 'agent-check'));
+    assert.equal(turn.attributes['chat.agent_calls'], 2);
+    assert.match(String(turn.attributes['chat.check']), /"ok":true/);
   });
 
   it('makes no span for image files', async () => {
