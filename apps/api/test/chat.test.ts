@@ -638,6 +638,12 @@ describe('directions', () => {
     const two = await say('Two options for a jazz night flyer');
     assert.equal(two.json.agent.directions.length, 2);
     assert.equal(two.json.user.note, '2 directions · Realistic · 1:1 · Auto');
+    await waitForJobs();
+    // Three is the most a set can have: an answer with four routes renders its first three.
+    const four = await say('Four options for a bakery label');
+    assert.equal(four.json.agent.directions.length, 3);
+    await waitForJobs();
+    assert.equal((await (await getDb()).select().from(creations)).length, 8);
   });
 
   it('offers three routes for an open brief on its own, with no question first, and makes one image of the next request', async () => {
@@ -1289,14 +1295,14 @@ describe('the agent loop checks what it made', () => {
   });
 
   it('skips a check the chat budget has no room for after a long first call, and keeps the first reply', async () => {
-    // The first agent call reads 105,000 tokens ($0.1995 on Sonnet 5.5): the image still fits under the
-    // $0.21 cap, but a check ($0.019 at most) no longer does, though the hold before the call allowed it.
+    // The first agent call reads 165,000 tokens ($0.3135 on Sonnet 5.5): the image still fits under the
+    // $0.34 cap, but a check ($0.0285 at most) no longer does, though the hold before the call ($0.33) allowed it.
     mock.onChat((body) => {
       const reply = defaultChat(body);
       const agent = JSON.stringify(body.messages).includes('You are the image agent');
-      return agent ? { ...reply, body: { ...(reply.body as object), usage: { prompt_tokens: 105_000, completion_tokens: 0 } } } : reply;
+      return agent ? { ...reply, body: { ...(reply.body as object), usage: { prompt_tokens: 165_000, completion_tokens: 0 } } } : reply;
     });
-    const r = await withEnv({ DAILY_SPEND_CAP_USD: '0.21' }, () => say('A cat cafe sign that says "OPEN" [check-flaw]'));
+    const r = await withEnv({ DAILY_SPEND_CAP_USD: '0.34' }, () => say('A cat cafe sign that says "OPEN" [check-flaw]'));
     assert.equal(r.status, 202, JSON.stringify(r.json));
     assert.ok(r.json.creationId);
     assert.equal(checkCalls().length, 0);
