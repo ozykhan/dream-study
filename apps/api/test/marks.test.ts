@@ -403,7 +403,7 @@ describe('marked edits in the chat', () => {
     assert.ok(c.notes.some((n: string) => /SAM 3 picked out the paw under the point/.test(n)), JSON.stringify(c.notes));
     assert.deepEqual(
       fal.submits().map((s) => s.path),
-      ['/fal-ai/flux-2', '/fal-ai/sam-3/image', '/fal-ai/flux-pro/v1/fill'],
+      ['/blackforestlabs/flux-3.1/fast/text-to-image', '/fal-ai/sam-3/image', '/fal-ai/flux-pro/v1/fill'],
     );
   });
 
@@ -477,7 +477,7 @@ describe('marked edits in the chat', () => {
     const submit = fal.submits().filter((s) => s.path === '/fal-ai/flux-pro/v1/erase').at(-1)!;
     assert.equal(submit.body.prompt, undefined);
     assert.equal(submit.body.dilate_pixels, 0);
-    assert.ok(!fal.submits().some((s) => /I brew|unchanged|leaf shape/.test(String(s.body.prompt)) && s.path !== '/fal-ai/flux-2'));
+    assert.ok(!fal.submits().some((s) => /I brew|unchanged|leaf shape/.test(String(s.body.prompt)) && s.path !== '/blackforestlabs/flux-3.1/fast/text-to-image'));
   });
 
   it('sends a marked removal to FLUX Erase and leaves the rest of the image alone, whoever says it is one', async () => {
@@ -539,7 +539,7 @@ describe('marked edits in the chat', () => {
     const [a, b] = [await pixels(removed.image.url), await pixels(again.image.url)];
     assert.ok(diff(a, b, [0, 0, 0.45, 0.45]) < 2, 'outside the marks nothing changes');
     assert.equal(fal.submits().filter((x) => x.path === '/fal-ai/flux-pro/v1/erase').length, 2);
-    assert.ok(!fal.submits().some((x) => /nano-banana|flux-2\/edit/.test(x.path)), 'no whole-image edit ran');
+    assert.ok(!fal.submits().some((x) => /nano-banana|flux-2\/edit|edit-image/.test(x.path)), 'no whole-image edit ran');
     assert.notEqual(original.image.url, again.image.url);
 
     // The agent leaves the word out: a redo of a removal is still one. Asked for something there, it is a fill.

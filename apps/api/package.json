@@ -21,7 +21,8 @@
     "style-thumbs": "tsx scripts/style-thumbs.ts",
     "reimagine-seeds": "tsx scripts/reimagine-seeds.ts",
     "eval": "tsx evals/run.ts",
-    "eval:router": "tsx evals/router.ts"
+    "eval:router": "tsx evals/router.ts",
+    "eval:models": "tsx evals/models.ts"
   },
   "dependencies": {
     "@dream-study/contract": "0.1.0",

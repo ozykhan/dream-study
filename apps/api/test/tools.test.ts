@@ -6,10 +6,11 @@ import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { eq } from 'drizzle-orm';
 import sharp from 'sharp';
-import { toolPriceUsd, toolRefusal, TOOL_MODELS, UPSCALE_MAX_PIXELS } from '@dream-study/contract/models';
+import { cleanKeep, toolPriceUsd, toolRefusal, TOOL_MODELS, UPSCALE_MAX_PIXELS } from '@dream-study/contract/models';
 import { agentSystemPrompt, parseAgentAnswer, toolWord } from '../src/agent';
 import { chatMessages, creations, llmCalls } from '../src/db/schema';
 import { buildToolInput } from '../src/fal';
+import { reasonIn } from '../src/lang';
 import { waitForJobs } from '../src/runtime';
 import { call, getDb, locked, OTHER, request, setupApp, unlocked } from './helpers/app';
 import type { MockFal } from './helpers/mock-fal';
@@ -38,7 +39,7 @@ beforeEach(async () => {
 
 const chips = { styleId: 'realistic', aspect: '1:1', model: 'auto' };
 const UPSCALE = 'fal-ai/seedvr/upscale/image';
-const CUTOUT = 'fal-ai/bria/background/remove';
+const CUTOUT = 'bria/rmbg-3';
 const toolSubmits = () => fal.submits().filter((r) => r.path === `/${UPSCALE}` || r.path === `/${CUTOUT}`);
 const agentCalls = () => mock.chats().filter((c) => JSON.stringify(c.body.messages).includes('You are the image agent'));
 const classifierCalls = () => mock.chats().filter((c) => JSON.stringify(c.body.messages).includes('You check prompts'));
@@ -72,7 +73,7 @@ describe('tools: pure parts', () => {
     assert.equal(toolPriceUsd('upscale', 1024, 1024), 0.005);
     assert.equal(toolPriceUsd('upscale', 1280, 720), 0.004);
     assert.equal(toolPriceUsd('upscale', 100, 100), 0.001);
-    assert.equal(toolPriceUsd('cutout', 1024, 1024), TOOL_MODELS['bria-rmbg'].pricePerImageUsd);
+    assert.equal(toolPriceUsd('cutout', 1024, 1024), TOOL_MODELS['bria-rmbg-3'].pricePerImageUsd);
     assert.equal(toolPriceUsd('cutout', 4096, 4096), 0.018);
   });
 
@@ -86,7 +87,7 @@ describe('tools: pure parts', () => {
     assert.match(toolRefusal('cutout', { width: 512, height: 512 }, true) ?? '', /cut-out already/);
   });
 
-  it('sends SeedVR a factor of 2 and asks for a JPEG; Bria gets the image alone, with no prompt', () => {
+  it('sends SeedVR a factor of 2 and asks for a JPEG; RMBG-3 gets the image, and a prompt only for one thing to keep', () => {
     const up = buildToolInput('upscale', 'data:image/jpeg;base64,AAAA');
     assert.equal(up.upscale_factor, 2);
     assert.equal(up.upscale_mode, 'factor');
@@ -94,6 +95,27 @@ describe('tools: pure parts', () => {
     assert.equal(up.sync_mode, true);
     assert.equal(up.prompt, undefined);
     assert.deepEqual(buildToolInput('cutout', 'data:image/png;base64,AAAA'), { image_url: 'data:image/png;base64,AAAA', sync_mode: true });
+    assert.deepEqual(buildToolInput('cutout', 'data:image/png;base64,AAAA', 'only the white mug'), { image_url: 'data:image/png;base64,AAAA', prompt: 'only the white mug', sync_mode: true });
+    assert.equal(buildToolInput('upscale', 'data:image/jpeg;base64,AAAA', 'only the mug').prompt, undefined);
+  });
+
+  it('keeps what to keep to one short line, or nothing', () => {
+    assert.equal(cleanKeep('  "only the white mug."  '), 'only the white mug');
+    assert.equal(cleanKeep('only the\n  woman'), 'only the woman');
+    assert.equal(cleanKeep('x'), null);
+    assert.equal(cleanKeep(null), null);
+    assert.equal(cleanKeep('a '.repeat(100))?.length, 80);
+  });
+
+  it('says in Turkish what a cut-out keeps', () => {
+    assert.equal(
+      reasonIn('Cut out: Bria RMBG-3 keeps “only the mug” on a transparent background', 'tr'),
+      'Kesip çıkarma: Bria RMBG-3 “only the mug” kısmını şeffaf bir arka planda bırakıyor',
+    );
+    assert.equal(
+      reasonIn('Cut out: Bria RMBG-3 keeps the main subject on a transparent background, with no prompt', 'tr'),
+      'Kesip çıkarma: Bria RMBG-3 ana konuyu şeffaf bir arka planda bırakıyor, istem olmadan',
+    );
   });
 
   it("reads the agent's tool in the words a model might use", () => {
@@ -112,7 +134,9 @@ describe('tools: pure parts', () => {
     const plain = agentSystemPrompt(1);
     assert.match(plain, /19\. Tools:/);
     assert.match(plain, /"tool": null/);
-    assert.match(plain, /Bria RMBG 2\.0 cuts out at \$0\.018/);
+    assert.match(plain, /Bria RMBG-3 cuts out at \$0\.018, the main subject or the thing in "keep"/);
+    assert.match(plain, /"tool": null, "keep": null/);
+    assert.match(plain, /put that in "keep" in a few English words/);
     assert.doesNotMatch(agentSystemPrompt(1, 'off', true), /19\. Tools:/);
   });
 });
@@ -203,7 +227,7 @@ describe('tools: cut out', () => {
     assert.equal(r.json.creation.estimateUsd, 0.018);
     const cut = await finished(r.json.id);
     assert.equal(cut.status, 'done', cut.error);
-    assert.equal(cut.model.id, 'bria-rmbg');
+    assert.equal(cut.model.id, 'bria-rmbg-3');
     assert.equal(cut.costUsd, 0.018);
     assert.equal(cut.image.width, c.image.width);
     assert.equal(cut.tool.kind, 'cutout');
@@ -252,7 +276,7 @@ describe('tools: cut out', () => {
     const r = await call(request('/api/chat', { body: { text: 'put it on a beach', ...chips, targetId: cut.id }, cookies: unlocked() }));
     assert.equal(r.status, 202, JSON.stringify(r.json));
     await waitForJobs();
-    const edit = fal.submits().find((s) => s.path === '/fal-ai/flux-2/edit');
+    const edit = fal.submits().find((s) => s.path === '/blackforestlabs/flux-3.1/fast/edit-image');
     assert.ok(edit, 'an edit was sent');
     const sent = Buffer.from(String((edit.body.image_urls as string[])[0]).split(',')[1], 'base64');
     // The transparent corner went in white, not black.
@@ -281,7 +305,7 @@ describe('tools: limits', () => {
 
   it('turns a tool down when the fal cap has no room for it, before anything is sent', async () => {
     const c = await made();
-    // FLUX.2 cost $0.012; a cap of $0.02 leaves less than a cut-out's $0.018.
+    // FLUX 3.1 Fast cost $0.015; a cap of $0.02 leaves less than a cut-out's $0.018.
     process.env.FAL_DAILY_SPEND_CAP_USD = '0.02';
     try {
       const r = await tool(c.id, 'cutout');
@@ -370,10 +394,42 @@ describe('tools: in the chat', () => {
     assert.equal(mock.chats().filter((c) => JSON.stringify(c.body.messages).includes('You made an image for the visitor')).length, 0);
 
     // Asked to upscale the cut-out, the refusal is the reply.
+    // (A cut-out of one named thing is below.)
     const up = await call(request('/api/chat', { body: { text: 'now upscale it', ...chips }, cookies: unlocked() }));
     assert.equal(up.status, 202);
     assert.equal(up.json.agent.action, 'answer');
     assert.match(up.json.agent.text, /Upscale the image first/);
+  });
+
+  it('cuts out only the thing the message names, with that as the prompt, and keeps each version apart', async () => {
+    const first = await call(request('/api/chat', { body: { text: 'A red fox asleep in tall grass', ...chips }, cookies: unlocked() }));
+    await finished(first.json.creationId);
+    fal.reset();
+    const r = await call(request('/api/chat', { body: { text: 'cut out just the fox', ...chips }, cookies: unlocked() }));
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    const cut = await finished(r.json.creationId);
+    assert.equal(cut.status, 'done', cut.error);
+    assert.equal(cut.model.id, 'bria-rmbg-3');
+    assert.equal(cut.tool.of, first.json.creationId);
+    assert.equal(cut.routeReason, 'Cut out: Bria RMBG-3 keeps “only the fox” on a transparent background');
+    assert.ok(cut.notes.some((n: string) => /keeping “only the fox”: a PNG with a transparent background/.test(n)), JSON.stringify(cut.notes));
+    const [sent] = toolSubmits();
+    assert.equal(sent.path, `/${CUTOUT}`);
+    assert.equal(sent.body.prompt, 'only the fox');
+    const db = await getDb();
+    const [row] = await db.select().from(creations).where(eq(creations.id, cut.id));
+    assert.equal(row.meta?.tool?.keep, 'only the fox');
+
+    // The same ask again returns the same cut-out; a plain cut-out of the same image is a new one.
+    const again = await call(request(`/api/creations/${first.json.creationId}/cutout`, { method: 'POST', cookies: unlocked() }));
+    assert.equal(again.status, 202);
+    assert.notEqual(again.json.id, cut.id);
+    const plain = await finished(again.json.id);
+    assert.equal(plain.routeReason, 'Cut out: Bria RMBG-3 keeps the main subject on a transparent background, with no prompt');
+    const repeat = await call(request('/api/chat', { body: { text: 'cut out just the fox', ...chips, targetId: first.json.creationId }, cookies: unlocked() }));
+    assert.equal(repeat.json.creationId, cut.id);
+    await waitForJobs();
+    assert.deepEqual(toolSubmits().map((x) => x.body.prompt ?? null), ['only the fox', null]);
   });
 
   it('screens a photo with the classifier before cutting it out', async () => {

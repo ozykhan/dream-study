@@ -1,4 +1,4 @@
-// Client for fal's queue API, which makes every image: from a prompt (FLUX.2 [dev], GPT Image 2)
+// Client for fal's queue API, which makes every image: from a prompt (FLUX 3.1 Fast, GPT Image 2.6)
 // and from a photo (the edit models). Submit to https://queue.fal.run/<model id>, poll the status URL, then fetch the result.
 // The queue waits when the account is at its concurrency limit, where fal.run would answer 429.
 // The status, result and cancel URLs come from the submit response: fal builds them from the
@@ -8,7 +8,7 @@
 
 import { Clock, Context, Duration, Effect, Layer } from 'effect';
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http';
-import { planSize, type AspectId } from '@dream-study/contract/aspect';
+import { closestAspect, planSize, type AspectId } from '@dream-study/contract/aspect';
 import { AppConfig } from './config';
 import { FalError, type ModelErrorCode } from './errors';
 import { annotate, withoutSpan, withoutTraceHeaders } from './tracing';
@@ -99,12 +99,15 @@ export function decodeDataUri(uri: string): Buffer | null {
 }
 
 /**
- * What each edit model takes: FLUX.2 an exact size, Nano Banana 2 an aspect ratio at 1K. `moreUris`
- * go after the first image, in order: a new image drawn from references sends them all, and the
- * prompt names them "image 1", "image 2" by that order.
+ * What each edit model takes: FLUX 3.1 Fast edit and the Nano Bananas an aspect ratio at 1K, FLUX.2
+ * an exact size. `moreUris` go after the first image, in order: a new image drawn from references
+ * sends them all, and the prompt names them "image 1", "image 2" by that order.
  */
 export function buildEditInput(modelId: EditModelId, args: { prompt: string; imageUri: string; moreUris?: readonly string[]; aspect: AspectId }): Record<string, unknown> {
   const image_urls = [args.imageUri, ...(args.moreUris ?? [])];
+  if (modelId === 'flux-3.1-fast-edit') {
+    return { prompt: args.prompt, image_urls, aspect_ratio: args.aspect, resolution: '1k', output_format: 'jpeg', sync_mode: true };
+  }
   if (modelId === 'flux-2-edit') {
     const plan = planSize(IMAGE_MODELS['flux-2-dev'], args.aspect);
     return {
@@ -129,10 +132,16 @@ export function buildEditInput(modelId: EditModelId, args: { prompt: string; ima
   };
 }
 
-/** What each text-to-image model takes: both an exact size; GPT Image 2 also its quality, which sets its price. */
+/**
+ * What each text-to-image model takes: FLUX 3.1 Fast an aspect ratio at 1K (the size planned for it
+ * names the ratio), GPT Image an exact size and its quality, which sets its price, FLUX.2 an exact size.
+ */
 export function buildImageInput(modelId: ImageModelId, args: { prompt: string; width: number; height: number }): Record<string, unknown> {
+  if (modelId === 'flux-3.1-fast') {
+    return { prompt: args.prompt, aspect_ratio: closestAspect(args.width, args.height), resolution: '1k', output_format: 'jpeg', sync_mode: true };
+  }
   const common = { prompt: args.prompt, image_size: { width: args.width, height: args.height }, num_images: 1, output_format: 'jpeg', sync_mode: true };
-  if (modelId === 'gpt-image-2') return { ...common, quality: GPT_IMAGE_QUALITY };
+  if (modelId === 'gpt-image-2.6' || modelId === 'gpt-image-2') return { ...common, quality: GPT_IMAGE_QUALITY };
   return { ...common, enable_safety_checker: true };
 }
 
@@ -183,15 +192,15 @@ export function buildSegmentInput(args: { imageUri: string; x: number; y: number
 }
 
 /**
- * What each tool takes: the image alone. Upscale also takes its factor, and answers as a JPEG (a 2x
- * PNG would be several times bigger to store); Cut out answers a PNG with a transparent background
- * (Bria takes no format, and no prompt: one costs more).
+ * What each tool takes: the image. Upscale also takes its factor, and answers as a JPEG (a 2x PNG
+ * would be several times bigger to store); Cut out answers a PNG with a transparent background, and
+ * takes what to keep in a few words when the visitor named it ("only the mug"), at the same price.
  */
-export function buildToolInput(tool: ImageTool, imageUri: string): Record<string, unknown> {
+export function buildToolInput(tool: ImageTool, imageUri: string, keep?: string | null): Record<string, unknown> {
   if (tool === 'upscale') {
     return { image_url: imageUri, upscale_mode: 'factor', upscale_factor: UPSCALE_FACTOR, output_format: 'jpg', enable_safety_checker: true, sync_mode: true };
   }
-  return { image_url: imageUri, sync_mode: true };
+  return { image_url: imageUri, ...(keep ? { prompt: keep } : {}), sync_mode: true };
 }
 
 /** `queuedMs`: how long the request waited in fal's queue before a model started on it. */
@@ -214,7 +223,8 @@ export type ImageArgs = { model: ImageModelId; prompt: string; width: number; he
 export type EditArgs = { model: EditModelId; prompt: string; imageUri: string; /** Reference images after the first, in order. */ moreUris?: readonly string[]; aspect: AspectId; timeoutMs?: number; pollMs?: number; onStart?: OnStart };
 export type MaskEditArgs = { model: MaskModelId; prompt: string; imageUri: string; maskUri: string; width: number; height: number; timeoutMs?: number };
 export type SegmentArgs = { imageUri: string; x: number; y: number; object: string; timeoutMs?: number };
-export type ToolArgs = { tool: ImageTool; imageUri: string; timeoutMs?: number; pollMs?: number; onStart?: OnStart };
+/** `keep`: for a cut-out, what to keep in a few words ("only the mug"); none keeps the main subject. */
+export type ToolArgs = { tool: ImageTool; imageUri: string; keep?: string | null; timeoutMs?: number; pollMs?: number; onStart?: OnStart };
 
 type Answer = { status: number; ok: boolean; text: string; errorType: string | null };
 
@@ -341,8 +351,10 @@ export class Fal extends Context.Service<
         }
         yield* annotate({ 'fal.polls': polls, 'fal.queued_ms': (startedAt ?? started) - started });
 
-        // A failed request is also COMPLETED; the result says how it ended.
-        const out = yield* call(HttpClientRequest.get(submit.response_url).pipe(HttpClientRequest.setHeaders(auth)), '60 seconds', true);
+        // A failed request is also COMPLETED; the result says how it ended. The image comes inline, and a
+        // cut-out of a 4 MP photo is a PNG of several MB: on 2026-12-09 three took over 60 s to fetch on a
+        // home connection, and fal had billed them already.
+        const out = yield* call(HttpClientRequest.get(submit.response_url).pipe(HttpClientRequest.setHeaders(auth)), '120 seconds', true);
         // fal says 5xx errors are never charged and 422s may be.
         if (!out.ok) return yield* fail(out, out.status < 500);
         const json = yield* Effect.try({
@@ -390,7 +402,7 @@ export class Fal extends Context.Service<
       const tool = (args: ToolArgs) =>
         run({
           endpoint: TOOL_MODELS[TOOL_MODEL[args.tool]].endpoint,
-          input: buildToolInput(args.tool, args.imageUri),
+          input: buildToolInput(args.tool, args.imageUri, args.keep),
           timeoutMs: args.timeoutMs,
           pollMs: args.pollMs,
           onStart: args.onStart,

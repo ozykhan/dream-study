@@ -1,11 +1,14 @@
-// Picks an image model per prompt. FLUX.2 [dev] is the default: about 16 s and 2 cents.
-// GPT Image 2 (about 38 s and 7 cents) is used when the prompt names an object whose structure
-// is easy to get wrong, or shows three or more people. Text alone no longer counts: in the evals
-// of 2026-12-04, FLUX.2 [dev] spelled every word of all 16 text prompts right, sentences, five-line
-// menus and Turkish capitals included; its one slip was a price written 3,50 for 3.50
-// (evals/results/2026-12-04.json).
-// Photo edits choose between FLUX.2 [dev] edit and Nano Banana 2 on fal, and there text still
-// counts: asked to fix the lettering on a sign, Nano Banana 2 did and FLUX.2 edit did not.
+// Picks an image model per prompt (the models are FAST_MODEL and BEST_MODEL in the contract).
+// FLUX 3.1 Fast is the default: 1.5 cents. GPT Image 2.6 (5 cents, 20 to 33 s) is used when the
+// prompt names an object whose structure is easy to get wrong, or shows three or more people.
+// Text alone does not count: in the evals of 2026-12-04, FLUX.2 [dev] spelled every word of all
+// 16 text prompts right but one price (3,50 for 3.50), and on 2026-12-09 FLUX 3.1 Fast spelled
+// all 16 right (evals/results/2026-12-04.json, evals/results/models-2026-12-09/).
+// Photo edits choose between FLUX 3.1 Fast edit and Nano Banana 3 on fal, and there text still
+// counts: asked to fix the lettering on a sign, Nano Banana 2 did and FLUX.2 edit did not, and
+// Nano Banana 3 edits as well as Nano Banana 2 did.
+// Until 2026-12-09 the pair was FLUX.2 [dev] and GPT Image 2, and FLUX.2 [dev] edit and Nano
+// Banana 2 for edits; images made then keep those ids.
 // Rules run first and cost nothing; a small chat model through Singular adds what rules
 // can't see and doubles as the safety check (for an edit it also looks at the photo).
 // If the classifier fails, the rules decide.
@@ -17,7 +20,7 @@
 // FLUX Erase left paper (evals/results/probe-erase-2026-12-06.json).
 // A new image drawn from reference images (a board's product photo, the route a thread follows)
 // runs on the edit models, which take images with the prompt, and is decided as an edit is: words
-// the picture must show go to Nano Banana 2. The classifier looks at the first reference, as the
+// the picture must show go to Nano Banana 3. The classifier looks at the first reference, as the
 // safety check, but counts text, objects and people from the prompt alone.
 
 import { Effect, Option, Schema, SchemaGetter } from 'effect';

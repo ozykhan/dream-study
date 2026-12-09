@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ASPECTS, type AspectId } from '@dream-study/contract/aspect';
-import { IMAGE_MODELS } from '@dream-study/contract/models';
+import { BEST_MODEL, FAST_MODEL, IMAGE_MODELS } from '@dream-study/contract/models';
 import { STYLES } from '@dream-study/contract/styles';
 import type { BoardSummary, ChatBoard, ChatMarked } from '@dream-study/contract/views';
 import { Icon } from './Icon';
@@ -13,8 +13,8 @@ export type Choice = 'auto' | 'fast' | 'best';
 export type Chips = { styleId: string; aspect: AspectId; model: Choice };
 export type Photo = { file: Blob; url: string; width: number; height: number };
 
-const fast = IMAGE_MODELS['flux-2-dev'];
-const best = IMAGE_MODELS['gpt-image-2'];
+const fast = IMAGE_MODELS[FAST_MODEL];
+const best = IMAGE_MODELS[BEST_MODEL];
 
 /** The styles shown before "more styles". */
 const FIRST_STYLES = 8;

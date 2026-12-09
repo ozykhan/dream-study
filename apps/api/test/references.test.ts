@@ -113,7 +113,7 @@ async function creation(id: string) {
 }
 
 /** The renders sent to an edit model, in the order they went. */
-const editSubmits = (endpoint = 'fal-ai/flux-2/edit') => fal.submits().filter((s) => s.path === `/${endpoint}`);
+const editSubmits = (endpoint = 'blackforestlabs/flux-3.1/fast/edit-image') => fal.submits().filter((s) => s.path === `/${endpoint}`);
 
 /** Which colour an image sent inline is mostly: "red", "green" or "blue". */
 async function tintOf(uri: unknown): Promise<string> {
@@ -156,7 +156,7 @@ describe('references from a board', () => {
     assert.match(system.content, /^18\. Same subject, same words:/m);
     await waitForJobs();
 
-    // Three renders on FLUX.2 [dev] edit, each with the product first and the light second, as the prompt says.
+    // Three renders on FLUX 3.1 Fast edit, each with the product first and the light second, as the prompt says.
     const sent = editSubmits();
     assert.equal(sent.length, 3);
     for (const s of sent) {
@@ -170,21 +170,21 @@ describe('references from a board', () => {
       );
     }
     // Nothing went to the text-to-image models.
-    assert.equal(fal.submits().filter((s) => s.path === '/fal-ai/flux-2').length, 0);
+    assert.equal(fal.submits().filter((s) => s.path === '/blackforestlabs/flux-3.1/fast/text-to-image').length, 0);
 
-    // What is shown and charged matches what was sent: $0.012 for the output and for each input.
+    // What is shown and charged matches what fal bills: $0.015 an image, whatever the number of inputs.
     for (const route of r.json.agent.directions) {
       const c = await creation(route.creation.id);
       assert.equal(c.status, 'done', JSON.stringify(c));
-      assert.equal(c.model.id, 'flux-2-edit');
+      assert.equal(c.model.id, 'flux-3.1-fast-edit');
       assert.deepEqual(
         c.references.map((x: { role: string }) => x.role),
         ['product', 'lighting'],
       );
       assert.equal(c.references[0].label, '[read-product] the bottle we sell');
       assert.ok(c.references.every((x: { url: string; thumbUrl: string }) => x.url && x.thumbUrl));
-      assert.equal(c.costUsd, 0.036);
-      assert.equal(c.estimateUsd, 0.036);
+      assert.equal(c.costUsd, 0.015);
+      assert.equal(c.estimateUsd, 0.015);
       assert.ok(c.notes.includes('Drawn from 2 reference images: the product and the light'), JSON.stringify(c.notes));
       assert.ok(sent.some((s) => s.body.prompt === c.finalPrompt));
     }
@@ -224,7 +224,7 @@ describe('references from a board', () => {
     assert.equal((s.body.image_urls as string[]).length, 3);
     assert.deepEqual(await Promise.all((s.body.image_urls as string[]).map(tintOf)), ['red', 'green', 'blue']);
     assert.match(String(s.body.prompt), /^Image 1 is the product: .* Image 2 sets the palette, not the subject\. Image 3 sets the light: /);
-    assert.equal(c.costUsd, 0.048);
+    assert.equal(c.costUsd, 0.015);
   });
 
   it('a pin can be set to a product, a character or a place, or back to its look', async () => {
@@ -262,7 +262,7 @@ describe('references from a board', () => {
     assert.equal(board.pins[0].reference, false);
   });
 
-  it('words the picture must show go to Nano Banana 2, still with the product first', async () => {
+  it('words the picture must show go to Nano Banana 3, still with the product first', async () => {
     const id = await newBoard();
     await reference(id, await blocks(40, 'red'), '[read-product] the bottle');
     await reference(id, await blocks(41, 'blue'));
@@ -270,9 +270,9 @@ describe('references from a board', () => {
     const r = await say('The bottle on a shop shelf under a sign that says "FRESH"', { thread });
     assert.equal(r.status, 202, JSON.stringify(r.json));
     const c = await creation(r.json.creationId);
-    assert.equal(c.model.id, 'nano-banana-2-edit');
-    assert.equal(c.costUsd, 0.08);
-    const [s] = editSubmits('fal-ai/nano-banana-2/edit');
+    assert.equal(c.model.id, 'nano-banana-3-edit');
+    assert.equal(c.costUsd, 0.045);
+    const [s] = editSubmits('google/nano-banana-3/edit');
     assert.deepEqual(await Promise.all((s.body.image_urls as string[]).map(tintOf)), ['red', 'blue']);
     assert.match(String(s.body.prompt), /^Image 1 is the product: /);
   });
@@ -286,21 +286,21 @@ describe('references from a board', () => {
     mock.reset();
     const before = process.env.FAL_DAILY_SPEND_CAP_USD;
     try {
-      // Room for a new image on FLUX.2 [dev] ($0.012), not for one drawn from three references ($0.048).
+      // Best draws from references on Nano Banana 3, $0.045 however many there are, and a new image there is $0.05.
       process.env.FAL_DAILY_SPEND_CAP_USD = '0.04';
-      let r = await say('A bottle on a sunny beach', { thread, model: 'fast' });
+      let r = await say('A bottle on a sunny beach', { thread, model: 'best' });
       assert.equal(r.status, 429, JSON.stringify(r.json));
       assert.equal(r.json.error, 'budget');
       assert.equal(mock.requests.length, 0, 'refused before the agent call');
       assert.equal(fal.submits().length, 0);
 
       process.env.FAL_DAILY_SPEND_CAP_USD = '0.05';
-      r = await say('A bottle on a sunny beach', { thread, model: 'fast' });
+      r = await say('A bottle on a sunny beach', { thread, model: 'best' });
       assert.equal(r.status, 202, JSON.stringify(r.json));
       const c = await creation(r.json.creationId);
-      assert.equal(c.estimateUsd, 0.048);
-      assert.equal(c.costUsd, 0.048);
-      assert.equal((editSubmits()[0].body.image_urls as string[]).length, 3);
+      assert.equal(c.estimateUsd, 0.045);
+      assert.equal(c.costUsd, 0.045);
+      assert.equal((editSubmits('google/nano-banana-3/edit')[0].body.image_urls as string[]).length, 3);
     } finally {
       if (before === undefined) delete process.env.FAL_DAILY_SPEND_CAP_USD;
       else process.env.FAL_DAILY_SPEND_CAP_USD = before;
@@ -329,7 +329,7 @@ describe('references named by the agent, and the route a thread follows', () => 
     assert.equal(r.json.agent.action, 'create');
     const c = await creation(r.json.creationId);
     assert.equal(c.source ?? null, null);
-    assert.equal(c.model.id, 'flux-2-edit');
+    assert.equal(c.model.id, 'flux-3.1-fast-edit');
     assert.deepEqual(
       c.references.map((x: { role: string; label: string | null }) => [x.role, x.label]),
       [['product', 'amber bottle']],
@@ -374,13 +374,13 @@ describe('references named by the agent, and the route a thread follows', () => 
     fal.reset();
     const r = await say('A teapot on a wooden counter');
     const c = await creation(r.json.creationId);
-    assert.equal(c.model.id, 'flux-2-edit');
+    assert.equal(c.model.id, 'flux-3.1-fast-edit');
     assert.deepEqual(
       c.references.map((x: { role: string; label: string | null }) => [x.role, x.label]),
       [['series', 'Bold graphic']],
     );
     assert.match(c.finalPrompt, /^Image 1 is an earlier picture in this series: keep its rendering style, palette, light and materials/);
-    assert.equal(c.costUsd, 0.024);
+    assert.equal(c.costUsd, 0.015);
     const route = await creation(bold.creation.id);
     assert.equal(c.references[0].url, route.image.url);
   });

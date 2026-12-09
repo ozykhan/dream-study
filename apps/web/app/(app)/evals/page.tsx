@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
-import { isTextKind, type EvalItem, type EvalReport, type ModeSummary } from '@dream-study/contract/evals';
+import { isTextKind, type EvalItem, type EvalModelId, type EvalReport, type ModeSummary } from '@dream-study/contract/evals';
 import { formatWhen } from '@dream-study/contract/format';
-import { formatSeconds, formatUsd, IMAGE_MODELS, type ImageModelId } from '@dream-study/contract/models';
+import { BEST_MODEL, FAST_MODEL, formatSeconds, formatUsd, IMAGE_MODELS } from '@dream-study/contract/models';
 import { api } from '@/lib/api';
 
 export const metadata: Metadata = { title: 'Evals' };
@@ -124,7 +124,7 @@ function Mixes({ r }: { r: EvalReport }) {
   );
 }
 
-function Shot({ it, model, picked }: { it: EvalItem; model: ImageModelId; picked: boolean }) {
+function Shot({ it, model, picked }: { it: EvalItem; model: EvalModelId; picked: boolean }) {
   const r = it.renders[model];
   return (
     <figure className="eval-shot">
@@ -260,7 +260,7 @@ function Report({ r }: { r: EvalReport }) {
   const best = r.modes.find((m) => m.mode === 'best');
   const fast = r.modes.find((m) => m.mode === 'fast');
   // "9 of 10": how many judged text prompts came out with every word right on one model.
-  const textRight = (model: ImageModelId) => {
+  const textRight = (model: EvalModelId) => {
     const judged = r.items.filter((it) => isTextKind(it.kind) && it.renders[model]?.exact != null);
     return judged.length ? `${judged.filter((it) => it.renders[model].exact).length} of ${judged.length}` : null;
   };
@@ -315,6 +315,11 @@ export default async function EvalsPage() {
           <p>
             Does routing pay off? The question is whether sending only some prompts to the slow, expensive model keeps its text accuracy while
             costing and waiting closer to the fast one.
+          </p>
+          <p>
+            These runs measure {IMAGE_MODELS['flux-2-dev'].label} and {IMAGE_MODELS['gpt-image-2'].label}, the pair the app used until 2026-12-09.
+            That day it moved to {IMAGE_MODELS[FAST_MODEL].label} and {IMAGE_MODELS[BEST_MODEL].label} after a side-by-side run of the newer
+            models on the same prompts (<code>npm run eval:models</code>, results in <code>apps/api/evals/results/models-2026-12-09</code>).
           </p>
         </div>
       </div>

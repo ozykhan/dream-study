@@ -187,7 +187,7 @@ function agentImage(c: Creation, subject: string | undefined): AgentImage {
     // An edit of a marked area can be redone on the same marks.
     ...(c.meta?.region ? { marked: { object: c.meta.region.object ?? null, ...(c.meta.region.erase ? { erase: true } : {}) } } : {}),
     // An upscale or a cut-out, and its size, so the agent knows which tool can still run on it.
-    ...(c.meta?.tool ? { tool: c.meta.tool.kind } : {}),
+    ...(c.meta?.tool ? { tool: c.meta.tool.kind, ...(c.meta.tool.keep ? { keep: c.meta.tool.keep } : {}) } : {}),
     ...(c.width && c.height ? { size: { width: c.width, height: c.height } } : {}),
   };
 }
@@ -1193,7 +1193,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
               let toolUsed: ImageTool | null = null;
               if (toolSource && plan.tool) {
                 const tool = plan.tool;
-                const started = yield* startTool({ tool, source: toolSource, lang: plan.lang ?? lang }, who).pipe(
+                const started = yield* startTool({ tool, source: toolSource, lang: plan.lang ?? lang, keep: plan.keep ?? null }, who).pipe(
                   Effect.map((id): string | Refusal => id),
                   // A refusal (too big to upscale, a cut-out already, a limit) becomes the reply.
                   Effect.catchTag('Refusal', (r) => (r.status === 400 ? Effect.fail(r) : Effect.succeed(r))),

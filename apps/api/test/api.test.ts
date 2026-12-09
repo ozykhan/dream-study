@@ -103,28 +103,29 @@ describe('access', () => {
 });
 
 describe('create', () => {
-  it('routes a plain prompt to FLUX.2 and saves the image', async () => {
+  it('routes a plain prompt to FLUX 3.1 Fast and saves the image', async () => {
     const r = await create({ prompt: 'A lighthouse on a cliff in a thunderstorm', styleId: 'golden-hour', aspect: '16:9' });
     assert.equal(r.status, 202);
     assert.equal(r.json.creation.status, 'routing');
     const c = await finished(r.json.id);
     assert.equal(c.status, 'done');
-    assert.equal(c.model.id, 'flux-2-dev');
+    assert.equal(c.model.id, 'flux-3.1-fast');
     assert.equal(c.routeSource, 'classifier');
     assert.match(c.routeReason, /fast model is enough/);
     assert.equal(c.model.provider, 'fal');
-    assert.equal(c.costUsd, 0.012);
+    assert.equal(c.costUsd, 0.015);
     assert.equal(c.aspect, '16:9');
-    assert.equal(c.image.width / c.image.height, 16 / 9);
+    // FLUX 3.1 takes a ratio, not a size, and answers within 1% of it, which the app keeps as it is.
+    assert.ok(Math.abs(c.image.width / c.image.height / (16 / 9) - 1) < 0.01, `${c.image.width}x${c.image.height}`);
     assert.match(c.finalPrompt, /golden-hour sunlight/);
 
     // The image is made on fal; Singular only answers the classifier.
     const [submit] = fal.submits();
-    assert.equal(submit.path, '/fal-ai/flux-2');
-    assert.deepEqual(submit.body.image_size, { width: 1280, height: 720 });
+    assert.equal(submit.path, '/blackforestlabs/flux-3.1/fast/text-to-image');
+    assert.equal(submit.body.aspect_ratio, '16:9');
+    assert.equal(submit.body.resolution, '1k');
     assert.equal(submit.body.prompt, c.finalPrompt);
     assert.equal(submit.body.sync_mode, true);
-    assert.equal(submit.body.enable_safety_checker, true);
     assert.equal(submit.headers['x-fal-store-io'], '0');
     assert.equal(mock.requests.filter((x) => !x.path.endsWith('/chat/completions')).length, 0);
     const routerCall = mock.chats()[0].body;
@@ -138,32 +139,31 @@ describe('create', () => {
     assert.equal(thumb.res.headers.get('content-type'), 'image/webp');
   });
 
-  it('keeps readable text on FLUX.2 [dev], says why, and renders 9:16 exactly', async () => {
+  it('keeps readable text on FLUX 3.1 Fast, says why, and renders 9:16', async () => {
     const r = await create({ prompt: 'A neon sign in a rainy alley that says NOODLES TONIGHT', aspect: '9:16' });
     const c = await finished(r.json.id);
-    assert.equal(c.model.id, 'flux-2-dev');
+    assert.equal(c.model.id, 'flux-3.1-fast');
     assert.match(c.routeReason, /Readable text “NOODLES TONIGHT”: in the evals the fast model spelled every word right/);
-    assert.deepEqual(fal.submits()[0].body.image_size, { width: 720, height: 1280 });
-    assert.equal(c.image.width / c.image.height, 9 / 16);
-    assert.ok(!c.notes.some((n: string) => /Cropped/.test(n)));
-    assert.equal(c.costUsd, 0.012);
+    assert.equal(fal.submits()[0].body.aspect_ratio, '9:16');
+    assert.ok(Math.abs(c.image.width / c.image.height / (9 / 16) - 1) < 0.01, `${c.image.width}x${c.image.height}`);
+    assert.equal(c.costUsd, 0.015);
   });
 
-  it('routes a fiddly object to GPT Image 2 on fal at medium quality, even with text, and renders 9:16 exactly', async () => {
+  it('routes a fiddly object to GPT Image 2.6 on fal at medium quality, even with text, and renders 9:16 exactly', async () => {
     const r = await create({ prompt: 'An oud in a music shop window under a sign that says OPEN', aspect: '9:16' });
     const c = await finished(r.json.id);
-    assert.equal(c.model.id, 'gpt-image-2');
+    assert.equal(c.model.id, 'gpt-image-2.6');
     assert.equal(c.model.provider, 'fal');
     assert.match(c.routeReason, /Specific object: oud/);
     const [submit] = fal.submits();
-    assert.equal(submit.path, '/openai/gpt-image-2');
+    assert.equal(submit.path, '/openai/gpt-image-2.6/sunburst/text-to-image');
     assert.deepEqual(submit.body.image_size, { width: 720, height: 1280 });
     assert.equal(submit.body.quality, 'medium');
     assert.equal(c.image.width / c.image.height, 9 / 16);
     assert.ok(!c.notes.some((n: string) => /Cropped/.test(n)));
-    assert.equal(c.costUsd, 0.06);
+    assert.equal(c.costUsd, 0.05);
     // Status and result come from the owner-and-app URLs, as for the edit models.
-    assert.ok(fal.requests.filter((x) => x.method === 'GET').every((x) => x.path.startsWith('/openai/gpt-image-2/requests/')));
+    assert.ok(fal.requests.filter((x) => x.method === 'GET').every((x) => x.path.startsWith('/openai/gpt-image-2.6/requests/')));
   });
 
   it('crops to the shape picked when fal hands back another one', async () => {
@@ -176,7 +176,7 @@ describe('create', () => {
   it('lets the classifier add what rules miss', async () => {
     const r = await create({ prompt: 'An old banjo leaning on a porch chair' });
     const c = await finished(r.json.id);
-    assert.equal(c.model.id, 'gpt-image-2');
+    assert.equal(c.model.id, 'gpt-image-2.6');
     assert.match(c.routeReason, /Specific object: banjo/);
   });
 
@@ -186,20 +186,20 @@ describe('create', () => {
     assert.equal(c.status, 'done');
     assert.equal(c.routeSource, 'rules');
     assert.match(c.routeReason, /classifier did not answer/);
-    assert.equal(c.model.id, 'gpt-image-2');
+    assert.equal(c.model.id, 'gpt-image-2.6');
   });
 
   it('respects a manual pick and says what auto would do', async () => {
     const r = await create({ prompt: 'A neon sign that says OPEN ALL NIGHT', model: 'best' });
     const c = await finished(r.json.id);
-    assert.equal(c.model.id, 'gpt-image-2');
+    assert.equal(c.model.id, 'gpt-image-2.6');
     assert.equal(c.routeSource, 'user');
-    assert.match(c.routeReason, /Auto would use FLUX\.2 \[dev\] \(readable text “OPEN ALL NIGHT”/);
+    assert.match(c.routeReason, /Auto would use FLUX 3\.1 Fast \(readable text “OPEN ALL NIGHT”/);
 
     const r2 = await create({ prompt: 'Three musicians on a stage', model: 'fast' });
     const c2 = await finished(r2.json.id);
-    assert.equal(c2.model.id, 'flux-2-dev');
-    assert.match(c2.routeReason, /Auto would use GPT Image 2 \(3 people/);
+    assert.equal(c2.model.id, 'flux-3.1-fast');
+    assert.match(c2.routeReason, /Auto would use GPT Image 2\.6 \(3 people/);
   });
 
   it('blocks unsafe prompts before spending, by rules and by classifier', async () => {
@@ -229,9 +229,10 @@ describe('create', () => {
     const c = await finished(r.json.id);
     assert.equal(c.status, 'blocked');
     assert.match(c.error, /safety filter/);
-    assert.equal(c.costUsd, 0.06);
-    const flagged = await finished((await create({ prompt: 'A harmless puppy [fal-flagged]', model: 'fast' })).json.id);
-    assert.equal(flagged.status, 'blocked');
+    assert.equal(c.costUsd, 0.05);
+    const fast = await finished((await create({ prompt: 'A harmless puppy [fal-policy]', model: 'fast' })).json.id);
+    assert.equal(fast.status, 'blocked');
+    assert.equal(fast.costUsd, 0.015);
   });
 
   it('refuses to make images when fal is not set up, before spending', async () => {
@@ -277,7 +278,7 @@ describe('create', () => {
 
 describe('spending guardrails', () => {
   it('stops at the daily image cap, counting renders in flight at the dearer price', async () => {
-    process.env.FAL_DAILY_SPEND_CAP_USD = '0.1';
+    process.env.FAL_DAILY_SPEND_CAP_USD = '0.08';
     try {
       const first = await create({ prompt: 'A red bicycle against a blue wall [slow:200]' });
       assert.equal(first.status, 202);
@@ -288,8 +289,8 @@ describe('spending guardrails', () => {
       await waitForJobs();
       // The budget's top level is fal's, which pays for every image; `photos` repeats it for older pages.
       const b = await call(request('/api/budget', { cookies: unlocked() }));
-      assert.equal(b.json.spentUsd, 0.06);
-      assert.equal(b.json.capUsd, 0.1);
+      assert.equal(b.json.spentUsd, 0.05);
+      assert.equal(b.json.capUsd, 0.08);
       assert.deepEqual(b.json.photos, { spentUsd: b.json.spentUsd, capUsd: b.json.capUsd, leftUsd: b.json.leftUsd, totalSpentUsd: b.json.totalSpentUsd, totalCapUsd: b.json.totalCapUsd });
       assert.ok(b.json.messages.spentUsd > 0 && b.json.messages.spentUsd < 0.001, String(b.json.messages.spentUsd));
       assert.equal(b.json.messages.capUsd, 2);
@@ -562,16 +563,16 @@ describe('lab', () => {
   it('renders one prompt on both models and records what auto would pick', async () => {
     const r = await call(request('/api/lab', { body: { prompt: 'A chalkboard menu that says SOUP OF THE DAY' }, cookies: unlocked() }));
     assert.equal(r.status, 202);
-    assert.equal(r.json.run.autoPick.model, 'flux-2-dev');
+    assert.equal(r.json.run.autoPick.model, 'flux-3.1-fast');
     await waitForJobs();
     const run = await call(request(`/api/lab/${r.json.id}`, { cookies: unlocked() }));
     const lanes = run.json.run.lanes;
-    assert.deepEqual(lanes.map((l: { model: { id: string } }) => l.model.id), ['flux-2-dev', 'gpt-image-2']);
+    assert.deepEqual(lanes.map((l: { model: { id: string } }) => l.model.id), ['flux-3.1-fast', 'gpt-image-2.6']);
     assert.ok(lanes.every((l: { status: string }) => l.status === 'done'));
-    assert.deepEqual(fal.submits().map((x) => x.path).sort(), ['/fal-ai/flux-2', '/openai/gpt-image-2']);
+    assert.deepEqual(fal.submits().map((x) => x.path).sort(), ['/blackforestlabs/flux-3.1/fast/text-to-image', '/openai/gpt-image-2.6/sunburst/text-to-image']);
     assert.ok(lanes.every((l: { model: { provider: string } }) => l.model.provider === 'fal'));
     const b = await call(request('/api/budget', { cookies: unlocked() }));
-    assert.equal(b.json.spentUsd, 0.072);
+    assert.equal(b.json.spentUsd, 0.065);
     assert.equal(run.json.run.dream, null);
   });
 
@@ -601,7 +602,7 @@ describe('reimagine', () => {
     const list = await call(request('/api/reimagine', { cookies: unlocked() }));
     const mine = list.json.reimaginings.find((x: { id: string }) => x.id === r.json.id);
     assert.equal(mine.after.status, 'done', mine.after.error);
-    assert.equal(mine.after.model.id, 'nano-banana-2-edit');
+    assert.equal(mine.after.model.id, 'nano-banana-3-edit');
     assert.match(mine.after.routeReason, /oud/);
     assert.equal(mine.after.aspect, '3:4');
     assert.equal(mine.after.source.url, mine.original.url);
@@ -665,28 +666,29 @@ describe('reimagine', () => {
 });
 
 describe('photo edits', () => {
-  it("edits a photo on FLUX.2 [dev] edit for a plain prompt, in the photo's shape", async () => {
+  it("edits a photo on FLUX 3.1 Fast edit for a plain prompt, in the photo's shape", async () => {
     const r = await createFromPhoto({ prompt: 'Turn it into a watercolor painting' }, await photo(800, 600));
     assert.equal(r.status, 202, JSON.stringify(r.json));
     const c = await finished(r.json.id);
     assert.equal(c.status, 'done', c.error);
-    assert.equal(c.model.id, 'flux-2-edit');
+    assert.equal(c.model.id, 'flux-3.1-fast-edit');
     assert.equal(c.model.provider, 'fal');
     assert.equal(c.aspect, '4:3');
     assert.ok(c.source?.thumbUrl);
-    assert.equal(c.costUsd, 0.024);
+    assert.equal(c.costUsd, 0.015);
     assert.equal(c.image.width / c.image.height, 4 / 3);
 
     const [submit] = fal.submits();
-    assert.equal(submit.path, '/fal-ai/flux-2/edit');
+    assert.equal(submit.path, '/blackforestlabs/flux-3.1/fast/edit-image');
     assert.match(String((submit.body.image_urls as string[])[0]), /^data:image\/jpeg;base64,/);
-    assert.deepEqual(submit.body.image_size, { width: 1152, height: 864 });
+    assert.equal(submit.body.aspect_ratio, '4:3');
+    assert.equal(submit.body.resolution, '1k');
     assert.equal(submit.body.sync_mode, true);
     assert.equal(submit.headers['x-fal-store-io'], '0');
     // Status and result come from the owner-and-app URLs that fal hands back.
     const reads = fal.requests.filter((x) => x.method === 'GET');
     assert.ok(reads.length >= 2);
-    assert.ok(reads.every((x) => x.path.startsWith('/fal-ai/flux-2/requests/')));
+    assert.ok(reads.every((x) => x.path.startsWith('/blackforestlabs/flux-3.1/requests/')));
 
     // The classifier looked at the photo.
     const user = (mock.chats().at(-1)!.body.messages as Array<{ role: string; content: unknown }>).find((m) => m.role === 'user')!;
@@ -694,28 +696,28 @@ describe('photo edits', () => {
 
     // The image is on fal's budget; Singular only paid for the classifier.
     const b = await call(request('/api/budget', { cookies: unlocked() }));
-    assert.equal(b.json.spentUsd, 0.024);
-    assert.equal(b.json.photos.spentUsd, 0.024);
+    assert.equal(b.json.spentUsd, 0.015);
+    assert.equal(b.json.photos.spentUsd, 0.015);
     assert.ok(b.json.messages.spentUsd > 0 && b.json.messages.spentUsd < 0.001, String(b.json.messages.spentUsd));
   });
 
-  it('sends edits with text to Nano Banana 2, in the shape picked', async () => {
+  it('sends edits with text to Nano Banana 3, in the shape picked', async () => {
     const r = await createFromPhoto({ prompt: 'Add a shop sign that says "OPEN LATE"', aspect: '16:9' }, await photo());
     const c = await finished(r.json.id);
     assert.equal(c.status, 'done', c.error);
-    assert.equal(c.model.id, 'nano-banana-2-edit');
+    assert.equal(c.model.id, 'nano-banana-3-edit');
     assert.equal(c.aspect, '16:9');
     assert.match(c.routeReason, /OPEN LATE/);
     const [submit] = fal.submits();
-    assert.equal(submit.path, '/fal-ai/nano-banana-2/edit');
+    assert.equal(submit.path, '/google/nano-banana-3/edit');
     assert.equal(submit.body.aspect_ratio, '16:9');
     assert.equal(submit.body.resolution, '1K');
   });
 
   it('follows a Fast pick and says what auto would have done', async () => {
     const c = await finished((await createFromPhoto({ prompt: 'Add a sign that says "HELLO"', model: 'fast' }, await photo())).json.id);
-    assert.equal(c.model.id, 'flux-2-edit');
-    assert.match(c.routeReason, /Your pick\. Auto would use Nano Banana 2/);
+    assert.equal(c.model.id, 'flux-3.1-fast-edit');
+    assert.match(c.routeReason, /Your pick\. Auto would use Nano Banana 3/);
   });
 
   it('turns photos away when fal is not set up', async () => {
@@ -752,10 +754,7 @@ describe('photo edits', () => {
     const policy = await finished((await createFromPhoto({ prompt: 'Make it night time [fal-policy]', model: 'fast' }, await photo())).json.id);
     assert.equal(policy.status, 'blocked');
     assert.match(policy.error, /safety filter/);
-    assert.equal(policy.costUsd, 0.024);
-
-    const flagged = await finished((await createFromPhoto({ prompt: 'Make it night time [fal-flagged]', model: 'fast' }, await photo())).json.id);
-    assert.equal(flagged.status, 'blocked');
+    assert.equal(policy.costUsd, 0.015);
 
     const broke = await finished((await createFromPhoto({ prompt: 'Make it night time [fal-403]' }, await photo())).json.id);
     assert.equal(broke.status, 'failed');
@@ -775,7 +774,7 @@ describe('photo edits', () => {
       const second = await createFromPhoto({ prompt: 'Make it snow' }, await photo());
       assert.equal(second.status, 429);
       assert.match(second.json.message, /image budget is used up/);
-      // $0.024 spent: a FLUX.2 image ($0.012) still fits under $0.05, GPT Image 2 ($0.06) does not.
+      // $0.015 spent: a FLUX 3.1 Fast image ($0.015) still fits under $0.05, GPT Image 2.6 ($0.05) does not.
       assert.equal((await create({ prompt: 'A fox in the snow', model: 'fast' })).status, 202);
       assert.equal((await create({ prompt: 'A fox in the snow', model: 'best' })).status, 429);
     } finally {
@@ -789,10 +788,10 @@ describe('photo edits', () => {
       const c = await finished((await createFromPhoto({ prompt: 'Make it night time [slow:5000]', model: 'fast' }, await photo())).json.id);
       assert.equal(c.status, 'failed');
       assert.match(c.error, /took too long/);
-      assert.equal(c.costUsd, 0.024, 'it was running, so fal may bill it');
+      assert.equal(c.costUsd, 0.015, 'it was running, so fal may bill it');
       await until(() => fal.cancels().length > 0);
       assert.equal(fal.cancels().length, 1);
-      assert.match(fal.cancels()[0].path, /^\/fal-ai\/flux-2\/requests\/[^/]+\/cancel$/);
+      assert.match(fal.cancels()[0].path, /^\/blackforestlabs\/flux-3\.1\/requests\/[^/]+\/cancel$/);
     } finally {
       delete process.env.IMAGE_TIMEOUT_MS;
     }

@@ -4,11 +4,13 @@
 
 import path from 'node:path';
 import { Effect, Schema } from 'effect';
-import { EvalReport, type EvalItem, type ModeId, type ModeSummary } from '@dream-study/contract/evals';
-import type { ImageModelId } from '@dream-study/contract/models';
+import { EvalReport, type EvalItem, type EvalModelId, type ModeId, type ModeSummary } from '@dream-study/contract/evals';
 import { readJsonFile } from './files';
 
 export { isTextKind, type EvalItem, type EvalKind, type EvalRender, type EvalReport, type ModeId, type ModeSummary, type RouterScore } from '@dream-study/contract/evals';
+
+/** What the judge (a small vision model) is told: read the writing back letter by letter, so a slip shows. */
+export const JUDGE_SYSTEM_PROMPT = `You read the writing in images for an evaluation. Transcribe every piece of writing you can see, exactly as it appears, letter by letter: keep misspellings, missing, extra or swapped letters, accents and dots on letters, and odd characters. Do not correct, complete or guess words, and leave out writing you cannot make out. Reply with one JSON object and nothing else: {"text": ["each separate piece of writing, in reading order"]}. Use {"text": []} if there is no writing.`;
 
 /**
  * Upper case, letters and digits only, single spaces: the judge's reading vs the prompt's text.
@@ -71,7 +73,7 @@ const LABELS: Record<ModeId, string> = {
   rules: 'Routed: rules only',
 };
 
-function pick(item: EvalItem, mode: ModeId): ImageModelId {
+function pick(item: EvalItem, mode: ModeId): EvalModelId {
   if (mode === 'fast') return 'flux-2-dev';
   if (mode === 'best') return 'gpt-image-2';
   if (mode === 'rules') return item.route.rules.model;

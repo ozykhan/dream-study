@@ -22,7 +22,9 @@ import {
   MAX_REFERENCES,
   referencedPriceUsd,
   SEGMENT_MODEL,
+  cleanKeep,
   TOOL_MODEL,
+  TOOL_MODELS,
   toolPriceUsd,
   toolRefusal,
   type ImageTool,
@@ -51,8 +53,8 @@ export type Marked = { segments: number };
 /**
  * Worst-case image cost: auto is counted at the dearer model until it has picked. A marked edit
  * is counted on the mask models, plus a SAM 3 call for each point it may pick out. A new image
- * drawn from `refs` reference images runs on the edit models, where FLUX.2 [dev] edit bills each
- * reference as a megapixel in (referencedPriceUsd).
+ * drawn from `refs` reference images runs on the edit models (referencedPriceUsd): FLUX.2 [dev]
+ * edit billed each reference as a megapixel in; FLUX 3.1 Fast edit and Nano Banana 3 are flat.
  */
 export function estimateFor(choice: ModelChoice, edit = false, marked: Marked | null = null, refs = 0): number {
   if (edit && marked) return MASK_MODELS[choice === 'fast' ? FAST_MASK_MODEL : BEST_MASK_MODEL].pricePerImageUsd + marked.segments * SEGMENT_MODEL.pricePerCallUsd;
@@ -219,18 +221,19 @@ export const fixFlaw = Effect.fn('fixFlaw')(function* (id: string, who: Who) {
 });
 
 /** Why the app chose the tool's model, as the line under the image says it. lang.ts has it in Turkish. */
-export const TOOL_REASON: Record<ImageTool, string> = {
-  upscale: 'Upscale 2x: SeedVR2 doubles the size and sharpens the detail, with no prompt',
-  cutout: 'Cut out: Bria RMBG 2.0 keeps the main subject on a transparent background, with no prompt',
-};
+export function toolReason(tool: ImageTool, keep?: string | null): string {
+  if (tool === 'upscale') return `Upscale 2x: ${TOOL_MODELS[TOOL_MODEL.upscale].label} doubles the size and sharpens the detail, with no prompt`;
+  const label = TOOL_MODELS[TOOL_MODEL.cutout].label;
+  return keep ? `Cut out: ${label} keeps “${keep}” on a transparent background` : `Cut out: ${label} keeps the main subject on a transparent background, with no prompt`;
+}
 
 /** What a tool works on: one of the visitor's finished images, or a photo they sent (with the message it came with). */
 export type ToolSource =
   | { creation: Creation }
   | { photo: { imageId: string; width: number; height: number; text: string } };
 
-/** A tool creation of this image still being made or done, so a second tap starts no second one. */
-const madeByTool = (of: string, tool: ImageTool, visitorId: string) =>
+/** A tool creation of this image still being made or done, keeping the same thing, so a second tap starts no second one. */
+const madeByTool = (of: string, tool: ImageTool, visitorId: string, keep: string | null) =>
   query((db) =>
     db
       .select({ id: creations.id })
@@ -241,6 +244,7 @@ const madeByTool = (of: string, tool: ImageTool, visitorId: string) =>
           inArray(creations.status, ['routing', 'running', 'done']),
           sql`${creations.meta}->'tool'->>'of' = ${of}`,
           sql`${creations.meta}->'tool'->>'kind' = ${tool}`,
+          keep ? sql`${creations.meta}->'tool'->>'keep' = ${keep}` : sql`${creations.meta}->'tool'->>'keep' is null`,
         ),
       )
       .orderBy(desc(creations.createdAt))
@@ -254,7 +258,9 @@ const madeByTool = (of: string, tool: ImageTool, visitorId: string) =>
  * (runTool), so that is counted too. An image the tool already made, or is making, from the same
  * creation is returned instead of a new one. Returns the new creation's id.
  */
-export const startTool = Effect.fn('startTool')(function* (input: { tool: ImageTool; source: ToolSource; lang?: Lang }, who: Who) {
+export const startTool = Effect.fn('startTool')(function* (input: { tool: ImageTool; source: ToolSource; lang?: Lang; keep?: string | null }, who: Who) {
+  // Only a cut-out keeps a named thing; Upscale takes no words.
+  const keep = input.tool === 'cutout' ? cleanKeep(input.keep) : null;
   if (!(yield* photosEnabled)) return yield* imagesOff(false);
   const made = 'creation' in input.source ? input.source.creation : null;
   const photo = 'photo' in input.source ? input.source.photo : null;
@@ -266,7 +272,7 @@ export const startTool = Effect.fn('startTool')(function* (input: { tool: ImageT
   const refusal = toolRefusal(input.tool, size, made?.meta?.tool?.kind === 'cutout');
   if (refusal) return yield* refuse(409, 'invalid', refusal);
   if (made) {
-    const already = yield* madeByTool(made.id, input.tool, who.visitorId);
+    const already = yield* madeByTool(made.id, input.tool, who.visitorId, keep);
     if (already) return already;
   }
 
@@ -274,7 +280,7 @@ export const startTool = Effect.fn('startTool')(function* (input: { tool: ImageT
   // A photo goes past the classifier first, which is the safety check.
   const screen = !!photo;
   yield* checkLimits({ visitorId: who.visitorId, ip: who.ip, spend: { fal: priceUsd, ...(screen ? { singular: ROUTE_ESTIMATE_USD } : {}) }, images: 1 });
-  const tool: ToolMeta = { kind: input.tool, of: made?.id ?? null, fromWidth: size.width, fromHeight: size.height, ...(screen ? { screen: true } : {}) };
+  const tool: ToolMeta = { kind: input.tool, of: made?.id ?? null, fromWidth: size.width, fromHeight: size.height, ...(screen ? { screen: true } : {}), ...(keep ? { keep } : {}) };
   const id = randomUUID();
   yield* annotate({ 'tool.kind': input.tool, 'tool.of': tool.of, 'tool.price_usd': priceUsd, 'creation.id': id });
   yield* query((db) =>
@@ -293,7 +299,7 @@ export const startTool = Effect.fn('startTool')(function* (input: { tool: ImageT
       model: TOOL_MODEL[input.tool],
       provider: 'fal',
       routeSource: 'user',
-      routeReason: TOOL_REASON[input.tool],
+      routeReason: toolReason(input.tool, keep),
       sourceImageId: imageId,
       status: 'routing',
       estimateUsd: priceUsd,

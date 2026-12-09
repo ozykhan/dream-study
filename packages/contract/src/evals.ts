@@ -4,7 +4,13 @@
 
 import { Schema } from 'effect';
 
-const ImageModelId = Schema.Literals(['flux-2-dev', 'gpt-image-2']);
+/**
+ * The two models the eval renders every prompt on: the app's pair until 2026-12-09, when it moved
+ * to newer models (npm run eval:models compares them). The router's pick is matched to these by tier.
+ */
+export const EvalModelId = Schema.Literals(['flux-2-dev', 'gpt-image-2']);
+export type EvalModelId = typeof EvalModelId.Type;
+export const EVAL_LANES = { fast: 'flux-2-dev', best: 'gpt-image-2' } as const satisfies Record<'fast' | 'best', EvalModelId>;
 
 /** What the router saw in a prompt: quoted or sign-like text, fiddly objects, how many people. */
 export const Signals = Schema.Struct({
@@ -34,7 +40,7 @@ export type EvalKind = typeof EvalKind.Type;
 /** Kinds whose text the judge reads and scores. */
 export const isTextKind = (kind: EvalKind) => kind === 'text' || kind === 'long-text';
 
-const Pick = { model: ImageModelId, reason: Schema.String };
+const Pick = { model: EvalModelId, reason: Schema.String };
 
 export const EvalItem = Schema.Struct({
   id: Schema.String,

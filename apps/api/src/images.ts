@@ -133,8 +133,8 @@ export const slimUpscale = (bytes: Buffer) =>
   bytes.length <= UPSCALE_MAX_BYTES ? Effect.succeed(bytes) : withSharp('could not re-encode the upscale', () => sharp(bytes).jpeg({ quality: 90, mozjpeg: true }).toBuffer());
 
 /**
- * A photo ready to send for an edit: at most one megapixel (fal resizes FLUX.2 inputs to that and
- * bills per megapixel), as a JPEG data URI.
+ * A photo ready to send for an edit: at most one megapixel (fal resized FLUX.2 inputs to that and
+ * billed per megapixel; FLUX 3.1 downscales past 4 MP), as a JPEG data URI.
  */
 export const editSource = (bytes: Buffer) =>
   withSharp('could not prepare the photo for the edit', async () => {

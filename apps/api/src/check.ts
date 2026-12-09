@@ -194,8 +194,9 @@ const FIRST_POLLS_MS = [100, 200];
 /**
  * Waits up to `maxMs` for a render to end: the creation once it is done, failed or blocked, or
  * null while it is still going. Once routing has picked the model, one that would not end in time
- * even at its quickest (the fast end of typicalSeconds) is not waited for: GPT Image 2 takes 30 to
- * 45 s, and its image shows when it is done, as before the loop.
+ * even at its quickest (the fast end of typicalSeconds) is not waited for: a model slower than
+ * that shows its image when it is done, as before the loop. GPT Image 2 took 30 to 45 s; GPT
+ * Image 2.6 took 20 to 33 s in the eval of 2026-12-09.
  */
 export const waitForRender = Effect.fn('waitForRender')(function* (id: string, maxMs: number) {
   const until = Date.now() + maxMs;

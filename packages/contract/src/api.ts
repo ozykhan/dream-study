@@ -143,7 +143,7 @@ export class CreationsApi extends HttpApiGroup.make('creations')
       success: Schema.Struct({ id: Schema.String, creation: Schema.NullOr(CreationView) }).pipe(HttpApiSchema.status(202)),
       error: ApiErrors,
     }),
-    /** Cut out: a new creation, this image's main subject on a transparent background (a PNG), made on fal (Bria RMBG 2.0). Asking again returns the one made. */
+    /** Cut out: a new creation, this image's main subject on a transparent background (a PNG), made on fal (Bria RMBG-3). Asking again returns the one made. */
     HttpApiEndpoint.post('cutout', '/creations/:id/cutout', {
       params: id,
       success: Schema.Struct({ id: Schema.String, creation: Schema.NullOr(CreationView) }).pipe(HttpApiSchema.status(202)),
