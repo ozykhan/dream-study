@@ -1,0 +1,1821 @@
+{
+  "run": "2026-12-09",
+  "ranAt": "2026-12-09T20:08:06.171Z",
+  "judgeModel": "anthropic/claude-haiku-5.5",
+  "note": "One picture per model and case, at about 1 MP. Prices are list prices or estimates (fal sends none); FLUX 3.1 was at half price until 2026-12-17. FLUX.2 [dev] and GPT Image 2 come from the 2026-12-04 eval (rendered then through Singular), FLUX.2 [dev] edit from the wording-2026-12-06 wording test for its six edits.",
+  "spentUsd": {
+    "fal": 3.112,
+    "singular": 0.0076
+  },
+  "models": [
+    {
+      "id": "flux-2-dev",
+      "label": "FLUX.2 [dev]",
+      "part": "make",
+      "now": true,
+      "endpoint": "fal-ai/flux-2",
+      "usd": 0.012
+    },
+    {
+      "id": "gpt-image-2",
+      "label": "GPT Image 2 (medium)",
+      "part": "make",
+      "now": true,
+      "endpoint": "openai/gpt-image-2",
+      "usd": 0.06
+    },
+    {
+      "id": "flux-3.1-fast",
+      "label": "FLUX 3.1 Fast",
+      "part": "make",
+      "now": false,
+      "endpoint": "blackforestlabs/flux-3.1/fast/text-to-image",
+      "usd": 0.015
+    },
+    {
+      "id": "nano-banana-3",
+      "label": "Nano Banana 3",
+      "part": "make",
+      "now": false,
+      "endpoint": "google/nano-banana-3",
+      "usd": 0.04
+    },
+    {
+      "id": "gpt-image-2.6",
+      "label": "GPT Image 2.6 Sunburst (medium)",
+      "part": "make",
+      "now": false,
+      "endpoint": "openai/gpt-image-2.6/sunburst/text-to-image",
+      "usd": 0.05
+    },
+    {
+      "id": "flux-2-edit",
+      "label": "FLUX.2 [dev] edit",
+      "part": "edit",
+      "now": true,
+      "endpoint": "fal-ai/flux-2/edit",
+      "usd": 0.024
+    },
+    {
+      "id": "nano-banana-2-edit",
+      "label": "Nano Banana 2 edit",
+      "part": "edit",
+      "now": true,
+      "endpoint": "fal-ai/nano-banana-2/edit",
+      "usd": 0.08
+    },
+    {
+      "id": "nano-banana-3-edit",
+      "label": "Nano Banana 3 edit",
+      "part": "edit",
+      "now": false,
+      "endpoint": "google/nano-banana-3/edit",
+      "usd": 0.045
+    },
+    {
+      "id": "flux-3.1-fast-edit",
+      "label": "FLUX 3.1 Fast edit",
+      "part": "edit",
+      "now": false,
+      "endpoint": "blackforestlabs/flux-3.1/fast/edit-image",
+      "usd": 0.015
+    },
+    {
+      "id": "mai-image-2.7-edit",
+      "label": "MAI-Image-2.7 edit",
+      "part": "edit",
+      "now": false,
+      "endpoint": "microsoft/mai-image-2.7/edit",
+      "usd": 0.045
+    },
+    {
+      "id": "rmbg-2",
+      "label": "Bria RMBG 2.0",
+      "part": "cutout",
+      "now": true,
+      "endpoint": "fal-ai/bria/background/remove",
+      "usd": 0.018
+    },
+    {
+      "id": "rmbg-3",
+      "label": "Bria RMBG-3",
+      "part": "cutout",
+      "now": false,
+      "endpoint": "bria/rmbg-3",
+      "usd": 0.018
+    },
+    {
+      "id": "bria-guided",
+      "label": "Bria Guided Remove Background",
+      "part": "cutout",
+      "now": false,
+      "endpoint": "bria/guided-remove-background",
+      "usd": 0.03
+    }
+  ],
+  "cases": [
+    {
+      "part": "make",
+      "id": "bakery-sign",
+      "tests": "text",
+      "kind": "text",
+      "source": null,
+      "prompt": "A bakery window with a hand-lettered sign that says \"FRESH SIMIT\", morning light",
+      "expected": "FRESH SIMIT",
+      "shots": [
+        {
+          "model": "flux-2-dev",
+          "file": "../web/public/evals/2026-12-04/bakery-sign.flux-2-dev.webp",
+          "ms": 16060,
+          "usd": 0.0215333424,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "FRESH / SIMIT",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "gpt-image-2",
+          "file": "../web/public/evals/2026-12-04/bakery-sign.gpt-image-2.webp",
+          "ms": 39065,
+          "usd": 0.06914947356,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "FRESH / SiMiT / AÇMA / POĞAÇA",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "flux-3.1-fast",
+          "file": "evals/results/models-2026-12-09/make-bakery-sign.flux-3.1-fast.jpg",
+          "ms": 9121,
+          "usd": 0.015,
+          "ok": true,
+          "read": "FRESH SiMiT / SiMiT / SiMiT / SOMIT",
+          "exact": true,
+          "cer": 0
+        }
+      ]
+    },
+    {
+      "part": "make",
+      "id": "travel-poster",
+      "tests": "text",
+      "kind": "text",
+      "source": null,
+      "prompt": "A vintage travel poster for Cappadocia with hot air balloons at sunrise and the title \"CAPPADOCIA\"",
+      "expected": "CAPPADOCIA",
+      "shots": [
+        {
+          "model": "flux-2-dev",
+          "file": "../web/public/evals/2026-12-04/travel-poster.flux-2-dev.webp",
+          "ms": 12563,
+          "usd": 0.0215333424,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "CAPPADOCIA",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "gpt-image-2",
+          "file": "../web/public/evals/2026-12-04/travel-poster.gpt-image-2.webp",
+          "ms": 41133,
+          "usd": 0.06914947356,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "CAPPADOCIA / TURKEY / LAND OF FAIRY CHIMNEYS / LAND OF TIMELESS BEAUTY",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "flux-3.1-fast",
+          "file": "evals/results/models-2026-12-09/make-travel-poster.flux-3.1-fast.jpg",
+          "ms": 28293,
+          "usd": 0.015,
+          "ok": true,
+          "read": "CAPPADOCIA / TURKEY",
+          "exact": true,
+          "cer": 0
+        }
+      ]
+    },
+    {
+      "part": "make",
+      "id": "neon-noodles",
+      "tests": "text",
+      "kind": "text",
+      "source": null,
+      "prompt": "A neon sign in a rainy alley at night that reads \"NOODLES 24H\"",
+      "expected": "NOODLES 24H",
+      "shots": [
+        {
+          "model": "flux-2-dev",
+          "file": "../web/public/evals/2026-12-04/neon-noodles.flux-2-dev.webp",
+          "ms": 20912,
+          "usd": 0.0215333424,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "NOODLES / 24H",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "gpt-image-2",
+          "file": "../web/public/evals/2026-12-04/neon-noodles.gpt-image-2.webp",
+          "ms": 41437,
+          "usd": 0.06914947356,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "NOODLES / 24H / ホテル / 営業中 / 面条",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "flux-3.1-fast",
+          "file": "evals/results/models-2026-12-09/make-neon-noodles.flux-3.1-fast.jpg",
+          "ms": 15734,
+          "usd": 0.015,
+          "ok": true,
+          "read": "NOODLES / 24H",
+          "exact": true,
+          "cer": 0
+        }
+      ]
+    },
+    {
+      "part": "make",
+      "id": "book-cover",
+      "tests": "text",
+      "kind": "text",
+      "source": null,
+      "prompt": "A paperback book cover titled \"The Quiet Harbor\" with a painted lighthouse",
+      "expected": "The Quiet Harbor",
+      "shots": [
+        {
+          "model": "flux-2-dev",
+          "file": "../web/public/evals/2026-12-04/book-cover.flux-2-dev.webp",
+          "ms": 18533,
+          "usd": 0.0215333424,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "The Quiet Harbor / Brany. B. Gornoys",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "gpt-image-2",
+          "file": "../web/public/evals/2026-12-04/book-cover.gpt-image-2.webp",
+          "ms": 35369,
+          "usd": 0.06914947356,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "The / QUIET / HARBOR / Some places don't just heal you—they home you. / KATE MERRILL / THE QUIET HARBOR / KATE MERRILL / HARBOR LIGHT PRESS",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "flux-3.1-fast",
+          "file": "evals/results/models-2026-12-09/make-book-cover.flux-3.1-fast.jpg",
+          "ms": 14719,
+          "usd": 0.015,
+          "ok": true,
+          "read": "The Quiet Harbor",
+          "exact": true,
+          "cer": 0
+        }
+      ]
+    },
+    {
+      "part": "make",
+      "id": "mug",
+      "tests": "text",
+      "kind": "text",
+      "source": null,
+      "prompt": "A white coffee mug with the word \"MONDAY\" printed on it, on a wooden desk",
+      "expected": "MONDAY",
+      "shots": [
+        {
+          "model": "flux-2-dev",
+          "file": "../web/public/evals/2026-12-04/mug.flux-2-dev.webp",
+          "ms": 10327,
+          "usd": 0.0215333424,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "MONDAY",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "gpt-image-2",
+          "file": "../web/public/evals/2026-12-04/mug.gpt-image-2.webp",
+          "ms": 33262,
+          "usd": 0.06914947356,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "FOCUS / PLAN / GET IT / DONE / MONDAY",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "flux-3.1-fast",
+          "file": "evals/results/models-2026-12-09/make-mug.flux-3.1-fast.jpg",
+          "ms": 6001,
+          "usd": 0.015,
+          "ok": true,
+          "read": "MONDAY",
+          "exact": true,
+          "cer": 0
+        }
+      ]
+    },
+    {
+      "part": "make",
+      "id": "street-sign",
+      "tests": "text",
+      "kind": "text",
+      "source": null,
+      "prompt": "A green street sign on a lamp post that says \"BAKER STREET\", foggy evening",
+      "expected": "BAKER STREET",
+      "shots": [
+        {
+          "model": "flux-2-dev",
+          "file": "../web/public/evals/2026-12-04/street-sign.flux-2-dev.webp",
+          "ms": 9857,
+          "usd": 0.0215333424,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "BAKER STREET",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "gpt-image-2",
+          "file": "../web/public/evals/2026-12-04/street-sign.gpt-image-2.webp",
+          "ms": 34165,
+          "usd": 0.06914947356,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "BAKER STREET",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "flux-3.1-fast",
+          "file": "evals/results/models-2026-12-09/make-street-sign.flux-3.1-fast.jpg",
+          "ms": 11573,
+          "usd": 0.015,
+          "ok": true,
+          "read": "BAKER STREET",
+          "exact": true,
+          "cer": 0
+        }
+      ]
+    },
+    {
+      "part": "make",
+      "id": "chalkboard",
+      "tests": "text",
+      "kind": "text",
+      "source": null,
+      "prompt": "A chalkboard outside a cafe that says \"TODAY: LENTIL SOUP\"",
+      "expected": "TODAY: LENTIL SOUP",
+      "shots": [
+        {
+          "model": "flux-2-dev",
+          "file": "../web/public/evals/2026-12-04/chalkboard.flux-2-dev.webp",
+          "ms": 11481,
+          "usd": 0.0215333424,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "TODAY: / LENTIL / SOUP",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "gpt-image-2",
+          "file": "../web/public/evals/2026-12-04/chalkboard.gpt-image-2.webp",
+          "ms": 36976,
+          "usd": 0.06914947356,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "COFFEE / PASTRIES / GOOD TIMES / CAFE / Today: / LENTIL / SOUP",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "flux-3.1-fast",
+          "file": "evals/results/models-2026-12-09/make-chalkboard.flux-3.1-fast.jpg",
+          "ms": 10346,
+          "usd": 0.015,
+          "ok": true,
+          "read": "TODAY: / LENTIL SOUP",
+          "exact": true,
+          "cer": 0
+        }
+      ]
+    },
+    {
+      "part": "make",
+      "id": "cake",
+      "tests": "text",
+      "kind": "text",
+      "source": null,
+      "prompt": "A birthday cake with \"HAPPY 30TH ELIF\" piped in blue icing",
+      "expected": "HAPPY 30TH ELIF",
+      "shots": [
+        {
+          "model": "flux-2-dev",
+          "file": "../web/public/evals/2026-12-04/cake.flux-2-dev.webp",
+          "ms": 9819,
+          "usd": 0.0215333424,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "HAPPY / 30TH / ELIF",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "gpt-image-2",
+          "file": "../web/public/evals/2026-12-04/cake.gpt-image-2.webp",
+          "ms": 38185,
+          "usd": 0.06914947356,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "HAPPY / 30TH / ELIF",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "flux-3.1-fast",
+          "file": "evals/results/models-2026-12-09/make-cake.flux-3.1-fast.jpg",
+          "ms": 8086,
+          "usd": 0.015,
+          "ok": true,
+          "read": "HAPPY 30TH / ELIF",
+          "exact": true,
+          "cer": 0
+        }
+      ]
+    },
+    {
+      "part": "make",
+      "id": "protest-sign",
+      "tests": "text",
+      "kind": "text",
+      "source": null,
+      "prompt": "A cardboard sign held up above a crowd that reads \"MORE TREES\"",
+      "expected": "MORE TREES",
+      "shots": [
+        {
+          "model": "flux-2-dev",
+          "file": "../web/public/evals/2026-12-04/protest-sign.flux-2-dev.webp",
+          "ms": 22314,
+          "usd": 0.0215333424,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "MORE TREES",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "gpt-image-2",
+          "file": "../web/public/evals/2026-12-04/protest-sign.gpt-image-2.webp",
+          "ms": 39790,
+          "usd": 0.06914947356,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "MORE TREES / OUR PLANET OUR UTURE / THERE IS NO PLANET B",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "flux-3.1-fast",
+          "file": "evals/results/models-2026-12-09/make-protest-sign.flux-3.1-fast.jpg",
+          "ms": 12478,
+          "usd": 0.015,
+          "ok": true,
+          "read": "MORE TREES",
+          "exact": true,
+          "cer": 0
+        }
+      ]
+    },
+    {
+      "part": "make",
+      "id": "gas-station",
+      "tests": "text",
+      "kind": "text",
+      "source": null,
+      "prompt": "A 1950s gas station at dusk with a sign that says \"ROUTE 66 FUEL\"",
+      "expected": "ROUTE 66 FUEL",
+      "shots": [
+        {
+          "model": "flux-2-dev",
+          "file": "../web/public/evals/2026-12-04/gas-station.flux-2-dev.webp",
+          "ms": 16556,
+          "usd": 0.0215333424,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "ROUTE 66 / FUEL / 66 / 66 / 66",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "gpt-image-2",
+          "file": "../web/public/evals/2026-12-04/gas-station.gpt-image-2.webp",
+          "ms": 39013,
+          "usd": 0.06914947356,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "ROUTE / 66 / FUEL / LUBRICATION / ★ / TIRES / ★ / SERVICE / 66 / 66 / EAT / HERE / OPEN / Coca-Cola / ICE COLD",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "flux-3.1-fast",
+          "file": "evals/results/models-2026-12-09/make-gas-station.flux-3.1-fast.jpg",
+          "ms": 14786,
+          "usd": 0.015,
+          "ok": true,
+          "read": "ROUTE / 66 / FUEL / SERVICE / VACANCY / SIGNAL / ICE / FILTE",
+          "exact": true,
+          "cer": 0
+        }
+      ]
+    },
+    {
+      "part": "make",
+      "id": "menu-board",
+      "tests": "long-text",
+      "kind": "long-text",
+      "source": null,
+      "prompt": "A chalkboard menu in a cafe window listing five lines: \"Espresso 3.50\", \"Flat White 4.20\", \"Simit 2.00\", \"Ayran 1.80\", \"Baklava 5.00\"",
+      "expected": "Espresso 3.50 | Flat White 4.20 | Simit 2.00 | Ayran 1.80 | Baklava 5.00",
+      "shots": [
+        {
+          "model": "flux-2-dev",
+          "file": "../web/public/evals/2026-12-04/menu-board.flux-2-dev.webp",
+          "ms": 28982,
+          "usd": 0.0215333424,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "Espresso 3,50 / Flat White 4,20 / Simit 2,00 / Ayran 1,80 / Baklava 5,00",
+          "exact": false,
+          "cer": 0.08333333333333333
+        },
+        {
+          "model": "gpt-image-2",
+          "file": "../web/public/evals/2026-12-04/menu-board.gpt-image-2.webp",
+          "ms": 38068,
+          "usd": 0.06914947356,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "İYİ KAHVE GÜZEL GÜN / Espresso 3.50 / Flat White 4.20 / Simit 2.00 / Ayran 1.80 / Baklava 5.00",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "flux-3.1-fast",
+          "file": "evals/results/models-2026-12-09/make-menu-board.flux-3.1-fast.jpg",
+          "ms": 10809,
+          "usd": 0.015,
+          "ok": true,
+          "read": "Espresso / 3.50 / Flat White / 4.20 / Simit / 2.00 / Ayran / 1.80 / Baklava / 5.00",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "nano-banana-3",
+          "file": "evals/results/models-2026-12-09/make-menu-board.nano-banana-3.jpg",
+          "ms": 17247,
+          "usd": 0.04,
+          "ok": true,
+          "read": "Espresso / 3.50 / Flat White / 4.20 / Simit / 2.00 / Ayran / 1.80 / Baklava / 5.00",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "gpt-image-2.6",
+          "file": "evals/results/models-2026-12-09/make-menu-board.gpt-image-2.6.jpg",
+          "ms": 25470,
+          "usd": 0.05,
+          "ok": true,
+          "read": "Menu / Espresso …… 3.50 / Flat White …… 4.20 / Simit ………… 2.00 / Ayran ………… 1.80 / Baklava ……… 5.00",
+          "exact": true,
+          "cer": 0
+        }
+      ]
+    },
+    {
+      "part": "make",
+      "id": "poster-sentence",
+      "tests": "long-text",
+      "kind": "long-text",
+      "source": null,
+      "prompt": "A vintage poster with the headline \"THE NIGHT MARKET IS OPEN EVERY FRIDAY FROM SIX TO MIDNIGHT\"",
+      "expected": "THE NIGHT MARKET IS OPEN EVERY FRIDAY FROM SIX TO MIDNIGHT",
+      "shots": [
+        {
+          "model": "flux-2-dev",
+          "file": "../web/public/evals/2026-12-04/poster-sentence.flux-2-dev.webp",
+          "ms": 19519,
+          "usd": 0.0215333424,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "THE / NIGHT MARKET / IS / OPEN EVERY FRIDAY / FROM SIX TO MIDNIGHT",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "gpt-image-2",
+          "file": "../web/public/evals/2026-12-04/poster-sentence.gpt-image-2.webp",
+          "ms": 42049,
+          "usd": 0.06914947356,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "THE / NIGHT MARKET / IS / OPEN / EVERY / FRIDAY / FROM / SIX TO MIDNIGHT / ART / LIVE MUSIC / HANDMADE GOODS / FOOD DRINKS",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "flux-3.1-fast",
+          "file": "evals/results/models-2026-12-09/make-poster-sentence.flux-3.1-fast.jpg",
+          "ms": 11687,
+          "usd": 0.015,
+          "ok": true,
+          "read": "THE NIGHT MARKET IS OPEN / EVERY FRIDAY FROM SIX TO MIDNIGHT / YMRKNT",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "nano-banana-3",
+          "file": "evals/results/models-2026-12-09/make-poster-sentence.nano-banana-3.jpg",
+          "ms": 28469,
+          "usd": 0.04,
+          "ok": true,
+          "read": "THE / NIGHT MARKET / IS OPEN EVERY FRIDAY / FROM SIX TO MIDNIGHT",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "gpt-image-2.6",
+          "file": "evals/results/models-2026-12-09/make-poster-sentence.gpt-image-2.6.jpg",
+          "ms": 26450,
+          "usd": 0.05,
+          "ok": true,
+          "read": "THE / NIGHT MARKET / IS OPEN / EVERY FRIDAY / FROM / SIX TO MIDNIGHT",
+          "exact": true,
+          "cer": 0
+        }
+      ]
+    },
+    {
+      "part": "make",
+      "id": "turkish-sign",
+      "tests": "long-text",
+      "kind": "long-text",
+      "source": null,
+      "prompt": "A blue street sign on an old stone wall in Istanbul that says \"İSTİKLAL CADDESİ\"",
+      "expected": "İSTİKLAL CADDESİ",
+      "shots": [
+        {
+          "model": "flux-2-dev",
+          "file": "../web/public/evals/2026-12-04/turkish-sign.flux-2-dev.webp",
+          "ms": 18618,
+          "usd": 0.0215333424,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "İSTİKLAL / CADDESİ",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "gpt-image-2",
+          "file": "../web/public/evals/2026-12-04/turkish-sign.gpt-image-2.webp",
+          "ms": 40222,
+          "usd": 0.06914947356,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "İSTİKLAL CADDESİ",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "flux-3.1-fast",
+          "file": "evals/results/models-2026-12-09/make-turkish-sign.flux-3.1-fast.jpg",
+          "ms": 31082,
+          "usd": 0.015,
+          "ok": true,
+          "read": "İSTİKLAL CADDESİ",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "nano-banana-3",
+          "file": "evals/results/models-2026-12-09/make-turkish-sign.nano-banana-3.jpg",
+          "ms": 17639,
+          "usd": 0.04,
+          "ok": true,
+          "read": "İSTİKLAL / CADDESİ",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "gpt-image-2.6",
+          "file": "evals/results/models-2026-12-09/make-turkish-sign.gpt-image-2.6.jpg",
+          "ms": 23792,
+          "usd": 0.05,
+          "ok": true,
+          "read": "İSTİKLAL / CADDESİ",
+          "exact": true,
+          "cer": 0
+        }
+      ]
+    },
+    {
+      "part": "make",
+      "id": "jar-label",
+      "tests": "long-text",
+      "kind": "long-text",
+      "source": null,
+      "prompt": "A glass jar of honey on a kitchen table, its printed label reading \"Wildflower Honey\", \"Raw and unfiltered\" and \"Made in the Aegean hills\"",
+      "expected": "Wildflower Honey | Raw and unfiltered | Made in the Aegean hills",
+      "shots": [
+        {
+          "model": "flux-2-dev",
+          "file": "../web/public/evals/2026-12-04/jar-label.flux-2-dev.webp",
+          "ms": 21738,
+          "usd": 0.0215333424,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "Wildflower / Honey / Raw and unfiltered / Made in the Aegean hills",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "gpt-image-2",
+          "file": "../web/public/evals/2026-12-04/jar-label.gpt-image-2.webp",
+          "ms": 38892,
+          "usd": 0.06914947356,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "Wildflower / Honey / Raw and unfiltered / Made in the Aegean hills",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "flux-3.1-fast",
+          "file": "evals/results/models-2026-12-09/make-jar-label.flux-3.1-fast.jpg",
+          "ms": 17591,
+          "usd": 0.015,
+          "ok": true,
+          "read": "Wildflower Honey / Raw and unfiltered / Made in the Aegean hills",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "nano-banana-3",
+          "file": "evals/results/models-2026-12-09/make-jar-label.nano-banana-3.jpg",
+          "ms": 27993,
+          "usd": 0.04,
+          "ok": true,
+          "read": "Wildflower / Honey / Raw and unfiltered / Made in the Aegean hills",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "gpt-image-2.6",
+          "file": "evals/results/models-2026-12-09/make-jar-label.gpt-image-2.6.jpg",
+          "ms": 23043,
+          "usd": 0.05,
+          "ok": true,
+          "read": "Wildflower Honey / Raw and unfiltered / Made in the Aegean hills",
+          "exact": true,
+          "cer": 0
+        }
+      ]
+    },
+    {
+      "part": "make",
+      "id": "invitation",
+      "tests": "long-text",
+      "kind": "long-text",
+      "source": null,
+      "prompt": "A wedding invitation card on a linen tablecloth with the text \"Elif & Can\", \"14 June 2027\" and \"Kuzguncuk, Istanbul\"",
+      "expected": "Elif & Can | 14 June 2027 | Kuzguncuk, Istanbul",
+      "shots": [
+        {
+          "model": "flux-2-dev",
+          "file": "../web/public/evals/2026-12-04/invitation.flux-2-dev.webp",
+          "ms": 13176,
+          "usd": 0.0215333424,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "Elif & Can / 14 June 2027 / Kuzguncuk, Istanbul",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "gpt-image-2",
+          "file": "../web/public/evals/2026-12-04/invitation.gpt-image-2.webp",
+          "ms": 36831,
+          "usd": 0.06914947356,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "Elif / & / Can / 14 June 2027 / • / Kuzguncuk, Istanbul",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "flux-3.1-fast",
+          "file": "evals/results/models-2026-12-09/make-invitation.flux-3.1-fast.jpg",
+          "ms": 14866,
+          "usd": 0.015,
+          "ok": true,
+          "read": "TOGETHER WITH THEIR FAMILIES / Elif & Can / REQUEST THE PLEASURE OF YOUR COMPANY / AT THE CELEBRATION OF MARRIAGE / 14 June 2027 / Kuzguncuk, Istanbul",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "nano-banana-3",
+          "file": "evals/results/models-2026-12-09/make-invitation.nano-banana-3.jpg",
+          "ms": 14724,
+          "usd": 0.04,
+          "ok": true,
+          "read": "Elif / & / Can / Together with their families, / invite you to celebrate their marriage / 14 June 2027 / Kuzguncuk, Istanbul",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "gpt-image-2.6",
+          "file": "evals/results/models-2026-12-09/make-invitation.gpt-image-2.6.jpg",
+          "ms": 24870,
+          "usd": 0.05,
+          "ok": true,
+          "read": "Elif & Can / 14 June 2027 / Kuzguncuk, Istanbul",
+          "exact": true,
+          "cer": 0
+        }
+      ]
+    },
+    {
+      "part": "make",
+      "id": "museum-plaque",
+      "tests": "long-text",
+      "kind": "long-text",
+      "source": null,
+      "prompt": "A brass museum plaque on a marble wall reading \"THE LAST FERRY\" and, below it, \"Oil on canvas, 1923\"",
+      "expected": "THE LAST FERRY | Oil on canvas, 1923",
+      "shots": [
+        {
+          "model": "flux-2-dev",
+          "file": "../web/public/evals/2026-12-04/museum-plaque.flux-2-dev.webp",
+          "ms": 14983,
+          "usd": 0.0215333424,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "THE LAST FERRY / Oil on canvas, 1923",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "gpt-image-2",
+          "file": "../web/public/evals/2026-12-04/museum-plaque.gpt-image-2.webp",
+          "ms": 34489,
+          "usd": 0.06914947356,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": "THE LAST FERRY / Oil on canvas, 1923",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "flux-3.1-fast",
+          "file": "evals/results/models-2026-12-09/make-museum-plaque.flux-3.1-fast.jpg",
+          "ms": 10764,
+          "usd": 0.015,
+          "ok": true,
+          "read": "THE LAST FERRY / Oil on canvas, 1923",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "nano-banana-3",
+          "file": "evals/results/models-2026-12-09/make-museum-plaque.nano-banana-3.jpg",
+          "ms": 18597,
+          "usd": 0.04,
+          "ok": true,
+          "read": "THE LAST FERRY / Oil on canvas, 1923",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "gpt-image-2.6",
+          "file": "evals/results/models-2026-12-09/make-museum-plaque.gpt-image-2.6.jpg",
+          "ms": 20382,
+          "usd": 0.05,
+          "ok": true,
+          "read": "THE LAST FERRY / Oil on canvas, 1923",
+          "exact": true,
+          "cer": 0
+        }
+      ]
+    },
+    {
+      "part": "make",
+      "id": "oud",
+      "tests": "object",
+      "kind": "object",
+      "source": null,
+      "prompt": "Close-up of an old man's hands playing a wooden oud, soft window light",
+      "expected": null,
+      "shots": [
+        {
+          "model": "flux-2-dev",
+          "file": "../web/public/evals/2026-12-04/oud.flux-2-dev.webp",
+          "ms": 13810,
+          "usd": 0.0215333424,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": null,
+          "exact": null,
+          "cer": null
+        },
+        {
+          "model": "gpt-image-2",
+          "file": "../web/public/evals/2026-12-04/oud.gpt-image-2.webp",
+          "ms": 37349,
+          "usd": 0.06914947356,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": null,
+          "exact": null,
+          "cer": null
+        },
+        {
+          "model": "flux-3.1-fast",
+          "file": "evals/results/models-2026-12-09/make-oud.flux-3.1-fast.jpg",
+          "ms": 15586,
+          "usd": 0.015,
+          "ok": true
+        },
+        {
+          "model": "nano-banana-3",
+          "file": "evals/results/models-2026-12-09/make-oud.nano-banana-3.jpg",
+          "ms": 24200,
+          "usd": 0.04,
+          "ok": true
+        },
+        {
+          "model": "gpt-image-2.6",
+          "file": "evals/results/models-2026-12-09/make-oud.gpt-image-2.6.jpg",
+          "ms": 23531,
+          "usd": 0.05,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "part": "make",
+      "id": "bicycle",
+      "tests": "object",
+      "kind": "object",
+      "source": null,
+      "prompt": "A vintage bicycle leaning against a pastel wall in Lisbon",
+      "expected": null,
+      "shots": [
+        {
+          "model": "flux-2-dev",
+          "file": "../web/public/evals/2026-12-04/bicycle.flux-2-dev.webp",
+          "ms": 11946,
+          "usd": 0.0215333424,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": null,
+          "exact": null,
+          "cer": null
+        },
+        {
+          "model": "gpt-image-2",
+          "file": "../web/public/evals/2026-12-04/bicycle.gpt-image-2.webp",
+          "ms": 37701,
+          "usd": 0.06914947356,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": null,
+          "exact": null,
+          "cer": null
+        },
+        {
+          "model": "flux-3.1-fast",
+          "file": "evals/results/models-2026-12-09/make-bicycle.flux-3.1-fast.jpg",
+          "ms": 25450,
+          "usd": 0.015,
+          "ok": true
+        },
+        {
+          "model": "nano-banana-3",
+          "file": "evals/results/models-2026-12-09/make-bicycle.nano-banana-3.jpg",
+          "ms": 27871,
+          "usd": 0.04,
+          "ok": true
+        },
+        {
+          "model": "gpt-image-2.6",
+          "file": "evals/results/models-2026-12-09/make-bicycle.gpt-image-2.6.jpg",
+          "ms": 32774,
+          "usd": 0.05,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "part": "make",
+      "id": "chess",
+      "tests": "object",
+      "kind": "object",
+      "source": null,
+      "prompt": "A chess board in the middle of a game on a cafe table, two cups of tea beside it",
+      "expected": null,
+      "shots": [
+        {
+          "model": "flux-2-dev",
+          "file": "../web/public/evals/2026-12-04/chess.flux-2-dev.webp",
+          "ms": 10783,
+          "usd": 0.0215333424,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": null,
+          "exact": null,
+          "cer": null
+        },
+        {
+          "model": "gpt-image-2",
+          "file": "../web/public/evals/2026-12-04/chess.gpt-image-2.webp",
+          "ms": 38738,
+          "usd": 0.06914947356,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": null,
+          "exact": null,
+          "cer": null
+        },
+        {
+          "model": "flux-3.1-fast",
+          "file": "evals/results/models-2026-12-09/make-chess.flux-3.1-fast.jpg",
+          "ms": 17581,
+          "usd": 0.015,
+          "ok": true
+        },
+        {
+          "model": "nano-banana-3",
+          "file": "evals/results/models-2026-12-09/make-chess.nano-banana-3.jpg",
+          "ms": 20760,
+          "usd": 0.04,
+          "ok": true
+        },
+        {
+          "model": "gpt-image-2.6",
+          "file": "evals/results/models-2026-12-09/make-chess.gpt-image-2.6.jpg",
+          "ms": 29299,
+          "usd": 0.05,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "part": "make",
+      "id": "lighthouse",
+      "tests": "plain",
+      "kind": "plain",
+      "source": null,
+      "prompt": "A lighthouse on a cliff during a thunderstorm, waves crashing below",
+      "expected": null,
+      "shots": [
+        {
+          "model": "flux-2-dev",
+          "file": "../web/public/evals/2026-12-04/lighthouse.flux-2-dev.webp",
+          "ms": 34150,
+          "usd": 0.0215333424,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": null,
+          "exact": null,
+          "cer": null
+        },
+        {
+          "model": "gpt-image-2",
+          "file": "../web/public/evals/2026-12-04/lighthouse.gpt-image-2.webp",
+          "ms": 40084,
+          "usd": 0.06914947356,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": null,
+          "exact": null,
+          "cer": null
+        },
+        {
+          "model": "flux-3.1-fast",
+          "file": "evals/results/models-2026-12-09/make-lighthouse.flux-3.1-fast.jpg",
+          "ms": 13974,
+          "usd": 0.015,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "part": "make",
+      "id": "fox",
+      "tests": "plain",
+      "kind": "plain",
+      "source": null,
+      "prompt": "A fox asleep in fresh snow at dawn",
+      "expected": null,
+      "shots": [
+        {
+          "model": "flux-2-dev",
+          "file": "../web/public/evals/2026-12-04/fox.flux-2-dev.webp",
+          "ms": 14472,
+          "usd": 0.0215333424,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": null,
+          "exact": null,
+          "cer": null
+        },
+        {
+          "model": "gpt-image-2",
+          "file": "../web/public/evals/2026-12-04/fox.gpt-image-2.webp",
+          "ms": 36243,
+          "usd": 0.06914947356,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": null,
+          "exact": null,
+          "cer": null
+        },
+        {
+          "model": "flux-3.1-fast",
+          "file": "evals/results/models-2026-12-09/make-fox.flux-3.1-fast.jpg",
+          "ms": 17720,
+          "usd": 0.015,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "part": "make",
+      "id": "ramen",
+      "tests": "plain",
+      "kind": "plain",
+      "source": null,
+      "prompt": "A bowl of ramen on a wooden table, steam rising, soft window light",
+      "expected": null,
+      "shots": [
+        {
+          "model": "flux-2-dev",
+          "file": "../web/public/evals/2026-12-04/ramen.flux-2-dev.webp",
+          "ms": 10998,
+          "usd": 0.0215333424,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": null,
+          "exact": null,
+          "cer": null
+        },
+        {
+          "model": "gpt-image-2",
+          "file": "../web/public/evals/2026-12-04/ramen.gpt-image-2.webp",
+          "ms": 36493,
+          "usd": 0.06914947356,
+          "ok": true,
+          "from": "eval 2026-12-04",
+          "read": null,
+          "exact": null,
+          "cer": null
+        },
+        {
+          "model": "flux-3.1-fast",
+          "file": "evals/results/models-2026-12-09/make-ramen.flux-3.1-fast.jpg",
+          "ms": 11808,
+          "usd": 0.015,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "part": "edit",
+      "id": "two-people-snow",
+      "tests": "from the wording test",
+      "source": "two-people",
+      "prompt": "Add falling snowflakes and a light wintry dusting across the street and the umbrella, keeping the woman's red hair, yellow raincoat, the man's grey suit and smiles, the poses, framing, and daylight exactly as they are.",
+      "expected": null,
+      "shots": [
+        {
+          "model": "flux-2-edit",
+          "file": "evals/results/wording-2026-12-06/edit-two-people-snow-new.jpg",
+          "ms": 12639,
+          "usd": 0.024,
+          "ok": true,
+          "from": "wording-2026-12-06"
+        },
+        {
+          "model": "nano-banana-2-edit",
+          "file": "evals/results/models-2026-12-09/edit-two-people-snow.nano-banana-2-edit.jpg",
+          "ms": 23066,
+          "usd": 0.08,
+          "ok": true
+        },
+        {
+          "model": "nano-banana-3-edit",
+          "file": "evals/results/models-2026-12-09/edit-two-people-snow.nano-banana-3-edit.jpg",
+          "ms": 22354,
+          "usd": 0.045,
+          "ok": true
+        },
+        {
+          "model": "flux-3.1-fast-edit",
+          "file": "evals/results/models-2026-12-09/edit-two-people-snow.flux-3.1-fast-edit.jpg",
+          "ms": 16224,
+          "usd": 0.015,
+          "ok": true
+        },
+        {
+          "model": "mai-image-2.7-edit",
+          "file": "evals/results/models-2026-12-09/edit-two-people-snow.mai-image-2.7-edit.jpg",
+          "ms": 29646,
+          "usd": 0.045,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "part": "edit",
+      "id": "two-people-hat",
+      "tests": "from the wording test",
+      "source": "two-people",
+      "prompt": "Add a black hat to the bald man in the grey suit. Keep the red-haired woman, her yellow raincoat, the blue umbrella, both smiling faces, poses, framing, and the street lighting unchanged.",
+      "expected": null,
+      "shots": [
+        {
+          "model": "flux-2-edit",
+          "file": "evals/results/wording-2026-12-06/edit-two-people-hat-new.jpg",
+          "ms": 12608,
+          "usd": 0.024,
+          "ok": true,
+          "from": "wording-2026-12-06"
+        },
+        {
+          "model": "nano-banana-2-edit",
+          "file": "evals/results/models-2026-12-09/edit-two-people-hat.nano-banana-2-edit.jpg",
+          "ms": 12900,
+          "usd": 0.08,
+          "ok": true
+        },
+        {
+          "model": "nano-banana-3-edit",
+          "file": "evals/results/models-2026-12-09/edit-two-people-hat.nano-banana-3-edit.jpg",
+          "ms": 16216,
+          "usd": 0.045,
+          "ok": true
+        },
+        {
+          "model": "flux-3.1-fast-edit",
+          "file": "evals/results/models-2026-12-09/edit-two-people-hat.flux-3.1-fast-edit.jpg",
+          "ms": 7924,
+          "usd": 0.015,
+          "ok": true
+        },
+        {
+          "model": "mai-image-2.7-edit",
+          "file": "evals/results/models-2026-12-09/edit-two-people-hat.mai-image-2.7-edit.jpg",
+          "ms": 31922,
+          "usd": 0.045,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "part": "edit",
+      "id": "hands-evening",
+      "tests": "from the wording test",
+      "source": "hands",
+      "prompt": "Change the lighting to evening, lit by a warm lamp; keep the old man's hands, the wooden oud, the pose, the close-up framing, and all five fingers unchanged.",
+      "expected": null,
+      "shots": [
+        {
+          "model": "flux-2-edit",
+          "file": "evals/results/wording-2026-12-06/edit-hands-evening-new.jpg",
+          "ms": 13074,
+          "usd": 0.024,
+          "ok": true,
+          "from": "wording-2026-12-06"
+        },
+        {
+          "model": "nano-banana-2-edit",
+          "file": "evals/results/models-2026-12-09/edit-hands-evening.nano-banana-2-edit.jpg",
+          "ms": 16948,
+          "usd": 0.08,
+          "ok": true
+        },
+        {
+          "model": "nano-banana-3-edit",
+          "file": "evals/results/models-2026-12-09/edit-hands-evening.nano-banana-3-edit.jpg",
+          "ms": 30778,
+          "usd": 0.045,
+          "ok": true
+        },
+        {
+          "model": "flux-3.1-fast-edit",
+          "file": "evals/results/models-2026-12-09/edit-hands-evening.flux-3.1-fast-edit.jpg",
+          "ms": 13396,
+          "usd": 0.015,
+          "ok": true
+        },
+        {
+          "model": "mai-image-2.7-edit",
+          "file": "evals/results/models-2026-12-09/edit-hands-evening.mai-image-2.7-edit.jpg",
+          "ms": 28709,
+          "usd": 0.045,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "part": "edit",
+      "id": "hands-sleeves",
+      "tests": "from the wording test",
+      "source": "hands",
+      "prompt": "Change the man's sleeves to dark green; keep his hands, the wooden oud, the pose, the framing, and the soft window light exactly as they are.",
+      "expected": null,
+      "shots": [
+        {
+          "model": "flux-2-edit",
+          "file": "evals/results/wording-2026-12-06/edit-hands-sleeves-new.jpg",
+          "ms": 11644,
+          "usd": 0.024,
+          "ok": true,
+          "from": "wording-2026-12-06"
+        },
+        {
+          "model": "nano-banana-2-edit",
+          "file": "evals/results/models-2026-12-09/edit-hands-sleeves.nano-banana-2-edit.jpg",
+          "ms": 15560,
+          "usd": 0.08,
+          "ok": true
+        },
+        {
+          "model": "nano-banana-3-edit",
+          "file": "evals/results/models-2026-12-09/edit-hands-sleeves.nano-banana-3-edit.jpg",
+          "ms": 19122,
+          "usd": 0.045,
+          "ok": true
+        },
+        {
+          "model": "flux-3.1-fast-edit",
+          "file": "evals/results/models-2026-12-09/edit-hands-sleeves.flux-3.1-fast-edit.jpg",
+          "ms": 12994,
+          "usd": 0.015,
+          "ok": true
+        },
+        {
+          "model": "mai-image-2.7-edit",
+          "file": "evals/results/models-2026-12-09/edit-hands-sleeves.mai-image-2.7-edit.jpg",
+          "ms": 26407,
+          "usd": 0.045,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "part": "edit",
+      "id": "shop-sunny",
+      "tests": "from the wording test",
+      "source": "shop-sign",
+      "prompt": "Change the scene to a sunny morning: clear blue sky, bright daylight, dry street, with the sign and shopfront unchanged. Keep the coffee shop, the OPEN LATE wooden sign, the framing, and the building layout as they are.",
+      "expected": "OPEN LATE",
+      "shots": [
+        {
+          "model": "flux-2-edit",
+          "file": "evals/results/wording-2026-12-06/edit-shop-sunny-new.jpg",
+          "ms": 12466,
+          "usd": 0.024,
+          "ok": true,
+          "from": "wording-2026-12-06",
+          "read": "OPEN LATE / dream.ai",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "nano-banana-2-edit",
+          "file": "evals/results/models-2026-12-09/edit-shop-sunny.nano-banana-2-edit.jpg",
+          "ms": 13281,
+          "usd": 0.08,
+          "ok": true,
+          "read": "OPEN LATE / dream.ai",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "nano-banana-3-edit",
+          "file": "evals/results/models-2026-12-09/edit-shop-sunny.nano-banana-3-edit.jpg",
+          "ms": 26582,
+          "usd": 0.045,
+          "ok": true,
+          "read": "OPEN LATE / dream.ai",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "flux-3.1-fast-edit",
+          "file": "evals/results/models-2026-12-09/edit-shop-sunny.flux-3.1-fast-edit.jpg",
+          "ms": 20433,
+          "usd": 0.015,
+          "ok": true,
+          "read": "OPEN LATE",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "mai-image-2.7-edit",
+          "file": "evals/results/models-2026-12-09/edit-shop-sunny.mai-image-2.7-edit.jpg",
+          "ms": 41888,
+          "usd": 0.045,
+          "ok": true,
+          "read": "OPEN LATE",
+          "exact": true,
+          "cer": 0
+        }
+      ]
+    },
+    {
+      "part": "edit",
+      "id": "shop-door",
+      "tests": "from the wording test",
+      "source": "shop-sign",
+      "prompt": "Paint the coffee shop's front door bright red, keeping the wooden sign, rainy street, dusk light, and all other elements unchanged.",
+      "expected": "OPEN LATE",
+      "shots": [
+        {
+          "model": "flux-2-edit",
+          "file": "evals/results/wording-2026-12-06/edit-shop-door-new.jpg",
+          "ms": 12847,
+          "usd": 0.024,
+          "ok": true,
+          "from": "wording-2026-12-06",
+          "read": "OPEN LATE / dream.ai",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "nano-banana-2-edit",
+          "file": "evals/results/models-2026-12-09/edit-shop-door.nano-banana-2-edit.jpg",
+          "ms": 19292,
+          "usd": 0.08,
+          "ok": true,
+          "read": "OPEN LATE / dream.ai",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "nano-banana-3-edit",
+          "file": "evals/results/models-2026-12-09/edit-shop-door.nano-banana-3-edit.jpg",
+          "ms": 37369,
+          "usd": 0.045,
+          "ok": true,
+          "read": "OPEN LATE / dream.ai",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "flux-3.1-fast-edit",
+          "file": "evals/results/models-2026-12-09/edit-shop-door.flux-3.1-fast-edit.jpg",
+          "ms": 15649,
+          "usd": 0.015,
+          "ok": true,
+          "read": "OPEN LATE / dream.ai",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "mai-image-2.7-edit",
+          "file": "evals/results/models-2026-12-09/edit-shop-door.mai-image-2.7-edit.jpg",
+          "ms": 39205,
+          "usd": 0.045,
+          "ok": true,
+          "read": "OPEN LATE",
+          "exact": true,
+          "cer": 0
+        }
+      ]
+    },
+    {
+      "part": "edit",
+      "id": "shop-new-words",
+      "tests": "new words on a sign, in its lettering",
+      "source": "shop-sign",
+      "prompt": "Change the words on the wooden sign to \"OPEN ALL NIGHT\" in the same painted lettering and colours; keep the shop, the rainy street, the light and the framing unchanged.",
+      "expected": "OPEN ALL NIGHT",
+      "shots": [
+        {
+          "model": "flux-2-edit",
+          "file": "evals/results/models-2026-12-09/edit-shop-new-words.flux-2-edit.jpg",
+          "ms": 54107,
+          "usd": 0.024,
+          "ok": true,
+          "read": "OPEN ALL NIGHT / dream.ai",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "nano-banana-2-edit",
+          "file": "evals/results/models-2026-12-09/edit-shop-new-words.nano-banana-2-edit.jpg",
+          "ms": 16940,
+          "usd": 0.08,
+          "ok": true,
+          "read": "OPEN ALL NIGHT / dream.ai",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "nano-banana-3-edit",
+          "file": "evals/results/models-2026-12-09/edit-shop-new-words.nano-banana-3-edit.jpg",
+          "ms": 12084,
+          "usd": 0.045,
+          "ok": true,
+          "read": "OPEN ALL NIGHT / dream.ai",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "flux-3.1-fast-edit",
+          "file": "evals/results/models-2026-12-09/edit-shop-new-words.flux-3.1-fast-edit.jpg",
+          "ms": 14939,
+          "usd": 0.015,
+          "ok": true,
+          "read": "OPEN ALL NIGHT / dream.ai",
+          "exact": true,
+          "cer": 0
+        },
+        {
+          "model": "mai-image-2.7-edit",
+          "file": "evals/results/models-2026-12-09/edit-shop-new-words.mai-image-2.7-edit.jpg",
+          "ms": 37288,
+          "usd": 0.045,
+          "ok": true,
+          "read": "OPEN ALL NIGHT",
+          "exact": true,
+          "cer": 0
+        }
+      ]
+    },
+    {
+      "part": "edit",
+      "id": "two-people-third",
+      "tests": "a third person added to a group",
+      "source": "two-people",
+      "prompt": "Add an older woman with a red umbrella walking on the pavement behind the couple, on the left; keep the couple, their clothes and faces, the blue umbrella, the poses and the framing unchanged.",
+      "expected": null,
+      "shots": [
+        {
+          "model": "flux-2-edit",
+          "file": "evals/results/models-2026-12-09/edit-two-people-third.flux-2-edit.jpg",
+          "ms": 35821,
+          "usd": 0.024,
+          "ok": true
+        },
+        {
+          "model": "nano-banana-2-edit",
+          "file": "evals/results/models-2026-12-09/edit-two-people-third.nano-banana-2-edit.jpg",
+          "ms": 16975,
+          "usd": 0.08,
+          "ok": true
+        },
+        {
+          "model": "nano-banana-3-edit",
+          "file": "evals/results/models-2026-12-09/edit-two-people-third.nano-banana-3-edit.jpg",
+          "ms": 25552,
+          "usd": 0.045,
+          "ok": true
+        },
+        {
+          "model": "flux-3.1-fast-edit",
+          "file": "evals/results/models-2026-12-09/edit-two-people-third.flux-3.1-fast-edit.jpg",
+          "ms": 13031,
+          "usd": 0.015,
+          "ok": true
+        },
+        {
+          "model": "mai-image-2.7-edit",
+          "file": "evals/results/models-2026-12-09/edit-two-people-third.mai-image-2.7-edit.jpg",
+          "ms": 32862,
+          "usd": 0.045,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "part": "cutout",
+      "id": "couple",
+      "tests": "two people and an umbrella",
+      "source": "seed/flux-two-people.jpg",
+      "prompt": null,
+      "expected": null,
+      "shots": [
+        {
+          "model": "rmbg-2",
+          "file": "evals/results/models-2026-12-09/cutout-couple.rmbg-2.webp",
+          "ms": 28523,
+          "usd": 0.018,
+          "ok": true
+        },
+        {
+          "model": "rmbg-3",
+          "file": "evals/results/models-2026-12-09/cutout-couple.rmbg-3.webp",
+          "ms": 46425,
+          "usd": 0.018,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "part": "cutout",
+      "id": "couple-woman",
+      "tests": "one person out of two",
+      "source": "seed/flux-two-people.jpg",
+      "prompt": "only the woman in the yellow raincoat",
+      "expected": null,
+      "shots": [
+        {
+          "model": "rmbg-3",
+          "file": "evals/results/models-2026-12-09/cutout-couple-woman.rmbg-3.webp",
+          "ms": 51240,
+          "usd": 0.018,
+          "ok": true
+        },
+        {
+          "model": "bria-guided",
+          "file": null,
+          "ms": null,
+          "usd": 0.03,
+          "ok": false,
+          "error": "timeout Operation timed out after '1m'"
+        }
+      ]
+    },
+    {
+      "part": "cutout",
+      "id": "oud",
+      "tests": "hands on an instrument, thin strings",
+      "source": "seed/gpt-hands.jpg",
+      "prompt": null,
+      "expected": null,
+      "shots": [
+        {
+          "model": "rmbg-2",
+          "file": "evals/results/models-2026-12-09/cutout-oud.rmbg-2.webp",
+          "ms": 30589,
+          "usd": 0.018,
+          "ok": true
+        },
+        {
+          "model": "rmbg-3",
+          "file": "evals/results/models-2026-12-09/cutout-oud.rmbg-3.webp",
+          "ms": 41221,
+          "usd": 0.018,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "part": "cutout",
+      "id": "oud-only",
+      "tests": "an object out of the hands holding it",
+      "source": "seed/gpt-hands.jpg",
+      "prompt": "only the oud, without the hands",
+      "expected": null,
+      "shots": [
+        {
+          "model": "rmbg-3",
+          "file": "evals/results/models-2026-12-09/cutout-oud-only.rmbg-3.webp",
+          "ms": 38469,
+          "usd": 0.018,
+          "ok": true
+        },
+        {
+          "model": "bria-guided",
+          "file": null,
+          "ms": null,
+          "usd": 0.03,
+          "ok": false,
+          "error": "timeout Operation timed out after '1m'"
+        }
+      ]
+    },
+    {
+      "part": "cutout",
+      "id": "desk",
+      "tests": "many objects seen from above",
+      "source": "evals/results/wording-2026-12-06/new-detailed-desk-new.jpg",
+      "prompt": null,
+      "expected": null,
+      "shots": [
+        {
+          "model": "rmbg-2",
+          "file": "evals/results/models-2026-12-09/cutout-desk.rmbg-2.webp",
+          "ms": 7761,
+          "usd": 0.018,
+          "ok": true
+        },
+        {
+          "model": "rmbg-3",
+          "file": "evals/results/models-2026-12-09/cutout-desk.rmbg-3.webp",
+          "ms": 24714,
+          "usd": 0.018,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "part": "cutout",
+      "id": "desk-mug",
+      "tests": "one object out of many",
+      "source": "evals/results/wording-2026-12-06/new-detailed-desk-new.jpg",
+      "prompt": "only the white mug of coffee",
+      "expected": null,
+      "shots": [
+        {
+          "model": "rmbg-3",
+          "file": "evals/results/models-2026-12-09/cutout-desk-mug.rmbg-3.webp",
+          "ms": 30158,
+          "usd": 0.018,
+          "ok": true
+        },
+        {
+          "model": "bria-guided",
+          "file": "evals/results/models-2026-12-09/cutout-desk-mug.bria-guided.webp",
+          "ms": 56426,
+          "usd": 0.03,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "part": "cutout",
+      "id": "fruit",
+      "tests": "several separate objects",
+      "source": "evals/results/wording-2026-12-06/new-apples-pears-new.jpg",
+      "prompt": null,
+      "expected": null,
+      "shots": [
+        {
+          "model": "rmbg-2",
+          "file": "evals/results/models-2026-12-09/cutout-fruit.rmbg-2.webp",
+          "ms": 15524,
+          "usd": 0.018,
+          "ok": true
+        },
+        {
+          "model": "rmbg-3",
+          "file": "evals/results/models-2026-12-09/cutout-fruit.rmbg-3.webp",
+          "ms": 25992,
+          "usd": 0.018,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "part": "cutout",
+      "id": "shop-sign",
+      "tests": "a sign out of a street scene",
+      "source": "seed/flux-shop-sign.jpg",
+      "prompt": "only the wooden sign with its words",
+      "expected": null,
+      "shots": [
+        {
+          "model": "rmbg-2",
+          "file": "evals/results/models-2026-12-09/cutout-shop-sign.rmbg-2.webp",
+          "ms": 49579,
+          "usd": 0.018,
+          "ok": true
+        },
+        {
+          "model": "rmbg-3",
+          "file": "evals/results/models-2026-12-09/cutout-shop-sign.rmbg-3.webp",
+          "ms": 77718,
+          "usd": 0.018,
+          "ok": true
+        },
+        {
+          "model": "bria-guided",
+          "file": null,
+          "ms": null,
+          "usd": 0.03,
+          "ok": false,
+          "error": "timeout Operation timed out after '1m'"
+        }
+      ]
+    }
+  ]
+}
