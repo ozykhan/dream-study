@@ -3,8 +3,8 @@ import { describe, it } from 'node:test';
 import { Effect } from 'effect';
 import sharp from 'sharp';
 import { accessToken } from '../src/access';
-import { AGENT_DEADLINE_MS, AGENT_MAX_TOKENS, AGENT_TIMEOUT_MS, agentEstimateUsd, agentMessages, agentSystemPrompt, alternativeFromReply, answersQuestion, briefOfSet, cleanDirections, cleanHex, cleanSpec, cleanSubject, fallbackPlan, LIVE_RENDER_WAIT_MS, MAX_STEPS, oneOfOffered, parseAgentAnswer, planFromAnswer, readsAsChange, RENDER_WAIT_MS, renderWaitMs, setAskedFor, stepTimeoutMs, styleNamedIn, type AgentContext, type AgentImage } from '../src/agent';
-import { checkEstimateUsd, checkSystemPrompt, parseCheck } from '../src/check';
+import { AGENT_DEADLINE_MS, AGENT_MAX_TOKENS, AGENT_TIMEOUT_MS, agentEstimateUsd, agentMessages, agentSystemPrompt, alternativeFromReply, answersQuestion, briefOfSet, cleanDirections, cleanHex, cleanSpec, cleanSubject, fallbackPlan, LIVE_RENDER_WAIT_MS, MAX_DIRECTIONS, MAX_STEPS, oneOfOffered, parseAgentAnswer, planFromAnswer, readsAsChange, RENDER_WAIT_MS, renderWaitMs, setAskedFor, stepTimeoutMs, styleNamedIn, type AgentContext, type AgentImage } from '../src/agent';
+import { CHECK_MAX_TOKENS, checkEstimateUsd, checkSystemPrompt, parseCheck } from '../src/check';
 import { DEFAULT_LIVE_DEADLINE_MS } from '../src/config';
 import { STALE_TURN_MS } from '../src/startup';
 import { cropBox, planSize } from '@dream-study/contract/aspect';
@@ -558,11 +558,13 @@ describe('chat agent answers', () => {
     { name: 'One too many', idea: 'Dropped.', prompt: 'A tea shop poster, neon' },
   ];
 
-  it('cleans a set of directions: routes with a prompt, at most four, each with a name', () => {
+  it('cleans a set of directions: routes with a prompt, at most three, each with a name', () => {
     const p = planFromAnswer(answer({ action: 'directions', directions: routes, reply: 'Four routes.', suggestions: ['Go bolder'] }), ctx({ images: [] }));
     assert.equal(p.action, 'directions');
     assert.equal(p.prompt, '');
-    assert.deepEqual(p.directions.map((d) => d.name), ['Quiet morning', 'Route 2', 'Night market', 'Paper cut']);
+    assert.equal(MAX_DIRECTIONS, 3);
+    assert.match(agentSystemPrompt(0.4), /from two to three\. A set has at most three: when the message asks for more, make three and say so in the reply\./);
+    assert.deepEqual(p.directions.map((d) => d.name), ['Quiet morning', 'Route 2', 'Night market']);
     assert.equal(p.directions[0].idea, 'Soft light, and empty space.');
     assert.deepEqual(p.suggestions, ['Go bolder']);
     assert.equal(p.alternative, null);
@@ -582,7 +584,7 @@ describe('chat agent answers', () => {
     assert.equal(photo.action, 'directions');
     assert.equal(photo.takes, true);
     assert.equal(photo.targetId, null);
-    assert.equal(photo.directions.length, 4);
+    assert.equal(photo.directions.length, 3);
     const onePhoto = planFromAnswer(answer({ action: 'directions', directions: routes.slice(0, 1) }), ctx({ photo: true }));
     assert.equal(onePhoto.action, 'edit');
     assert.equal(onePhoto.prompt, 'A tea shop poster, pale morning light');
@@ -736,16 +738,18 @@ describe('chat agent answers', () => {
     assert.deepEqual(extractCutJson('{"a": {"b": 1}} trailing'), { a: { b: 1 } });
     assert.throws(() => extractCutJson('{"a": "never closes'), /nothing complete/);
     assert.throws(() => extractCutJson('no json here'), /no JSON object/);
-    // Room for a set of four with specs, and time for the model to write it.
-    assert.ok(AGENT_MAX_TOKENS >= 4000);
-    assert.ok(AGENT_TIMEOUT_MS >= 45_000);
+    // Room for a set of three with specs after Sonnet 5.5's thinking (3,545 tokens out for one on
+    // 2026-12-09), and time to write all of it at about 100 tokens a second.
+    assert.ok(AGENT_MAX_TOKENS >= 8000);
+    assert.ok(AGENT_TIMEOUT_MS >= (AGENT_MAX_TOKENS / 100) * 1000);
+    assert.ok(CHECK_MAX_TOKENS >= 2000);
   });
 
   it('holds back a full call per agent call, and starts a step only while the message has time', () => {
     // A live Sonnet 5.5 call (5,000 tokens in, 1,500 out) is about 2.4 cents; the hold covers a full one.
     assert.ok(agentEstimateUsd('anthropic/claude-sonnet-5.5') >= chatCostUsd('anthropic/claude-sonnet-5.5', 6000, AGENT_MAX_TOKENS));
-    assert.ok(agentEstimateUsd('anthropic/claude-sonnet-5.5') < 0.06);
-    assert.ok(agentEstimateUsd('anthropic/claude-haiku-5.5') < 0.003);
+    assert.ok(agentEstimateUsd('anthropic/claude-sonnet-5.5') < 0.1);
+    assert.ok(agentEstimateUsd('anthropic/claude-haiku-5.5') < 0.006);
 
     assert.equal(stepTimeoutMs(0), AGENT_TIMEOUT_MS);
     assert.equal(stepTimeoutMs(10_000), AGENT_TIMEOUT_MS);
@@ -778,9 +782,10 @@ describe('chat agent answers', () => {
     // The menu of 2026-12-09: 21 s of agent and classifier, then 78 s in fal's queue, is inside the wait.
     assert.ok(renderWaitMs(21_000, DEFAULT_LIVE_DEADLINE_MS, LIVE_RENDER_WAIT_MS)! > 84_000);
     assert.equal(renderWaitMs(150_000, DEFAULT_LIVE_DEADLINE_MS, LIVE_RENDER_WAIT_MS), DEFAULT_LIVE_DEADLINE_MS - 150_000 - 15_000);
-    // The last call starts before the deadline and its timeout is what is left, so the turn ends
-    // by the deadline, long before a working turn counts as lost.
-    assert.ok(DEFAULT_LIVE_DEADLINE_MS + AGENT_TIMEOUT_MS < STALE_TURN_MS);
+    // The first call ends inside the deadline, and every later one starts before it with what is
+    // left as its timeout, so the turn ends by the deadline, well before a working turn counts as lost.
+    assert.ok(AGENT_TIMEOUT_MS < DEFAULT_LIVE_DEADLINE_MS);
+    assert.ok(DEFAULT_LIVE_DEADLINE_MS + 60_000 <= STALE_TURN_MS);
   });
 
   it('reads a check, and calls an answer that names a flaw without "ok" a miss', () => {

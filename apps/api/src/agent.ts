@@ -13,7 +13,7 @@
 // thing to change ("object") or a place to add something ("spot"), naming the thing for a point.
 // When the thread uses a moodboard, the agent gets a short brief of it (its palette in words, the
 // captions of its images, its notes, how closely to follow it) and writes new images in its look.
-// A brief can also be explored: the agent answers with a set of directions (two to four routes,
+// A brief can also be explored: the agent answers with a set of directions (two or three routes,
 // each a name, the thought behind it and a prompt) that render side by side. Once the visitor goes
 // with one, the agent is told which, and writes the thread's new images in that route.
 // A set can also be takes of one change to an image or a photo: a few ways to carry it out, side by side.
@@ -69,7 +69,7 @@ export const AGENT_MAX_TOKENS_IN = 8000;
 /**
  * What one agent call can cost at most on `model`, which the caps hold back before the call: a full
  * read and a full answer. Live calls on Haiku 5.5 wrote 350 to 2,300 tokens (about $0.001 a call);
- * the same calls on Sonnet 5.5 cost about 2 cents, and this is about 5 cents there.
+ * the same calls on Sonnet 5.5 cost about 2 cents, and this is about 9 cents there.
  */
 export const agentEstimateUsd = (model: string) => chatCostUsd(model, AGENT_MAX_TOKENS_IN, AGENT_MAX_TOKENS);
 
@@ -82,9 +82,12 @@ export const typicalAgentCallUsd = (model: string = DEFAULT_AGENT_MODEL) => chat
 /**
  * Room for the answer and whatever the model writes before it. On Singular, Haiku 5.5 can spend
  * hundreds of tokens before the JSON: at 600 a real call was cut off (2026-12-04), and an answer
- * cut off at the limit has no closing brace.
+ * cut off at the limit has no closing brace. Sonnet 5.5 thinks before it answers, and Singular
+ * bills the thinking as output without returning it: a set of three routes on 2026-12-09 was 3,545
+ * tokens out for about 650 of JSON, so 4,000 left a set little room. A call pays only for what it
+ * writes; the limit only sets how much it may.
  */
-export const AGENT_MAX_TOKENS = 4000;
+export const AGENT_MAX_TOKENS = 8000;
 // 2,000 was enough until 2026-12-06: a set of three routes with their specs was cut off there
 // after 17.9 s (a set without specs had taken 17.8 s the day before, so it was already close),
 // and the visitor got one image of their raw words. An answer that is still cut keeps the routes
@@ -92,10 +95,13 @@ export const AGENT_MAX_TOKENS = 4000;
 
 /**
  * A real agent call took over 15 s, the default for chat calls (2026-12-04), and 2,000 tokens out
- * took 17.9 s on Haiku 5.5 (2026-12-06), so a full answer can pass 30 s. Sonnet 5.5 writes more
- * slowly than Haiku, so a set of routes (about 1,500 tokens) can take 20 to 30 s there.
+ * took 17.9 s on Haiku 5.5 (2026-12-06), so a full answer can pass 30 s. Sonnet 5.5 writes about
+ * 100 tokens a second, thinking included (3,545 in 32 s, 2,533 in 27 s on 2026-12-09), so a call
+ * that uses all of AGENT_MAX_TOKENS takes about 80 s. A call that times out loses its whole answer,
+ * where one cut at the token limit keeps the routes that arrived whole, so the timeout leaves room
+ * for the full limit.
  */
-export const AGENT_TIMEOUT_MS = 60_000;
+export const AGENT_TIMEOUT_MS = 90_000;
 
 /**
  * How long the agent loop of one message may take: its agent calls and the renders it waits for,
@@ -191,9 +197,16 @@ export type Direction = { name: string; idea: string; prompt: string; spec?: Dir
 /** The agent's pick from a set: the route's place in it (0 for the first) and why, in one line. */
 export type Recommended = { index: number; why: string };
 
-/** How many routes a set has when the message names no number, and the most it can have. */
+/**
+ * How many routes a set has when the message names no number, and the most it can have. Four was
+ * the most until 2026-12-09: a fourth route is one more image to pay for and wait on, and with
+ * Sonnet 5.5's thinking a set of four came close to the agent's token limit.
+ */
 export const DIRECTIONS = 3;
-export const MAX_DIRECTIONS = 4;
+export const MAX_DIRECTIONS = 3;
+
+/** A small number in words, for the rules ("three"). */
+const inWords = (n: number) => ['zero', 'one', 'two', 'three', 'four', 'five'][n] ?? String(n);
 
 /** Whether this message could be an edit: fal set up and its budget not used up. */
 export type EditsState = 'open' | 'off' | 'used_up';
@@ -282,7 +295,7 @@ export type AgentPlan = {
   photoSubject: string | null;
   /** The language the agent says the visitor wrote in, when it said; it beats the server's guess (ctx.lang). */
   lang: Lang | null;
-  /** For "directions": the routes to render, two to four. Empty for every other action. */
+  /** For "directions": the routes to render, two or three. Empty for every other action. */
   directions: Direction[];
   /** For "directions": the set is takes of one change to `targetId` (or to the photo sent, when that is null), not routes of a brief. */
   takes: boolean;
@@ -515,7 +528,7 @@ export const cleanSuggestions = (list: ReadonlyArray<string>) => {
 };
 
 /**
- * The routes of a set as the server will render them: those with a prompt, at most four, each
+ * The routes of a set as the server will render them: those with a prompt, at most three, each
  * with a short name ("Route 2" when the agent gave none) and its idea in one line.
  */
 export function cleanDirections(list: ReadonlyArray<{ name: string; idea: string; prompt: string; spec?: AgentAnswer['directions'][number]['spec'] }>): Direction[] {
@@ -1040,7 +1053,7 @@ export const EDIT_RULE = 'write one short instruction: what to change, then what
 
 /** How to write a set of directions. */
 const DIRECTIONS_RULE = `
-11. Directions: put ${DIRECTIONS === 3 ? 'three' : DIRECTIONS} routes in "directions", or the number the message names from two to ${MAX_DIRECTIONS === 4 ? 'four' : MAX_DIRECTIONS}, each as {"name": "", "idea": "", "prompt": "", "spec": {"palette": [], "light": "", "composition": "", "type": ""}}: a name of two or three words, the thought behind the route in one sentence of at most 16 words, a full prompt written by rule 2, and a spec an art director can read at a glance: in "palette" three to five colours of the route as hex codes such as "#1f3a2e", and "light", "composition" and "type" in at most eight words each ("type" is the lettering, or "none" when the image shows no words). The spec must agree with the prompt: it names what the prompt already asks for and adds nothing. Make the routes different ideas, each with its own concept, composition, light or medium, never versions of one picture, and keep the visitor's subject and any words the image must show in every one. Leave "prompt" and "subject" empty, and say in the reply in one sentence how the routes differ. Put in "recommended" the number of the route you would go with for this brief (1 for the first) and in "why" one sentence of at most 16 words on why, about the brief and never praise. After a set of directions, a change that names a route ("make the second one warmer") is an "edit" with that route's image id in "target"; a change that names no route gets "target": null, and the app asks which one. Takes: when the set is for a change to an image or a photo, put that image's id in "target" (leave it null for a photo sent with the message) and make each entry one way to carry out the change: its name, how it differs in "idea", and in "prompt" one short edit instruction written as rule 2 says for an edit. Takes have no "spec"; "recommended" and "why" work the same way. For routes of a brief, and for frames of a chosen route, "target" stays null.`;
+11. Directions: put ${inWords(DIRECTIONS)} routes in "directions", or the number the message names from two to ${inWords(MAX_DIRECTIONS)}. A set has at most ${inWords(MAX_DIRECTIONS)}: when the message asks for more, make ${inWords(MAX_DIRECTIONS)} and say so in the reply. Write each as {"name": "", "idea": "", "prompt": "", "spec": {"palette": [], "light": "", "composition": "", "type": ""}}: a name of two or three words, the thought behind the route in one sentence of at most 16 words, a full prompt written by rule 2, and a spec an art director can read at a glance: in "palette" three to five colours of the route as hex codes such as "#1f3a2e", and "light", "composition" and "type" in at most eight words each ("type" is the lettering, or "none" when the image shows no words). The spec must agree with the prompt: it names what the prompt already asks for and adds nothing. Make the routes different ideas, each with its own concept, composition, light or medium, never versions of one picture, and keep the visitor's subject and any words the image must show in every one. Leave "prompt" and "subject" empty, and say in the reply in one sentence how the routes differ. Put in "recommended" the number of the route you would go with for this brief (1 for the first) and in "why" one sentence of at most 16 words on why, about the brief and never praise. After a set of directions, a change that names a route ("make the second one warmer") is an "edit" with that route's image id in "target"; a change that names no route gets "target": null, and the app asks which one. Takes: when the set is for a change to an image or a photo, put that image's id in "target" (leave it null for a photo sent with the message) and make each entry one way to carry out the change: its name, how it differs in "idea", and in "prompt" one short edit instruction written as rule 2 says for an edit. Takes have no "spec"; "recommended" and "why" work the same way. For routes of a brief, and for frames of a chosen route, "target" stays null.`;
 
 /**
  * Routes the agent offers on its own, with no Directions button to ask for them: only for an open
@@ -1051,7 +1064,7 @@ const OFFER_RULE = `
 
 /** How many images the visitor wants per request, and the one question the agent may ask about it. `offer`: rule 16 is in the prompt too. */
 const countRule = (offer: boolean) => `
-13. How many: the state line "Images per request" says how many images the visitor wants for each request in this thread. A number in the message always wins ("two takes", "just one", "three options"). With two to four, the action is "directions": routes for a new image, takes for a change (rule 11). With one, it is "create" or "edit". When the line says "not asked yet" and the message asks for an image or a change without naming a number, the action is "ask"${offer ? ' (unless it is an open brief: rule 16 comes first, and gives routes with no question)' : ''}: one short question on whether they want one image or a few to compare, with "options" such as ["Just one", "Three to compare"], each at most four words. Ask it once per thread, and never when the line gives a number or says you asked. When the new message answers your question, carry out the request your question was about: write the prompt from that earlier message, not from the answer. When the line says you asked and the new message does not answer the question, take it as one image and carry out the new message.`;
+13. How many: the state line "Images per request" says how many images the visitor wants for each request in this thread. A number in the message always wins ("two takes", "just one", "three options"). With two or more, the action is "directions": routes for a new image, takes for a change, at most ${inWords(MAX_DIRECTIONS)} (rule 11). With one, it is "create" or "edit". When the line says "not asked yet" and the message asks for an image or a change without naming a number, the action is "ask"${offer ? ' (unless it is an open brief: rule 16 comes first, and gives routes with no question)' : ''}: one short question on whether they want one image or a few to compare, with "options" such as ["Just one", "Three to compare"], each at most four words. Ask it once per thread, and never when the line gives a number or says you asked. When the new message answers your question, carry out the request your question was about: write the prompt from that earlier message, not from the answer. When the line says you asked and the new message does not answer the question, take it as one image and carry out the new message.`;
 
 /** Looking at an image before answering. */
 const LOOK_RULE = `

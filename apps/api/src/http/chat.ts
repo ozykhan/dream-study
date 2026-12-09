@@ -4,7 +4,7 @@
 // then makes at most one image through the same path as the Create button: createCreation, so
 // routing, the classifier's safety check, the caps and Jobs all apply as before. When the agent
 // asks for a web search, the server runs one (search.ts) and asks the agent again with the results.
-// The one exception to "one image" is a set of directions: two to four routes of one brief, each
+// The one exception to "one image" is a set of directions: two or three routes of one brief, each
 // its own creation through the same path, with the limits checked for the whole set first. Going
 // with a route (`pick`) renders nothing and calls no model: it is stored on the message, and the
 // agent is told the route with every later message in the thread. A set can also be takes of one
