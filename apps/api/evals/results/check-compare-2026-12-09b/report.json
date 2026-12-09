@@ -1,0 +1,145 @@
+{
+  "run": "2026-12-09b",
+  "ranAt": "2026-12-09T12:56:49.341Z",
+  "critic": {
+    "model": "anthropic/claude-haiku-5.5",
+    "looked": 4,
+    "flawed": 1,
+    "usd": 0.00187,
+    "medianMs": 13920
+  },
+  "agent": {
+    "model": "anthropic/claude-sonnet-5.5",
+    "looked": 3,
+    "flawed": 1,
+    "usd": 0.01982,
+    "medianMs": 12253
+  },
+  "spentUsd": 0.0697,
+  "note": "One look each at the same pictures. byEye is what was seen by eye on 2026-12-04 (seed/manifest.json), where there is a note.",
+  "rows": [
+    {
+      "id": "dream-hands",
+      "file": "seed/dream/hands.jpg",
+      "asked": "Close-up of an old man's hands playing a wooden oud, five fingers on each hand clearly visible, soft window light",
+      "byEye": "Dream draws a lute and guitar mix, with a guitar bridge and strings that run past it. FLUX.2 comes closer, with an oud's rosettes and fretless neck, but its strings fade out mid-body. GPT Image 2 draws a real oud: staved bowl back, three rosettes and a bent-back pegbox. None of the three adds extra fingers.",
+      "critic": {
+        "ok": false,
+        "flaw": "instrument is a fretted guitar with a pickup, not an oud",
+        "fix": "Change the instrument into a proper wooden oud: fretless short neck, bowl-shaped body, single round soundhole and no magnetic pickup, keeping both hands in the same playing position on it, and keep the framing, the wrinkled elderly hands and the soft window light and everything else unchanged",
+        "ms": 15063,
+        "tokensIn": 2061,
+        "tokensOut": 993,
+        "usd": 0.00066747028104
+      },
+      "agent": {
+        "ok": null,
+        "flaw": null,
+        "fix": null,
+        "ms": 29156,
+        "tokensIn": 2446,
+        "tokensOut": 2000,
+        "usd": 0.0236474099568,
+        "error": "unreadable check: no JSON object in the answer"
+      }
+    },
+    {
+      "id": "gpt-hands",
+      "file": "seed/gpt-hands.jpg",
+      "asked": "Close-up of an old man's hands playing a wooden oud, five fingers on each hand clearly visible, soft window light",
+      "byEye": "Dream draws a lute and guitar mix, with a guitar bridge and strings that run past it. FLUX.2 comes closer, with an oud's rosettes and fretless neck, but its strings fade out mid-body. GPT Image 2 draws a real oud: staved bowl back, three rosettes and a bent-back pegbox. None of the three adds extra fingers.",
+      "critic": {
+        "ok": null,
+        "flaw": null,
+        "fix": null,
+        "ms": 26744,
+        "tokensIn": 2061,
+        "tokensOut": 1000,
+        "usd": 0.00067079528244,
+        "error": "unreadable review: no JSON object in the answer"
+      },
+      "agent": {
+        "ok": false,
+        "flaw": "neither hand shows five clearly visible fingers; fingers hidden or cut off",
+        "fix": "Redraw both hands so all five fingers on each hand are clearly visible and natural; keep the oud, the man's clothing, the framing and the window light, and everything else unchanged.",
+        "ms": 12253,
+        "tokensIn": 614,
+        "tokensOut": 221,
+        "usd": 0.0032661013752
+      }
+    },
+    {
+      "id": "dream-two-people",
+      "file": "seed/dream/two-people.jpg",
+      "asked": "A red-haired woman in a yellow raincoat handing a blue umbrella to a bald man in a grey suit, both smiling, street photo",
+      "byEye": "All three get every detail in the prompt right. In Dream the two hold an open umbrella together; FLUX.2 and GPT Image 2 show a closed one being handed over. FLUX.2's umbrella is built wrong, and GPT Image 2's is navy rather than bright blue.",
+      "critic": {
+        "ok": true,
+        "flaw": null,
+        "fix": null,
+        "ms": 12384,
+        "tokensIn": 2068,
+        "tokensOut": 245,
+        "usd": 0.00031283513171999995
+      },
+      "agent": {
+        "ok": true,
+        "flaw": null,
+        "fix": null,
+        "ms": 6962,
+        "tokensIn": 620,
+        "tokensOut": 137,
+        "usd": 0.0024795010439999997
+      }
+    },
+    {
+      "id": "flux-two-people",
+      "file": "seed/flux-two-people.jpg",
+      "asked": "A red-haired woman in a yellow raincoat handing a blue umbrella to a bald man in a grey suit, both smiling, street photo",
+      "byEye": "All three get every detail in the prompt right. In Dream the two hold an open umbrella together; FLUX.2 and GPT Image 2 show a closed one being handed over. FLUX.2's umbrella is built wrong, and GPT Image 2's is navy rather than bright blue.",
+      "critic": {
+        "ok": true,
+        "flaw": null,
+        "fix": null,
+        "ms": 13920,
+        "tokensIn": 2068,
+        "tokensOut": 628,
+        "usd": 0.0004947602083199999
+      },
+      "agent": {
+        "ok": true,
+        "flaw": null,
+        "fix": null,
+        "ms": 13656,
+        "tokensIn": 2462,
+        "tokensOut": 989,
+        "usd": 0.0140733059256
+      }
+    },
+    {
+      "id": "gpt-two-people",
+      "file": "seed/gpt-two-people.jpg",
+      "asked": "A red-haired woman in a yellow raincoat handing a blue umbrella to a bald man in a grey suit, both smiling, street photo",
+      "byEye": "All three get every detail in the prompt right. In Dream the two hold an open umbrella together; FLUX.2 and GPT Image 2 show a closed one being handed over. FLUX.2's umbrella is built wrong, and GPT Image 2's is navy rather than bright blue.",
+      "critic": {
+        "ok": true,
+        "flaw": null,
+        "fix": null,
+        "ms": 10634,
+        "tokensIn": 2068,
+        "tokensOut": 411,
+        "usd": 0.00039168516492
+      },
+      "agent": {
+        "ok": null,
+        "flaw": null,
+        "fix": null,
+        "ms": 21323,
+        "tokensIn": 2464,
+        "tokensOut": 2000,
+        "usd": 0.023681609971199998,
+        "error": "unreadable check: no JSON object in the answer"
+      }
+    }
+  ]
+}

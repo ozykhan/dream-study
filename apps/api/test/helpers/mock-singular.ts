@@ -391,6 +391,26 @@ export function fakeCheck(system: string, content: string): string {
   return json({ ok: true, reply: '' });
 }
 
+/**
+ * Canned checks of a finished image by the critic (apps/api/src/review.ts), chosen by markers in what
+ * was asked for. With none, the image is fine. [review-flaw]: the sign is misspelled, with a fix.
+ * [review-flaw-one]: only the mock agent's "Bold graphic" route (flat colour blocks) is wrong, so a
+ * set shows one flawed route among clean ones. [review-unfixable]: wrong, with no fix.
+ * [review-garbage]: prose, not JSON.
+ */
+export function fakeReview(content: string): string {
+  const asked = content.match(/<<<\n([\s\S]*?)\n>>>/)?.[1] ?? '';
+  if (asked.includes('[review-garbage]')) return 'Looks great to me!';
+  if (asked.includes('[review-flaw-one]')) {
+    return asked.includes('flat colour blocks')
+      ? JSON.stringify({ ok: false, flaw: 'the poster reads TAE instead of TEA', fix: 'Correct the word on the poster to read TEA, and everything else unchanged' })
+      : JSON.stringify({ ok: true, flaw: '', fix: '' });
+  }
+  if (asked.includes('[review-flaw]')) return JSON.stringify({ ok: false, flaw: 'the sign reads OPNE instead of OPEN', fix: 'Correct the sign to read OPEN, and everything else unchanged' });
+  if (asked.includes('[review-unfixable]')) return JSON.stringify({ ok: false, flaw: 'the cafe is missing', fix: '' });
+  return 'Checked.\n```json\n{"ok": true, "flaw": "", "fix": ""}\n```';
+}
+
 /** Prompts whose classifier call has already failed once ([router-once]). */
 const failedOnce = new Set<string>();
 
@@ -416,6 +436,10 @@ export function defaultChat(body: Record<string, unknown>): Reply {
   if (prompt.includes('[critic-down]') && system.includes('You check an AI-made picture')) {
     return { status: 503, body: { status: 'failure', message: 'upstream unavailable' } };
   }
+  const reviewing = system.includes('You check a picture an image model has just made');
+  if (prompt.includes('[review-down]') && reviewing) {
+    return { status: 503, body: { status: 'failure', message: 'upstream unavailable' } };
+  }
   const checking = system.includes('You made an image for the visitor');
   if (prompt.includes('[check-down]') && checking) {
     return { status: 503, body: { status: 'failure', message: 'upstream unavailable' } };
@@ -423,6 +447,8 @@ export function defaultChat(body: Record<string, unknown>): Reply {
   let content: string;
   if (checking) {
     content = fakeCheck(system, prompt);
+  } else if (reviewing) {
+    content = fakeReview(prompt);
   } else if (system.includes('You are the image agent')) {
     content = fakeAgent(prompt, system);
   } else if (system.includes('You read reference images')) {

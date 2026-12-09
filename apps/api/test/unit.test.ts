@@ -745,7 +745,8 @@ describe('chat agent answers', () => {
     // 2026-12-09), and time to write all of it at about 100 tokens a second.
     assert.ok(AGENT_MAX_TOKENS >= 8000);
     assert.ok(AGENT_TIMEOUT_MS >= (AGENT_MAX_TOKENS / 100) * 1000);
-    assert.ok(CHECK_MAX_TOKENS >= 2000);
+    // A check of a hard picture used all of 2,000 tokens thinking and wrote no answer (2026-12-09).
+    assert.ok(CHECK_MAX_TOKENS >= 4000);
   });
 
   it('holds back a full call per agent call, and starts a step only while the message has time', () => {
@@ -814,8 +815,8 @@ describe('chat agent answers', () => {
     assert.match(marked, /The app draws only that area again/);
     assert.match(marked, /"erase": false/);
     assert.doesNotMatch(checkSystemPrompt({ fix: true, marked: false }), /"erase"/);
-    // A check costs less than a usual agent call holds back.
-    assert.ok(checkEstimateUsd('anthropic/claude-sonnet-5.5') < agentEstimateUsd('anthropic/claude-sonnet-5.5') / 2);
+    // A check holds back less than an agent call.
+    assert.ok(checkEstimateUsd('anthropic/claude-sonnet-5.5') < agentEstimateUsd('anthropic/claude-sonnet-5.5'));
   });
 
   it('tells the agent it will see the image before the visitor reads the reply, so the plan never describes it', () => {

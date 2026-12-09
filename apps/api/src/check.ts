@@ -25,10 +25,12 @@ import { eq } from 'drizzle-orm';
 /**
  * A check reads the prompt, the message and one or two images, and writes a short answer. Sonnet 5.5
  * thinks first and the thinking counts as output: a check that found nothing wrong was 460 tokens out
- * for about 100 of answer (2026-12-09), and one that finds a flaw thinks longer.
+ * for about 100 of answer (2026-12-09), and one that finds a flaw thinks longer: on a hard picture
+ * (a guitar drawn for an oud, two people handing over an umbrella) it used all of 2,000 and wrote no
+ * answer at all (probe:check, 2026-12-09).
  */
 export const CHECK_MAX_TOKENS_IN = 5000;
-export const CHECK_MAX_TOKENS = 2000;
+export const CHECK_MAX_TOKENS = 4000;
 
 /** What one check can cost at most on `model`, which the caps hold back for it. */
 export const checkEstimateUsd = (model: string) => chatCostUsd(model, CHECK_MAX_TOKENS_IN, CHECK_MAX_TOKENS);

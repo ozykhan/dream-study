@@ -17,6 +17,7 @@
     "probe:marks": "tsx scripts/probe-marks.ts",
     "probe:erase": "tsx scripts/probe-erase.ts",
     "probe:wording": "tsx scripts/probe-wording.ts",
+    "probe:check": "tsx scripts/probe-check.ts",
     "style-thumbs": "tsx scripts/style-thumbs.ts",
     "reimagine-seeds": "tsx scripts/reimagine-seeds.ts",
     "eval": "tsx evals/run.ts",

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { formatSeconds } from '@dream-study/contract/models';
 import type { CreationView } from '@dream-study/contract/views';
 import { ModelPill } from './CreationCard';
+import { Icon } from './Icon';
 import { PinToBoard } from './PinToBoard';
 import { shapeOf } from './shape';
 
@@ -28,6 +29,13 @@ export function Tiles({ items, badge = true }: { items: ReadonlyArray<CreationVi
               <span className="tile-chips">
                 <ModelPill c={c} />
                 {c.renderMs != null && <span className="tile-time">{formatSeconds(c.renderMs)}</span>}
+                {/* What the check found shows on the image's page; here, only that it found something. */}
+                {c.check?.state === 'flawed' && (
+                  <span className="tile-flaw" title={c.check.flaw ?? 'The check found something wrong'}>
+                    <Icon name="alert" size={11} />
+                    {c.check.fixedBy ? 'Fixed' : 'Flaw'}
+                  </span>
+                )}
               </span>
             )}
           </Link>

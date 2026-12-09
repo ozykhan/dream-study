@@ -67,6 +67,32 @@ export const DarkroomInfo = Schema.Struct({
 });
 export type DarkroomInfo = typeof DarkroomInfo.Type;
 
+/**
+ * What a look at a finished image found, judged against what was asked for: still being checked, nothing
+ * wrong, a flaw, or not checked (the check failed, its budget was used up, or it never answered).
+ */
+export const ImageCheckState = Schema.Literals(['checking', 'clean', 'flawed', 'unchecked']);
+export type ImageCheckState = typeof ImageCheckState.Type;
+
+/** Why an image was not checked: the check failed, the chat model's budget was used up, or it never answered. */
+export const UncheckedWhy = Schema.Literals(['failed', 'budget', 'stale']);
+export type UncheckedWhy = typeof UncheckedWhy.Type;
+
+export const ImageCheck = Schema.Struct({
+  state: ImageCheckState,
+  /** Who looked: the chat agent, which checks the one image a message makes, or the small critic model, which checks the rest. */
+  by: Schema.Literals(['agent', 'critic']),
+  /** When flawed: what is wrong, in a few words in the visitor's language, such as "the sign reads OPNE instead of OPEN". */
+  flaw: Schema.NullOr(Schema.String),
+  /** When flawed: an edit can fix it, and the visitor can ask for it (POST /creations/:id/fix). */
+  canFix: Schema.Boolean,
+  /** The creation that fixes it, once one was asked for. */
+  fixedBy: Schema.NullOr(Schema.String),
+  /** When unchecked: why. */
+  why: Schema.NullOr(UncheckedWhy),
+});
+export type ImageCheck = typeof ImageCheck.Type;
+
 /** One image render, as pages show it. */
 export const CreationView = Schema.Struct({
   id: Schema.String,
@@ -114,6 +140,11 @@ export const CreationView = Schema.Struct({
    * `lighting`) and a few words on what it is. Optional, for older backends.
    */
   references: Schema.optional(Schema.NullOr(Schema.Array(Schema.Struct({ url: Schema.String, thumbUrl: Schema.String, role: Schema.String, label: Schema.NullOr(Schema.String) })))),
+  /**
+   * A finished image checked against what was asked for; null when it was never checked (made before
+   * checks, a seed, or not finished). Optional, for older backends.
+   */
+  check: Schema.optional(Schema.NullOr(ImageCheck)),
 });
 export type CreationView = typeof CreationView.Type;
 

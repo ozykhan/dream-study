@@ -23,6 +23,7 @@ import type {
 import { refreshBudget, useBudget } from './BudgetPill';
 import { References } from './References';
 import { ChatBar, type Chips, type Photo } from './ChatBar';
+import { CheckNote } from './CheckNote';
 import { ModelPill } from './CreationCard';
 import { Icon, type IconName } from './Icon';
 import { MarkEditor, MarksOverlay, type MarkImage } from './Marks';
@@ -202,6 +203,9 @@ function ImageTurn(props: {
   onOpen: (v: Viewing) => void;
   alternative: ChatAlternative | null;
   onAlternative?: (a: ChatAlternative) => void;
+  /** Sends the fix of what the check found as the next message. */
+  onFix?: (c: CreationView) => void;
+  busy?: boolean;
 }) {
   const onSettled = useCallback(() => refreshBudget(), []);
   const { creation } = usePolledCreation(props.initial, onSettled);
@@ -220,6 +224,8 @@ function ImageTurn(props: {
           {props.m.steps && <StepsNote steps={props.m.steps} />}
           {props.m.working && <WorkingLine text={props.m.working} />}
           {props.m.text && <p className="turn-say">{props.m.text}</p>}
+          {/* The agent's own check is in its reply; one by the critic (the agent couldn't look) shows here. */}
+          {c.check?.by === 'critic' && <CheckNote c={c} busy={props.busy} onFix={props.onFix && c.mine ? () => props.onFix!(c) : undefined} />}
           <div className="turn-facts">
             <ModelPill c={c} />
             {done && c.renderMs != null && <span className="turn-numbers">{formatSeconds(c.renderMs)}</span>}
@@ -281,6 +287,7 @@ function RouteCard(props: {
   busy: boolean;
   onOpen: (v: Viewing) => void;
   onGo: (d: ChatDirection) => void;
+  onFix: (d: ChatDirection, c: CreationView) => void;
 }) {
   const { d } = props;
   const onSettled = useCallback(() => refreshBudget(), []);
@@ -331,6 +338,7 @@ function RouteCard(props: {
           <ModelPill c={c} />
           {done && c.renderMs != null && <span className="turn-numbers">{formatSeconds(c.renderMs)}</span>}
         </div>
+        <CheckNote c={c} set busy={props.busy} onFix={c.mine ? () => props.onFix(d, c) : undefined} />
         {namedNote(c.named) && <span className="turn-why turn-named">{namedNote(c.named)}</span>}
         {(c.status === 'failed' || c.status === 'blocked') && c.error && <span className="turn-why turn-error">{c.error}</span>}
         {c.finalPrompt && (
@@ -377,6 +385,7 @@ function RoutesTurn(props: {
   busy: boolean;
   onOpen: (v: Viewing) => void;
   onGo: (d: ChatDirection) => void;
+  onFix: (d: ChatDirection, c: CreationView) => void;
 }) {
   return (
     <div className="turn turn-agent turn-set">
@@ -395,6 +404,7 @@ function RoutesTurn(props: {
             busy={props.busy}
             onOpen={props.onOpen}
             onGo={props.onGo}
+            onFix={props.onFix}
           />
         ))}
       </div>
@@ -855,6 +865,7 @@ export function ChatStudio(props: {
                   busy={busy}
                   onOpen={setViewing}
                   onGo={(d) => send(`Go with "${d.name}"`, { pick: d.creation.id })}
+                  onFix={(d, c) => send(`Fix "${d.name}": ${c.check?.flaw ?? 'what is wrong'}`, { action: 'edit', targetId: c.id })}
                 />
               ) : m.creation ? (
                 <ImageTurn
@@ -869,6 +880,8 @@ export function ChatStudio(props: {
                   onOpen={setViewing}
                   alternative={m.id === lastAgent?.id ? m.alternative : null}
                   onAlternative={(a) => send(a.text, { action: a.action, targetId: a.targetId })}
+                  onFix={(c) => send(`Fix it: ${c.check?.flaw ?? 'what is wrong'}`, { action: 'edit', targetId: c.id })}
+                  busy={busy}
                 />
               ) : m.action === 'settings' ? (
                 <SettingsTurn key={m.id} text={m.text} />

@@ -363,9 +363,9 @@ describe('spending guardrails', () => {
     await finished(r.json.id);
     const db = await getDb();
     const calls = await db.select().from(llmCalls);
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].purpose, 'route');
-    assert.ok(calls[0].costUsd > 0);
+    // The classifier, then the check of the finished image.
+    assert.deepEqual(calls.map((c) => c.purpose).sort(), ['review', 'route']);
+    assert.ok(calls.every((c) => c.costUsd > 0));
   });
 });
 

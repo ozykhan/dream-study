@@ -49,6 +49,23 @@ const inTrace = (traceId: string) => otlp.spans.filter((s) => s.traceId === trac
 const allValues = () => otlp.spans.flatMap((s) => Object.values(s.attributes).map(String));
 
 describe('traces', () => {
+  it("puts the check of a finished image in its render's trace", async () => {
+    const r = await call(request('/api/creations', { body: { prompt: 'A cafe shop sign that says "OPEN" [review-flaw]', styleId: 'none' }, cookies: unlocked() }));
+    assert.equal(r.status, 202);
+    await waitForJobs();
+    const run = await arrived('runCreation', ['creation.id', r.json.id]);
+    const check = await arrived('reviewCreation', ['creation.id', r.json.id]);
+    assert.equal(check.traceId, run.traceId);
+    assert.equal(check.parentSpanId, run.spanId);
+    assert.equal(check.attributes['review.state'], 'flawed');
+    assert.equal(check.attributes['review.flaw'], 'the sign reads OPNE instead of OPEN');
+    assert.match(String(check.attributes['review.fix']), /^Correct the sign to read OPEN/);
+    // Its call to the small model is in there too, with the image described by its size, never its bytes.
+    const llm = inTrace(run.traceId).find((s) => s.name === 'recordedChat' && s.attributes['llm.purpose'] === 'review');
+    assert.ok(llm, 'the critic call is in the trace');
+    assert.ok(!allValues().some((v) => v.includes('base64,')));
+  });
+
   it('puts a render in one trace: the request, the route, the classifier call, fal and the outcome', async () => {
     const r = await call(request('/api/creations', { body: { prompt: 'A lighthouse on a cliff in a thunderstorm', styleId: 'golden-hour' }, cookies: unlocked() }));
     assert.equal(r.status, 202);
