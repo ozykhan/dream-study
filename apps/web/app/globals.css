@@ -4833,10 +4833,3 @@ img[data-cutout] {
   background-image: repeating-conic-gradient(#3b323c 0% 25%, transparent 0% 50%);
   background-size: 16px 16px;
 }
-/* A tool's price on its button, so it is seen before it runs. */
-.btn-price {
-  color: var(--cost);
-  font-weight: 500;
-  font-size: 0.78rem;
-  font-variant-numeric: tabular-nums;
-}

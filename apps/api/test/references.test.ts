@@ -185,7 +185,7 @@ describe('references from a board', () => {
       assert.ok(c.references.every((x: { url: string; thumbUrl: string }) => x.url && x.thumbUrl));
       assert.equal(c.costUsd, 0.036);
       assert.equal(c.estimateUsd, 0.036);
-      assert.ok(c.notes.includes('Drawn from 2 reference images: the product and the light (fal bills each as a megapixel in, so they cost $0.024 on top)'), JSON.stringify(c.notes));
+      assert.ok(c.notes.includes('Drawn from 2 reference images: the product and the light'), JSON.stringify(c.notes));
       assert.ok(sent.some((s) => s.body.prompt === c.finalPrompt));
     }
 

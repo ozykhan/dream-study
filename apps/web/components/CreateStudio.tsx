@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ASPECTS, closestAspect, type AspectId } from '@dream-study/contract/aspect';
-import { EDIT_MODELS, formatUsd, IMAGE_MODELS } from '@dream-study/contract/models';
+import { EDIT_MODELS, IMAGE_MODELS } from '@dream-study/contract/models';
 import { IDEAS, PHOTO_IDEAS } from '@dream-study/contract/presets';
 import { STYLES } from '@dream-study/contract/styles';
 import type { CreationView } from '@dream-study/contract/views';
@@ -23,10 +23,10 @@ const bestEdit = EDIT_MODELS['nano-banana-2-edit'];
 const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 const MAX_PROMPT = 1000;
 
-type Pair = { fast: { label: string; measuredSeconds: [number, number]; pricePerImageUsd: number }; best: Pair['fast'] };
+type Pair = { fast: { label: string; measuredSeconds: [number, number] }; best: Pair['fast'] };
 
 function choicesFor(m: Pair, what: 'image' | 'edit'): Array<{ id: Choice; label: string; hint: string }> {
-  const range = (x: Pair['fast']) => `about ${x.measuredSeconds[0]}-${x.measuredSeconds[1]} s and ${formatUsd(x.pricePerImageUsd)} an ${what === 'edit' ? 'edit' : 'image'}`;
+  const range = (x: Pair['fast']) => `about ${x.measuredSeconds[0]}-${x.measuredSeconds[1]} s an ${what === 'edit' ? 'edit' : 'image'}`;
   return [
     {
       id: 'auto',
@@ -36,8 +36,8 @@ function choicesFor(m: Pair, what: 'image' | 'edit'): Array<{ id: Choice; label:
           ? `Picks per edit: ${m.fast.label} for most edits, ${m.best.label} when the edit needs readable text, a fiddly object such as an instrument, or three or more people.`
           : `Picks per prompt: ${m.fast.label} for most images, text included, and ${m.best.label} when the image needs a fiddly object such as an instrument, or three or more people.`,
     },
-    // On fal the two edit models take about as long, so the cheaper one is not called fast.
-    { id: 'fast', label: `${m.fast.label}, ${what === 'edit' ? 'cheaper' : 'fast'}`, hint: `${m.fast.label}: ${range(m.fast)}.` },
+    // On fal the two edit models take about as long, so the everyday one is not called fast.
+    { id: 'fast', label: `${m.fast.label}, ${what === 'edit' ? 'everyday' : 'fast'}`, hint: `${m.fast.label}: ${range(m.fast)}.` },
     { id: 'best', label: `${m.best.label}, best`, hint: `${m.best.label}: ${range(m.best)}.` },
   ];
 }
@@ -46,11 +46,11 @@ const CHOICES = choicesFor({ fast, best }, 'image');
 const EDIT_CHOICES = choicesFor({ fast: fastEdit, best: bestEdit }, 'edit');
 
 function estimateText(choice: Choice, m: Pair, what: 'image' | 'edit'): string {
-  if (choice === 'fast') return `About ${m.fast.measuredSeconds[1]} s and ${formatUsd(m.fast.pricePerImageUsd)} on ${m.fast.label}`;
-  if (choice === 'best') return `Up to ${m.best.measuredSeconds[1]} s and ${formatUsd(m.best.pricePerImageUsd)} on ${m.best.label}`;
+  if (choice === 'fast') return `About ${m.fast.measuredSeconds[1]} s on ${m.fast.label}`;
+  if (choice === 'best') return `Up to ${m.best.measuredSeconds[1]} s on ${m.best.label}`;
   // Text in an edit still goes to the better model; text in a new image no longer does.
   const harder = what === 'edit' ? 'text, fiddly objects or groups' : 'fiddly objects or groups';
-  return `${formatUsd(m.fast.pricePerImageUsd)} on ${m.fast.label}, or ${formatUsd(m.best.pricePerImageUsd)} on ${m.best.label} for ${harder}`;
+  return `${m.fast.label} for most, or ${m.best.label} for ${harder}`;
 }
 
 type Photo = { file: File; url: string };
@@ -193,7 +193,6 @@ export function CreateStudio(props: {
     .filter((r) => (editing ? !!r.source : true))
     .map((r) => (creation && r.id === creation.id ? creation : r));
   const doneCount = shown.filter((r) => r.status === 'done').length;
-  const spent = shown.reduce((sum, r) => sum + (r.status === 'done' ? r.costUsd : 0), 0);
   const galleryImages = props.recent.filter((r) => r.image).slice(0, 12);
 
   const photoBox = (required: boolean) =>
@@ -443,7 +442,7 @@ export function CreateStudio(props: {
             {editing ? <h2 className="serif-title">Your Edits</h2> : <h1 className="serif-title">Your Creations</h1>}
             <p>
               {doneCount > 0
-                ? `${doneCount} ${doneCount === 1 ? (editing ? 'edit' : 'image') : editing ? 'edits' : 'images'}, ${formatUsd(spent)} in all`
+                ? `${doneCount} ${doneCount === 1 ? (editing ? 'edit' : 'image') : editing ? 'edits' : 'images'}`
                 : editing
                   ? 'Your edits will show up here'
                   : 'Your images will show up here'}
@@ -474,8 +473,8 @@ export function CreateStudio(props: {
             <h2>{editing ? 'No edits yet' : 'No images yet'}</h2>
             <p>
               {editing
-                ? 'Add a photo, say what to change and press Edit photo. Each edit shows which model made it, why, how long it took and what it cost.'
-                : 'Write a prompt and press Create. Each image shows which model made it, why, how long it took and what it cost.'}
+                ? 'Add a photo, say what to change and press Edit photo. Each edit shows which model made it, why and how long it took.'
+                : 'Write a prompt and press Create. Each image shows which model made it, why and how long it took.'}
             </p>
           </div>
         )}

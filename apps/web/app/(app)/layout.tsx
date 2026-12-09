@@ -1,6 +1,5 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { HeaderBudget } from '@/components/BudgetPill';
 import { Nav } from '@/components/Nav';
 import { ProfileMenu } from '@/components/ProfileMenu';
 import { RailToggle } from '@/components/ThreadRail';
@@ -26,7 +25,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </div>
           <Nav />
           <div className="topbar-right">
-            <HeaderBudget />
             <ProfileMenu repoUrl={repoUrl} />
           </div>
         </div>

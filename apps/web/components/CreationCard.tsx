@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { formatSeconds, formatUsd } from '@dream-study/contract/models';
+import { formatSeconds } from '@dream-study/contract/models';
 import type { CreationView } from '@dream-study/contract/views';
 import { CheckNote } from './CheckNote';
 import { elapsedMs, isPending, useTicker } from './useCreation';
@@ -25,7 +25,7 @@ export function ModelPill({ c }: { c: Pick<CreationView, 'model'> }) {
 
 /**
  * One image in the Your Creations grid. While it renders it shows the model, the time so far and
- * how long that model usually takes; once done, the image with its time and cost on top.
+ * how long that model usually takes; once done, the image with its time on top.
  */
 export function CreationCard({
   c,
@@ -51,8 +51,7 @@ export function CreationCard({
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={c.image.thumbUrl} alt={c.prompt} loading="lazy" data-cutout={c.tool?.kind === 'cutout' || undefined} />
           <span className="ccard-facts">
-            {c.renderMs != null && `${formatSeconds(c.renderMs)} · `}
-            {formatUsd(c.costUsd)}
+            {c.renderMs != null && formatSeconds(c.renderMs)}
           </span>
           {c.source && (
             // eslint-disable-next-line @next/next/no-img-element

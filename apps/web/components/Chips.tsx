@@ -1,6 +1,6 @@
 'use client';
 
-import { formatSeconds, formatUsd } from '@dream-study/contract/models';
+import { formatSeconds } from '@dream-study/contract/models';
 import type { CreationView } from '@dream-study/contract/views';
 
 export function ModelChip({ c }: { c: Pick<CreationView, 'model'> }) {
@@ -19,11 +19,6 @@ export function Facts({ c }: { c: CreationView }) {
       {c.renderMs != null && (
         <span>
           Time <b>{formatSeconds(c.renderMs)}</b>
-        </span>
-      )}
-      {c.status === 'done' && (
-        <span title={c.model?.provider === 'fal' ? "fal's list price; fal returns no cost with an image" : "Singular's catalog price; Singular returns no cost with an image"}>
-          Cost <b>{formatUsd(c.costUsd)}</b>
         </span>
       )}
       <span>

@@ -220,7 +220,7 @@ export function fakeAgent(content: string, system = ''): string {
   }
   if (/\?\s*$/.test(text) || /^(why|what|how|which|who)\b/i.test(text)) {
     return answer('answer', {
-      reply: 'GPT Image 2 is for fiddly objects such as instruments, or three or more people. This one comes out well on FLUX.2 [dev], at a third of the price and less than half the wait.',
+      reply: 'GPT Image 2 is for fiddly objects such as instruments, or three or more people. This one comes out well on FLUX.2 [dev], in less than half the wait.',
     });
   }
   // Only settings when nothing is left once the named values and filler words are taken out ("make it 16:9").

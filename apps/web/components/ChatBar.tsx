@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ASPECTS, type AspectId } from '@dream-study/contract/aspect';
-import { formatUsd, IMAGE_MODELS } from '@dream-study/contract/models';
+import { IMAGE_MODELS } from '@dream-study/contract/models';
 import { STYLES } from '@dream-study/contract/styles';
 import type { BoardSummary, ChatBoard, ChatMarked } from '@dream-study/contract/views';
 import { Icon } from './Icon';
@@ -21,8 +21,8 @@ const FIRST_STYLES = 8;
 
 export const MODEL_OPTIONS: Array<{ id: Choice; label: string; chip: string; hint: string }> = [
   { id: 'auto', label: 'Auto', chip: 'Auto model', hint: `Routing picks: ${fast.label} for most images, ${best.label} for fiddly objects or groups` },
-  { id: 'fast', label: 'Fast', chip: 'Fast', hint: `Always ${fast.label}, about ${fast.measuredSeconds[0]} to ${fast.measuredSeconds[1]} s, ${formatUsd(fast.pricePerImageUsd)}` },
-  { id: 'best', label: 'Best', chip: 'Best', hint: `Always ${best.label}, about ${best.measuredSeconds[0]} to ${best.measuredSeconds[1]} s, ${formatUsd(best.pricePerImageUsd)}` },
+  { id: 'fast', label: 'Fast', chip: 'Fast', hint: `Always ${fast.label}, about ${fast.measuredSeconds[0]} to ${fast.measuredSeconds[1]} s` },
+  { id: 'best', label: 'Best', chip: 'Best', hint: `Always ${best.label}, about ${best.measuredSeconds[0]} to ${best.measuredSeconds[1]} s` },
 ];
 
 function RatioIcon({ w, h, size = 14 }: { w: number; h: number; size?: number }) {
@@ -45,7 +45,7 @@ type Menu = 'style' | 'aspect' | 'model' | 'board' | null;
 /**
  * The chat bar: the text input on top, and under it + (attach a photo), the Style, Aspect and
  * Model chips and Send. On phones the three chips fold into one "Style · ratio" chip that opens
- * them in a panel inside the bar, with what is left today under them.
+ * them in a panel inside the bar.
  */
 export function ChatBar(props: {
   photos: boolean;
@@ -67,8 +67,6 @@ export function ChatBar(props: {
   busy: boolean;
   onSend: () => void;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
-  /** What is left today, shown inside the options panel on phones. */
-  spend?: ReactNode;
   /** The moodboard this thread uses, the visitor's boards to pick from, and how to change it. */
   board?: ChatBoard | null;
   boards?: ReadonlyArray<BoardSummary>;
@@ -324,7 +322,6 @@ export function ChatBar(props: {
               </div>
             </div>
           )}
-          {props.spend && <p className="bar-est">{props.spend}</p>}
         </div>
         <button type="submit" className="bar-send" aria-label="Send" disabled={props.busy || !props.text.trim()}>
           <Icon name="arrowUp" size={16} strokeWidth={2.2} />

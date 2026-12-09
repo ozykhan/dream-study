@@ -20,7 +20,7 @@ import type {
   ChatView,
   CreationView,
 } from '@dream-study/contract/views';
-import { refreshBudget, useBudget } from './BudgetPill';
+import { refreshBudget } from './BudgetPill';
 import { References } from './References';
 import { ChatBar, type Chips, type Photo } from './ChatBar';
 import { CheckNote } from './CheckNote';
@@ -554,7 +554,7 @@ function Lightbox({
 
 /**
  * The Create screen as one conversation with the image agent: the thread above, idea chips and
- * the chat bar pinned to the bottom, and the spend line under it.
+ * the chat bar pinned to the bottom, and a hint under it.
  */
 export function ChatStudio(props: {
   /** Photo input is on (the server has a fal key). */
@@ -589,7 +589,6 @@ export function ChatStudio(props: {
   const thumbs = useMemo(() => new Set(props.thumbs), [props.thumbs]);
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
-  const budget = useBudget();
   // The image the marks go on: the attached photo, else the picked image.
   const markable: MarkImage | null = photo ? { url: photo.url, width: photo.width, height: photo.height } : (target?.image ?? null);
   const markedNow: ChatMarked | null =
@@ -857,17 +856,7 @@ export function ChatStudio(props: {
   // A question from the agent waits for its answer: its own taps take the place of the idea chips.
   const lastMessage = messages[messages.length - 1];
   const asking = lastMessage?.role === 'agent' && !!lastMessage.options && lastMessage.options.length > 0;
-  const edit = !!photo || !!target;
-  const left = edit && photo ? budget?.photos?.leftUsd : budget?.leftUsd;
   const heroId = [...messages].reverse().find((m) => m.role === 'agent' && m.creation)?.id;
-  // What is left today, in the bar's options panel on phones. The top bar's chip says it on wide
-  // screens; narrow ones have no room for it there.
-  const spend =
-    left != null ? (
-      <>
-        <span className="cost">${left.toFixed(2)}</span> left today{edit && photo ? ' for photo edits' : ''}
-      </>
-    ) : null;
   const ideasRow = (
     <div className="chat-ideas" aria-label={suggestions.length > 0 ? 'Follow-ups' : 'Ideas'}>
       {ideas.map((idea) => (
@@ -985,7 +974,6 @@ export function ChatStudio(props: {
             busy={busy}
             onSend={() => send(text)}
             inputRef={input}
-            spend={spend}
             board={board}
             boards={props.boards}
             onBoard={pickBoard}

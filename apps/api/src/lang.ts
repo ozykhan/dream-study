@@ -66,8 +66,8 @@ export const REPLIES = {
     tr: 'Bugünün görsel bütçesinde bir düzenleme için yeterli pay kalmadı. 00:00 UTC’de sıfırlanana kadar yalnızca yeni görsel yapabilirim.',
   },
   outOfScope: {
-    en: 'I can only help with images here: making them, changing them, and the models and costs behind them.',
-    tr: 'Burada yalnızca görsellerle ilgili yardımcı olabilirim: yapmak, değiştirmek, arkalarındaki modeller ve maliyetler.',
+    en: 'I can only help with images here: making them, changing them, and the models behind them.',
+    tr: 'Burada yalnızca görsellerle ilgili yardımcı olabilirim: yapmak, değiştirmek ve arkalarındaki modeller.',
   },
   fallback: {
     en: "I couldn't plan this one, so your words went to the model as you wrote them.",

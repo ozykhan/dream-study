@@ -9,7 +9,7 @@ const mono = JetBrains_Mono({ subsets: ['latin'], weight: ['400', '500'], variab
 
 export const metadata: Metadata = {
   title: { default: 'Dream Study', template: '%s · Dream Study' },
-  description: 'An improved take on the Dream app: each prompt goes to the image model that suits it, with the time and cost shown.',
+  description: 'An improved take on the Dream app: each prompt goes to the image model that suits it, and says why.',
 };
 
 export const viewport: Viewport = { themeColor: '#030003', width: 'device-width', initialScale: 1 };

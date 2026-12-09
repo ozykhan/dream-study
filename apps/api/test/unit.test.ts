@@ -1147,8 +1147,8 @@ describe('reference images', () => {
   });
 
   it('say what they add under the image', () => {
-    assert.equal(referenceNote([{ role: 'product' }], 'flux-2-edit'), 'Drawn from 1 reference image: the product (fal bills each as a megapixel in, so it costs $0.012 on top)');
-    assert.equal(referenceNote([{ role: 'character' }, { role: 'series' }, { role: 'mood' }], 'nano-banana-2-edit'), 'Drawn from 3 reference images: the character, the route and the mood');
+    assert.equal(referenceNote([{ role: 'product' }]), 'Drawn from 1 reference image: the product');
+    assert.equal(referenceNote([{ role: 'character' }, { role: 'series' }, { role: 'mood' }]), 'Drawn from 3 reference images: the character, the route and the mood');
   });
 
   it('near duplicates hash alike, different pictures do not', async () => {

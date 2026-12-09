@@ -82,12 +82,12 @@ export const checkSpend = Effect.fn('checkSpend')(function* (spend: Spend) {
       return yield* refuse(
         429,
         'budget',
-        `This demo's total ${what} is used up ($${total.toFixed(2)} of $${caps.total.toFixed(2)}), so it can't ${provider === 'fal' ? 'make more images' : 'take more requests'}.`,
+        `This demo's total ${what} is used up, so it can't ${provider === 'fal' ? 'make more images' : 'take more requests'}.`,
       );
     }
     const spent = yield* spentTodayUsd(now, provider);
     if (spent + estimate > caps.daily) {
-      return yield* refuse(429, 'budget', `Today's ${what} is used up ($${spent.toFixed(2)} of $${caps.daily.toFixed(2)}). It resets at 00:00 UTC.`);
+      return yield* refuse(429, 'budget', `Today's ${what} is used up. It resets at 00:00 UTC.`);
     }
   }
 });

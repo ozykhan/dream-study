@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { formatWhen } from '@dream-study/contract/format';
-import { formatSeconds, formatUsd, IMAGE_MODELS } from '@dream-study/contract/models';
+import { formatSeconds, IMAGE_MODELS } from '@dream-study/contract/models';
 import { PRESETS } from '@dream-study/contract/presets';
 import type { LabRunView } from '@dream-study/contract/views';
 import type { CreationView } from '@dream-study/contract/views';
@@ -33,7 +33,7 @@ function Lane({ c, offset, now, picked }: { c: CreationView; offset: number; now
         </div>
         <div className="lane-sub">
           {c.model?.maker}, via {c.model?.provider === 'singular' ? 'Singular' : 'fal'}
-          {c.status === 'done' && ` · ${formatSeconds(c.renderMs)} · ${formatUsd(c.costUsd)}`}
+          {c.status === 'done' && ` · ${formatSeconds(c.renderMs)}`}
         </div>
         <CheckNote c={c} set />
       </div>
@@ -70,7 +70,6 @@ export function LabRunCard({ initial }: { initial: LabRunView }) {
     };
   }, [pending, run.id]);
 
-  const total = run.lanes.reduce((s, l) => s + (l.status === 'done' ? l.costUsd : 0), 0);
   const pick = run.autoPick ? IMAGE_MODELS[run.autoPick.model as keyof typeof IMAGE_MODELS] : null;
 
   return (
@@ -85,7 +84,6 @@ export function LabRunCard({ initial }: { initial: LabRunView }) {
           )}
           <span className="hint-faint">
             {formatWhen(run.createdAt)}
-            {total > 0 && ` · ${formatUsd(total)} for this run`}
           </span>
         </div>
       </div>
@@ -119,7 +117,6 @@ export function LabForm({ initialPrompt }: { initialPrompt: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [runs, setRuns] = useState<LabRunView[]>([]);
-  const both = IMAGE_MODELS['flux-2-dev'].pricePerImageUsd + IMAGE_MODELS['gpt-image-2'].pricePerImageUsd;
 
   return (
     <>
@@ -177,7 +174,7 @@ export function LabForm({ initialPrompt }: { initialPrompt: string }) {
         {error && <p className="error-text">{error}</p>}
         <div>
           <button type="submit" className="btn btn-primary" disabled={busy || prompt.trim().length < 3}>
-            {busy ? 'Starting…' : `Run both models · about ${formatUsd(both)}`}
+            {busy ? 'Starting…' : 'Run both models'}
           </button>
         </div>
       </form>

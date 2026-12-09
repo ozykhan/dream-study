@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { formatWhen, namedNote } from '@dream-study/contract/format';
-import { formatSeconds, formatUsd, type ImageTool } from '@dream-study/contract/models';
+import { formatSeconds, type ImageTool } from '@dream-study/contract/models';
 import type { CreationView } from '@dream-study/contract/views';
 import { AddToAlbum } from './AddToAlbum';
 import { PinToBoard } from './PinToBoard';
@@ -113,8 +113,6 @@ export function CreationDetail({ initial }: { initial: CreationView }) {
           <dd>{c.routeSource ? SOURCE[c.routeSource] : 'n/a'}</dd>
           <dt>Time</dt>
           <dd>{c.renderMs != null ? formatSeconds(c.renderMs) : isPending(c) ? 'rendering' : 'n/a'}</dd>
-          <dt>Cost</dt>
-          <dd>{c.status === 'done' ? `${formatUsd(c.costUsd)} (${c.model?.provider === 'fal' ? "fal's list price" : 'catalog price'})` : formatUsd(c.costUsd)}</dd>
           <dt>Style</dt>
           <dd>{c.style.name}</dd>
           <dt>Aspect</dt>
