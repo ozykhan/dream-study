@@ -628,6 +628,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                 edits: photo ? 'open' : hasEditable ? yield* editsState(who, chips.model, marked) : 'open',
                 forced: body.action ?? null,
                 leftUsd: (yield* budget()).leftUsd,
+                model: agentModel,
                 // A marked edit makes its own prompt from the marks; a web search would not help it.
                 search: marks ? 'off' : search,
                 research: null,

@@ -754,6 +754,13 @@ describe('chat agent answers', () => {
     assert.equal(stepTimeoutMs(AGENT_DEADLINE_MS + 1), null);
   });
 
+  it("quotes the agent's own model's price for a message", () => {
+    // Sonnet 5.5: about 1.2 cents a message, as the first live calls cost; Haiku 5.5 about $0.0006.
+    assert.match(agentSystemPrompt(0.4), /Each message also costs about \$0\.0119 for you, on Singular\./);
+    assert.match(agentSystemPrompt(0.4, 'off', false, false, false, false, { model: 'anthropic/claude-haiku-5.5' }), /costs about \$0\.00059 for you/);
+    assert.doesNotMatch(agentSystemPrompt(0.4), /\$0\.0005 for you/);
+  });
+
   it('makes one image of the brief, not of the words, when a set falls back', () => {
     assert.equal(briefOfSet('Three directions for a tea shop poster'), 'a tea shop poster');
     assert.equal(briefOfSet('give me 4 different options for a logo of a fox'), 'a logo of a fox');

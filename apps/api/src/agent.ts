@@ -49,7 +49,7 @@ import { settingsReply } from '@dream-study/contract/settings-reply';
 import { STYLES, isStyleId } from '@dream-study/contract/styles';
 import type { ModelChoice } from '@dream-study/contract/views';
 import { briefLines, paletteHint, type BoardBrief } from './boards';
-import { AppConfig } from './config';
+import { AppConfig, DEFAULT_AGENT_MODEL } from './config';
 import { REWRITE_RULES } from './enhance';
 import { UnreadableAnswer } from './errors';
 import { answerLang, HOW_MANY, reply as replyIn, type Lang } from './lang';
@@ -72,6 +72,12 @@ export const AGENT_MAX_TOKENS_IN = 8000;
  * the same calls on Sonnet 5.5 cost about 2 cents, and this is about 5 cents there.
  */
 export const agentEstimateUsd = (model: string) => chatCostUsd(model, AGENT_MAX_TOKENS_IN, AGENT_MAX_TOKENS);
+
+/**
+ * What a usual agent call costs on `model`, for the agent to quote: the first live Sonnet 5.5 calls
+ * (2026-12-07) read 3,900 to 6,800 tokens and wrote 110 to 290, about 1.2 cents each.
+ */
+export const typicalAgentCallUsd = (model: string = DEFAULT_AGENT_MODEL) => chatCostUsd(model, 5000, 250);
 
 /**
  * Room for the answer and whatever the model writes before it. On Singular, Haiku 5.5 can spend
@@ -173,6 +179,8 @@ export type AgentContext = {
   /** The visitor tapped "instead" or switched Directions on: the action is theirs, not the agent's. */
   forced: 'create' | 'edit' | 'directions' | null;
   leftUsd: number;
+  /** The chat model the agent runs on (AGENT_MODEL), so it can say what a message costs. The default model when missing. */
+  model?: string;
   /** Whether the agent may ask for a web search for this message. */
   search: SearchState;
   /** The second call after a search: what it found. Null on the first call. */
@@ -1034,8 +1042,8 @@ export function agentSystemPrompt(
   board = false,
   photo = false,
   chosen = false,
-  /** `count`: the thread has an "Images per request" line. `look`: the agent may ask to look at an image. `redo`: an image it may change is an edit of a marked area. `offer`: it may offer routes of an open brief on its own (mayOffer). */
-  can: { count?: boolean; look?: boolean; redo?: boolean; offer?: boolean } = {},
+  /** `count`: the thread has an "Images per request" line. `look`: the agent may ask to look at an image. `redo`: an image it may change is an edit of a marked area. `offer`: it may offer routes of an open brief on its own (mayOffer). `model`: the agent's own chat model. */
+  can: { count?: boolean; look?: boolean; redo?: boolean; offer?: boolean; model?: string } = {},
 ): string {
   const fast = IMAGE_MODELS[FAST_MODEL];
   const best = IMAGE_MODELS[BEST_MODEL];
@@ -1071,7 +1079,7 @@ Rules:
 
 Styles (id and name): ${styles}.
 Aspect ratios: ${ASPECTS.map((a) => a.id).join(', ')}.
-Routing: a free word check runs first, then a small classifier that is also the safety check. Every image is made on fal. ${fast.label} (${price(fast.pricePerImageUsd)}, about ${fast.measuredSeconds[0]} to ${fast.measuredSeconds[1]} s) makes most images, readable text included: in the evals it spelled every word right. ${best.label} (${price(best.pricePerImageUsd)}, about ${best.measuredSeconds[0]} to ${best.measuredSeconds[1]} s) is used only for fiddly objects such as musical instruments, bicycles, a clock showing a time, a chess position or a landmark, or for three or more people. Edits: ${fastEdit.label} (${price(fastEdit.pricePerImageUsd)}) for most, ${bestEdit.label} (${price(bestEdit.pricePerImageUsd)}) when the edit involves readable text, a fiddly object or three or more people. Edits of a marked area: ${fastMask.label} (${price(fastMask.pricePerImageUsd)}) for most, ${bestMask.label} (${price(bestMask.pricePerImageUsd)}) for readable text or a fiddly object, ${eraseMask.label} (${price(eraseMask.pricePerImageUsd)}) when the edit only removes what is marked, and ${SEGMENT_MODEL.label} (${price(SEGMENT_MODEL.pricePerCallUsd)}) first to pick out the thing under a point. Each message also costs about $0.0005 for you, on Singular.
+Routing: a free word check runs first, then a small classifier that is also the safety check. Every image is made on fal. ${fast.label} (${price(fast.pricePerImageUsd)}, about ${fast.measuredSeconds[0]} to ${fast.measuredSeconds[1]} s) makes most images, readable text included: in the evals it spelled every word right. ${best.label} (${price(best.pricePerImageUsd)}, about ${best.measuredSeconds[0]} to ${best.measuredSeconds[1]} s) is used only for fiddly objects such as musical instruments, bicycles, a clock showing a time, a chess position or a landmark, or for three or more people. Edits: ${fastEdit.label} (${price(fastEdit.pricePerImageUsd)}) for most, ${bestEdit.label} (${price(bestEdit.pricePerImageUsd)}) when the edit involves readable text, a fiddly object or three or more people. Edits of a marked area: ${fastMask.label} (${price(fastMask.pricePerImageUsd)}) for most, ${bestMask.label} (${price(bestMask.pricePerImageUsd)}) for readable text or a fiddly object, ${eraseMask.label} (${price(eraseMask.pricePerImageUsd)}) when the edit only removes what is marked, and ${SEGMENT_MODEL.label} (${price(SEGMENT_MODEL.pricePerCallUsd)}) first to pick out the thing under a point. Each message also costs about ${price(typicalAgentCallUsd(can.model))} for you, on Singular.
 Left to spend on images today across the app: ${price(leftUsd)}.
 
 Reply with one JSON object and nothing else:
@@ -1154,7 +1162,7 @@ export function agentMessages(ctx: AgentContext): ChatMessage[] {
         ? `The attached image is ${attached[0].said}.`
         : `The attached images are, in order: ${attached.map((a, i) => `${i + 1}. ${a.said}`).join('; ')}.`;
   return [
-    { role: 'system', content: agentSystemPrompt(ctx.leftUsd, mode, !!ctx.marks, !!ctx.board, !!sent, !!ctx.direction, { count: ctx.count !== undefined, look: !!ctx.canLook || shown.length > 0, redo: !ctx.photo && ctx.images.some((i) => i.ready && !!i.marked), offer: mayOffer(ctx) }) },
+    { role: 'system', content: agentSystemPrompt(ctx.leftUsd, mode, !!ctx.marks, !!ctx.board, !!sent, !!ctx.direction, { count: ctx.count !== undefined, look: !!ctx.canLook || shown.length > 0, redo: !ctx.photo && ctx.images.some((i) => i.ready && !!i.marked), offer: mayOffer(ctx), model: ctx.model }) },
     {
       role: 'user',
       content:
