@@ -56,7 +56,7 @@ export function UnlockScreen({ next, repoUrl }: { next: string; repoUrl: string 
         <h1 id="gate-title" className="gate-brand">
           Dream Study
         </h1>
-        <p className="gate-lede">Each prompt goes to the image model that suits it, and every image shows why, how long it took and what it cost.</p>
+        <p className="gate-lede">Each prompt goes to the image model that suits it, and every image shows why and how long it took.</p>
         <form className="gate-form" onSubmit={unlock}>
           <label className="gate-label" htmlFor="gate-code">
             Access code

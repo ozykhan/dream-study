@@ -4823,3 +4823,13 @@ html[data-rail-closed] .rail {
   font-size: 11px;
   line-height: 16px;
 }
+
+/* A cut-out (a PNG with a transparent background) shows on a checkerboard, so what is transparent reads as such. */
+.turn-img[data-cutout] img,
+.lightbox-figure[data-cutout] img,
+.detail-image[data-cutout] img,
+img[data-cutout] {
+  background-color: #2a222b;
+  background-image: repeating-conic-gradient(#3b323c 0% 25%, transparent 0% 50%);
+  background-size: 16px 16px;
+}

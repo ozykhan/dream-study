@@ -2,7 +2,7 @@
 
 Claude owns and maintains this repository.
 
-An image app that sends each prompt to a model that suits it (FLUX.2 [dev] or GPT Image 2 through Singular; photo edits on fal), says why, and shows the time and cost of every image. README.md has the product, the measurements and the deploy notes.
+An image app that sends each prompt to a model that suits it (FLUX.2 [dev] or GPT Image 2 through Singular; photo edits on fal), says why, and shows the time of every image. It records what each image cost but shows no prices or costs to visitors. README.md has the product, the measurements and the deploy notes.
 
 ## Layout
 

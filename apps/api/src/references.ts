@@ -9,7 +9,7 @@ import { eq } from 'drizzle-orm';
 import { Effect } from 'effect';
 import sharp from 'sharp';
 import { isPinSubject, ROLE_LABELS } from '@dream-study/contract/boards';
-import { formatUsd, MAX_REFERENCES } from '@dream-study/contract/models';
+import { MAX_REFERENCES } from '@dream-study/contract/models';
 import { query } from './db';
 import { images, type Reference } from './db/schema';
 import { withSharp } from './images';
@@ -101,11 +101,10 @@ export function describeReference(r: Pick<Reference, 'role' | 'label'>): string 
 
 /**
  * The note under an image drawn from references: "Drawn from 2 reference images: the product and the
- * light". On FLUX.2 [dev] edit it says what that does to the price, since fal bills each one.
+ * light". No price: the app keeps costs out of view.
  */
-export function referenceNote(refs: ReadonlyArray<Pick<Reference, 'role'>>, model: string | null): string {
+export function referenceNote(refs: ReadonlyArray<Pick<Reference, 'role'>>): string {
   const names = refs.map((r) => `the ${(ROLE_LABELS[r.role] ?? 'Look').toLowerCase()}`);
   const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? '');
-  const billed = model === 'flux-2-edit' ? ` (fal bills each as a megapixel in, ${refs.length === 1 ? 'so it costs' : 'so they cost'} ${formatUsd(0.012 * refs.length)} on top)` : '';
-  return `Drawn from ${refs.length} reference ${refs.length === 1 ? 'image' : 'images'}: ${list}${billed}`;
+  return `Drawn from ${refs.length} reference ${refs.length === 1 ? 'image' : 'images'}: ${list}`;
 }

@@ -1,5 +1,5 @@
 import type { ReferenceRole } from '@dream-study/contract/boards';
-import type { RenderProvider } from '@dream-study/contract/models';
+import type { ImageTool, RenderProvider } from '@dream-study/contract/models';
 import type { ChatAction } from '@dream-study/contract/bodies';
 import type { Marks, Region } from '@dream-study/contract/marks';
 import type { CreationKind, CreationStatus, ModelChoice, RouteSource } from '@dream-study/contract/views';
@@ -309,6 +309,8 @@ export type ChatMeta = {
   steps?: string[];
   /** Agent rows: a fix the loop made, of the image of the message before it in the same turn (a creation id). */
   fixOf?: string;
+  /** Agent rows: the image was made by a tool (upscale or cut-out) of the image in `targetId`, or of the photo sent. */
+  tool?: ImageTool;
   /**
    * Agent rows of a turn still running (a live send): what it is doing now. Gone once the turn
    * ends; a row left with it was cut off, and sweepStaleRenders ends it.
@@ -361,6 +363,12 @@ export type ImageCheckMeta = {
   fixedBy?: string;
 };
 
+/**
+ * What a tool made an image from: the creation (null for a photo the visitor sent, which the
+ * classifier screens first, `screen`) and that image's size.
+ */
+export type ToolMeta = { kind: ImageTool; of: string | null; fromWidth: number; fromHeight: number; screen?: boolean };
+
 export type CreationMeta = {
   size?: string;
   croppedFrom?: string;
@@ -392,6 +400,8 @@ export type CreationMeta = {
   check?: ImageCheckMeta;
   /** A fix of what the check of another creation found: that creation's id. */
   fixOf?: string;
+  /** Made by a tool (actions.ts, startTool) from the image in sourceImageId, with no prompt. */
+  tool?: ToolMeta;
   [key: string]: unknown;
 };
 

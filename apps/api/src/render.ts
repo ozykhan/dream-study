@@ -2,14 +2,26 @@ import { eq } from 'drizzle-orm';
 import { Cause, Clock, Effect } from 'effect';
 import { aspectRatio, isAspect, planSize, type AspectId } from '@dream-study/contract/aspect';
 import { type Db, query } from './db';
-import { creations, type Creation, type CreationMeta, type Reference } from './db/schema';
+import { creations, type Creation, type CreationMeta, type Reference, type ToolMeta } from './db/schema';
 import { critiqueImage } from './critic';
 import { type DbError, isModelError } from './errors';
 import { Fal } from './fal';
-import { editSourceUri, loadImageBytes, prepareImage, previewUri, saveImage } from './images';
+import { CUTOUT_MAX_PIXELS, editSourceUri, loadImageBytes, prepareImage, previewUri, saveImage, slimUpscale, toolSourceUri } from './images';
 import { segmentCalls, type Region } from '@dream-study/contract/marks';
 import { applyStyle } from '@dream-study/contract/styles';
-import { editModel, IMAGE_MODELS, imageModel, maskModel, MAX_REFERENCES, referencedPriceUsd, SEGMENT_MODEL, type ImageModelId } from '@dream-study/contract/models';
+import {
+  editModel,
+  IMAGE_MODELS,
+  imageModel,
+  maskModel,
+  MAX_REFERENCES,
+  referencedPriceUsd,
+  SEGMENT_MODEL,
+  TOOL_MODEL,
+  TOOL_MODELS,
+  UPSCALE_MAX_PIXELS,
+  type ImageModelId,
+} from '@dream-study/contract/models';
 import { maskEditPrompt, promptForModel, referencedPrompt, reimagineEditPrompt } from './prompts';
 import { keepsSubject } from './references';
 import { editMarkedArea } from './regions';
@@ -35,6 +47,7 @@ export const runCreation = Effect.fn('runCreation')(function* (id: string) {
 const renderCreation = Effect.fnUntraced(function* (id: string) {
   const [c] = yield* query((db) => db.select().from(creations).where(eq(creations.id, id)));
   if (!c || c.status !== 'routing') return;
+  if (c.meta?.tool && c.sourceImageId) return yield* runTool(c, c.meta.tool);
   if (c.sourceImageId) return yield* runEdit(c);
   const refs = yield* loadReferences(c);
   if (refs.length > 0) return yield* runReferenced(c, refs);
@@ -166,6 +179,60 @@ const runEdit = Effect.fn('runEdit')(function* (c: Creation) {
         .where(eq(creations.id, c.id)),
     );
   }).pipe(recordFailure(c, model.pricePerImageUsd, meta));
+});
+
+/**
+ * A tool on a finished image (startTool in actions.ts): no router and no prompt, since the image was
+ * checked when it was made. A photo the visitor sent was not, so the classifier looks at it first, as
+ * it does before an edit. The result keeps its own shape and format, so nothing is cropped: an
+ * upscale is twice the size (a JPEG), a cut-out a PNG with a transparent background.
+ */
+const runTool = Effect.fn('runTool')(function* (c: Creation, tool: ToolMeta) {
+  const model = TOOL_MODELS[TOOL_MODEL[tool.kind]];
+  yield* annotate({ 'tool.kind': tool.kind, 'tool.of': tool.of, 'tool.from': `${tool.fromWidth}x${tool.fromHeight}` });
+  const source = yield* loadImageBytes(c.sourceImageId!);
+  if (!source) return yield* markFailed(c, 'The image to work on is missing.');
+  if (tool.screen) {
+    const preview = yield* previewUri(source);
+    // The message the photo came with is the change asked for (startTool keeps it as the prompt).
+    const route = yield* routePrompt(c.prompt, 'auto', { creationId: c.id, mode: 'edit', image: preview });
+    if (route.blocked) return yield* markBlocked(c, route);
+  }
+  // The price was worked out from the image's size when the tool was asked for (toolPriceUsd).
+  const priceUsd = c.estimateUsd;
+  const meta: CreationMeta = { ...(c.meta ?? {}) };
+  yield* query((db) =>
+    db
+      .update(creations)
+      .set({ status: 'running', model: model.id, startedAt: new Date(), meta: { ...meta, queued: true } })
+      .where(eq(creations.id, c.id)),
+  );
+
+  const fal = yield* Fal;
+  const onStart = yield* startedAtFal(c.id, meta);
+  yield* Effect.gen(function* () {
+    const imageUri = yield* toolSourceUri(source, tool.kind === 'upscale' ? UPSCALE_MAX_PIXELS : CUTOUT_MAX_PIXELS);
+    const out = yield* fal.tool({ tool: tool.kind, imageUri, onStart });
+    const bytes = tool.kind === 'upscale' ? yield* slimUpscale(out.bytes) : out.bytes;
+    const prepared = yield* prepareImage(bytes, null);
+    const imageId = yield* saveImage(prepared);
+    yield* query((db) =>
+      db
+        .update(creations)
+        .set({
+          status: 'done',
+          imageId,
+          width: prepared.width,
+          height: prepared.height,
+          renderMs: out.ms,
+          costUsd: priceUsd,
+          finishedAt: new Date(),
+          meta: { ...meta, queuedMs: out.queuedMs },
+        })
+        .where(eq(creations.id, c.id)),
+    );
+    yield* annotate({ 'tool.size': `${prepared.width}x${prepared.height}`, 'tool.mime': prepared.mime, 'tool.bytes': prepared.bytes.length });
+  }).pipe(recordFailure(c, priceUsd, meta));
 });
 
 type LoadedReference = Reference & { uri: string };

@@ -133,10 +133,31 @@ export class CreationsApi extends HttpApiGroup.make('creations')
       success: Schema.Struct({ id: Schema.String, creation: Schema.NullOr(CreationView) }).pipe(HttpApiSchema.status(202)),
       error: ApiErrors,
     }),
+    /**
+     * Upscale 2x: a new creation, twice the width and height of this finished image, made on fal
+     * (SeedVR2) with no prompt, through the usual caps and limits. Asking again while one is made or
+     * after it is done returns that one.
+     */
+    HttpApiEndpoint.post('upscale', '/creations/:id/upscale', {
+      params: id,
+      success: Schema.Struct({ id: Schema.String, creation: Schema.NullOr(CreationView) }).pipe(HttpApiSchema.status(202)),
+      error: ApiErrors,
+    }),
+    /** Cut out: a new creation, this image's main subject on a transparent background (a PNG), made on fal (Bria RMBG 2.0). Asking again returns the one made. */
+    HttpApiEndpoint.post('cutout', '/creations/:id/cutout', {
+      params: id,
+      success: Schema.Struct({ id: Schema.String, creation: Schema.NullOr(CreationView) }).pipe(HttpApiSchema.status(202)),
+      error: ApiErrors,
+    }),
     HttpApiEndpoint.post('enhance', '/enhance', { payload: EnhanceBody, success: Schema.Struct({ prompt: Schema.String }), error: ApiErrors }),
   )
   .middleware(Access)
-  .annotateMerge(OpenApi.annotations({ title: 'Creations', description: 'Render from a prompt or edit a photo, then poll the creation until it is done.' })) {}
+  .annotateMerge(
+    OpenApi.annotations({
+      title: 'Creations',
+      description: 'Render from a prompt or edit a photo, then poll the creation until it is done. A finished image can be upscaled 2x or cut out of its background.',
+    }),
+  ) {}
 
 export class ChatApi extends HttpApiGroup.make('chat')
   .add(

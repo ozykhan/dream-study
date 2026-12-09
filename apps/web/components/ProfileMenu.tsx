@@ -3,7 +3,6 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { BudgetLines } from './BudgetPill';
 import { Icon } from './Icon';
 
 const PAGES = [
@@ -13,7 +12,7 @@ const PAGES = [
   { href: '/about', label: 'About' },
 ];
 
-/** The round button on the right of the top bar, with the pages that are not tabs and what is left to spend. */
+/** The round button on the right of the top bar, with the pages that are not tabs. */
 export function ProfileMenu({ repoUrl }: { repoUrl: string }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -53,7 +52,6 @@ export function ProfileMenu({ repoUrl }: { repoUrl: string }) {
       {open && (
         <div className="profile-pop" role="menu">
           <div className="profile-head">Unlocked on this browser</div>
-          <BudgetLines />
           <button type="button" role="menuitem" className="profile-item profile-button" onClick={newChat}>
             New thread
           </button>

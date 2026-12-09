@@ -6,7 +6,7 @@ import { imageUrls } from './images';
 import { reasonIn } from './lang';
 import { referenceNote } from './references';
 import { checkView } from './review';
-import { anyModel, formatUsd, type AnyModelId } from '@dream-study/contract/models';
+import { anyModel, type AnyModelId } from '@dream-study/contract/models';
 import type { CreationView, DarkroomInfo } from '@dream-study/contract/views';
 import { getStyle } from '@dream-study/contract/styles';
 
@@ -65,7 +65,7 @@ export const creationView = Effect.fn('creationView')(function* (c: Creation, vi
   const region = c.meta?.region;
   const info = c.meta?.regionInfo;
   if (region) notes.push('Only the marked area was redone; the rest is the original image');
-  if (region && info && info.segmented > 0) notes.push(`SAM 3 picked out the ${region.object ?? 'object'} under ${info.segmented === 1 ? 'the point' : `${info.segmented} points`} (${formatUsd(info.segmentUsd)})`);
+  if (region && info && info.segmented > 0) notes.push(`SAM 3 picked out the ${region.object ?? 'object'} under ${info.segmented === 1 ? 'the point' : `${info.segmented} points`}`);
   if (region && info && info.fallbacks > 0) notes.push(`Could not pick out the ${region.object ?? 'object'}, so a circle around the point was used`);
   const queuedMs = typeof c.meta?.queuedMs === 'number' ? c.meta.queuedMs : 0;
   if (queuedMs >= QUEUE_NOTE_MS) notes.push(`fal took ${Math.round(queuedMs / 1000)} s to start on it`);
@@ -75,7 +75,15 @@ export const creationView = Effect.fn('creationView')(function* (c: Creation, vi
     const u = imageUrls(r.imageId);
     return u ? [{ ...u, role: r.role, label: r.label ?? null }] : [];
   });
-  if (references.length > 0 && c.status !== 'routing') notes.push(referenceNote(refs, c.model));
+  if (references.length > 0 && c.status !== 'routing') notes.push(referenceNote(refs));
+  const tool = c.meta?.tool;
+  if (tool && c.status === 'done' && c.width && c.height) {
+    notes.push(
+      tool.kind === 'upscale'
+        ? `Upscaled 2x from ${tool.fromWidth}×${tool.fromHeight} to ${c.width}×${c.height}`
+        : `Cut out of a ${tool.fromWidth}×${tool.fromHeight} image: a PNG with a transparent background`,
+    );
+  }
   return {
     id: c.id,
     kind: c.kind,
@@ -110,6 +118,7 @@ export const creationView = Effect.fn('creationView')(function* (c: Creation, vi
     named: namedIn(c.meta?.signals),
     references: references.length > 0 ? references : null,
     check: checkView(c, !!visitorId && c.visitorId === visitorId),
+    tool: tool ? { kind: tool.kind, of: tool.of, fromWidth: tool.fromWidth, fromHeight: tool.fromHeight } : null,
   } satisfies CreationView;
 });
 

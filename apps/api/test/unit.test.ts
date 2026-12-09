@@ -426,7 +426,7 @@ describe('chat agent answers', () => {
     const system = (c: AgentContext) => String(agentMessages(c)[0].content);
     const state = (c: AgentContext) => String(agentMessages(c)[1].content);
     assert.match(system(ctx({ images: [leaf] })), /15\. Redo: an image described as "an edit of a marked area"/);
-    assert.match(system(ctx({ images: [leaf] })), /"redo": false, "erase": false, "subject": ""/);
+    assert.match(system(ctx({ images: [leaf] })), /"redo": false, "erase": false, "tool": null, "subject": ""/);
     assert.match(system(ctx({ images: [leaf] })), /Set "erase": true when the change is still only a removal/);
     assert.match(state(ctx({ images: [leaf] })), /image poster \("poster"; .*; an edit of a marked area \(the leaf\); done\)/);
     assert.match(state(ctx({ images: [{ ...leaf, marked: { object: 'leaf', erase: true } }] })), /; an edit of a marked area \(the leaf\), a removal; done\)/);
@@ -645,7 +645,7 @@ describe('chat agent answers', () => {
     assert.match(String(system.content), /\n13\. How many: /);
     assert.match(String(system.content), /\n14\. Look: /);
     assert.match(String(system.content), /- "ask": one short question to the visitor/);
-    assert.match(String(system.content), /"directions": \[\], "recommended": null, "why": "", "options": \[\], "look": null, "subject": ""/);
+    assert.match(String(system.content), /"directions": \[\], "recommended": null, "why": "", "options": \[\], "look": null, "tool": null, "subject": ""/);
     assert.match(String(user.content), /^Images per request: not asked yet$/m);
     assert.match(String(user.content), /^Look: available$/m);
     assert.match(String(agentMessages(ctx({ count: 3 }))[1].content), /^Images per request: 3, as in the last request$/m);
@@ -993,7 +993,7 @@ describe('chat agent answers', () => {
     assert.match(String(system.content), /- "directions": several images to choose from, rendered side by side: routes of a brief, or takes of one change/);
     assert.match(String(system.content), /\n11\. Directions: put three routes in "directions"/);
     assert.match(String(system.content), /\n12\. Chosen direction: /);
-    assert.match(String(system.content), /"suggestions": \[\], "directions": \[\], "recommended": null, "why": "", "subject": ""/);
+    assert.match(String(system.content), /"suggestions": \[\], "directions": \[\], "recommended": null, "why": "", "tool": null, "subject": ""/);
     assert.match(String(user.content), /^Chosen direction: "Bold graphic", Flat colour blocks\.; prompt of its image "A tea shop poster, flat colour blocks"$/m);
     assert.match(String(user.content), /^The visitor chose: a set of directions$/m);
     assert.match(String(user.content), /^agent \(directions: route 1 "Quiet morning" is image a; route 2 "Bold graphic" is image b\): Three routes\.$/m);
@@ -1004,7 +1004,7 @@ describe('chat agent answers', () => {
     // A marked edit is never a set; a photo can have takes.
     assert.doesNotMatch(agentSystemPrompt(0.4, 'off', true), /11\. Directions/);
     assert.doesNotMatch(agentSystemPrompt(0.4, 'off', true, false, false, false, { count: true, look: true }), /13\. How many|14\. Look|"options": \[\]|"look": null/);
-    assert.match(agentSystemPrompt(0.4, 'off', false, false, true), /"directions": \[\], "recommended": null, "why": "", "subject": "", "lang": "", "photo": ""\}/);
+    assert.match(agentSystemPrompt(0.4, 'off', false, false, true), /"directions": \[\], "recommended": null, "why": "", "tool": null, "subject": "", "lang": "", "photo": ""\}/);
     assert.match(agentSystemPrompt(0.4, 'off', false, false, true), /Takes: when the set is for a change to an image or a photo/);
   });
 });
@@ -1147,8 +1147,8 @@ describe('reference images', () => {
   });
 
   it('say what they add under the image', () => {
-    assert.equal(referenceNote([{ role: 'product' }], 'flux-2-edit'), 'Drawn from 1 reference image: the product (fal bills each as a megapixel in, so it costs $0.012 on top)');
-    assert.equal(referenceNote([{ role: 'character' }, { role: 'series' }, { role: 'mood' }], 'nano-banana-2-edit'), 'Drawn from 3 reference images: the character, the route and the mood');
+    assert.equal(referenceNote([{ role: 'product' }]), 'Drawn from 1 reference image: the product');
+    assert.equal(referenceNote([{ role: 'character' }, { role: 'series' }, { role: 'mood' }]), 'Drawn from 3 reference images: the character, the route and the mood');
   });
 
   it('near duplicates hash alike, different pictures do not', async () => {

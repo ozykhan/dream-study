@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { EDIT_MODELS, formatUsd, IMAGE_MODELS } from '@dream-study/contract/models';
+import { EDIT_MODELS, IMAGE_MODELS } from '@dream-study/contract/models';
 import { getSettings } from '@/lib/api';
 
 export const metadata: Metadata = { title: 'About' };
@@ -10,7 +10,7 @@ export default async function AboutPage() {
   const best = IMAGE_MODELS['gpt-image-2'];
   const fastEdit = EDIT_MODELS['flux-2-edit'];
   const bestEdit = EDIT_MODELS['nano-banana-2-edit'];
-  const { dailyCapUsd, totalCapUsd, falDailyCapUsd, falTotalCapUsd, hourlyImageLimit, routerModel, repoUrl } = await getSettings();
+  const { hourlyImageLimit, routerModel, repoUrl } = await getSettings();
   return (
     <>
       <div className="page-head">
@@ -25,15 +25,14 @@ export default async function AboutPage() {
           <li>The same flow: write a prompt, pick a style, pick a shape, press Create. Enhance rewrites the prompt with more visual detail first.</li>
           <li>
             Each prompt goes to the model that suits it, and every image is made on fal. {fast.label} by {fast.maker} makes most images in about {fast.measuredSeconds[0]}-
-            {fast.measuredSeconds[1]} s for {formatUsd(fast.pricePerImageUsd)}. {best.label} by {best.maker} takes {best.measuredSeconds[0]}-
-            {best.measuredSeconds[1]} s and costs {formatUsd(best.pricePerImageUsd)}, so it is only used when the image needs a fiddly object such as a
+            {fast.measuredSeconds[1]} s. {best.label} by {best.maker} takes {best.measuredSeconds[0]}-{best.measuredSeconds[1]} s, so it is only
+            used when the image needs a fiddly object such as a
             musical instrument, or three or more people. Text used to send an image there too, until the <Link href="/evals">evals</Link> showed{' '}
-            {fast.label} spelling it right nearly every time, sentences and Turkish letters included. Every image says which model made it, why, how
-            long it took and what it cost.
+            {fast.label} spelling it right nearly every time, sentences and Turkish letters included. Every image says which model made it, why and how
+            long it took.
           </li>
           <li>
-            Start from a photo: upload one and say what to change. Edits are routed the same way: {fastEdit.label} for most edits (
-            {fastEdit.pricing}, so about {formatUsd(fastEdit.pricePerImageUsd)}), {bestEdit.label} by {bestEdit.maker} ({bestEdit.pricing}) when the
+            Start from a photo: upload one and say what to change. Edits are routed the same way: {fastEdit.label} for most edits, {bestEdit.label} by {bestEdit.maker} when the
             edit needs readable text, a fiddly object or three or more people. The classifier also looks at the photo.
           </li>
           <li>Every aspect ratio is available on every image.</li>
@@ -65,7 +64,7 @@ export default async function AboutPage() {
           <li>Rules first, at no cost: quoted words, words after &quot;that says&quot; and similar, runs of capitals, a list of instruments and other fiddly objects, and counts of people.</li>
           <li>
             Then a small chat model through Singular ({routerModel}) reads the prompt for text to render, specific objects and the number of
-            people, and checks it is safe to make. It costs a fraction of a cent. If it does not answer, the rules decide.
+            people, and checks it is safe to make. If it does not answer, the rules decide.
           </li>
           <li>You can override it with Fast or Best, and the reason then says what auto would have done.</li>
           <li>Photo edits go through the same rules and classifier, choosing between {fastEdit.label} and {bestEdit.label}.</li>
@@ -75,9 +74,8 @@ export default async function AboutPage() {
         <ul>
           <li>The whole app sits behind an access code, and the backend refuses every page&apos;s data without it.</li>
           <li>
-            Hard caps on fal spend, which pays for every image: ${falDailyCapUsd.toFixed(2)} a day and ${falTotalCapUsd.toFixed(2)} in total. The
-            chat model on Singular has its own: ${dailyCapUsd.toFixed(2)} a day and ${totalCapUsd.toFixed(2)} in total. Renders in flight count at
-            their full estimate, so the caps hold even under load.
+            Hard caps on spend, a day and in total, on fal, which pays for every image, and on Singular for the chat model. Renders in flight
+            count at their full estimate, so the caps hold even under load.
           </li>
           <li>At most {hourlyImageLimit} images an hour per browser and per IP address.</li>
           <li>A word check and the classifier block unsafe prompts before anything is spent; the image models have their own filters too.</li>
@@ -93,10 +91,7 @@ export default async function AboutPage() {
             Images from a prompt went through Singular until 2026-12-04. Now they are made on fal too, so one provider and one budget pay for
             every image, and Singular runs only the chat model: the chat on Create, the classifier, Enhance and the critic.
           </li>
-          <li>
-            fal returns no cost with an image, so the costs shown are fal&apos;s list prices. It bills {best.label} by tokens; the app asks for
-            medium quality and counts about {formatUsd(best.pricePerImageUsd)} an image.
-          </li>
+          <li>{best.label} runs at medium quality on fal, where its default is high.</li>
         </ul>
 
         <h2>How it is built</h2>

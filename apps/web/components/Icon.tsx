@@ -201,6 +201,30 @@ const PATHS = {
       <rect width="7" height="5" x="3" y="16" rx="1" />
     </>
   ),
+  scissors: (
+    <>
+      <circle cx="6" cy="6" r="3" />
+      <path d="M8.12 8.12 12 12" />
+      <path d="M20 4 8.12 15.88" />
+      <circle cx="6" cy="18" r="3" />
+      <path d="M14.8 14.8 20 20" />
+    </>
+  ),
+  upscale: (
+    <>
+      <path d="M5 14v5h5" />
+      <path d="M5 19 19 5" />
+      <path d="M14 5h5v5" />
+      <rect x="3" y="3" width="18" height="18" rx="2" strokeDasharray="2.5 3" />
+    </>
+  ),
+  download: (
+    <>
+      <path d="M12 4v11" />
+      <path d="m7 10 5 5 5-5" />
+      <path d="M5 20h14" />
+    </>
+  ),
 } as const;
 
 export type IconName = keyof typeof PATHS;

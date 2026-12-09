@@ -13,7 +13,7 @@ export default async function LabPage({ searchParams }: { searchParams: Promise<
         <div>
           <h1>Lab</h1>
           <p>
-            One prompt on both models side by side, with time and cost, and what the router would have picked. Runs from the 2026-12-04
+            One prompt on both models side by side, with their times, and what the router would have picked. Runs from the 2026-12-04
             comparison also show the image the Dream app made for the same prompt.
           </p>
         </div>

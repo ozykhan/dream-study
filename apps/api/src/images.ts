@@ -104,6 +104,34 @@ export function imageUrls(imageId: string | null | undefined) {
 export const loadImageBytes = (id: string) =>
   query((db) => db.select({ bytes: images.bytes }).from(images).where(eq(images.id, id))).pipe(Effect.map(([row]) => row?.bytes ?? null));
 
+/** The most a cut-out is sent at: an upscale of up to 8 MP goes in at about 4 MP, so the PNG that comes back stays a few MB. */
+export const CUTOUT_MAX_PIXELS = 4_200_000;
+
+/**
+ * An image ready to send to a tool, as a data URI: as it is stored (an upscale takes at most about
+ * 2 MP, so the app sends no more than that), or for a cut-out of a bigger image, shrunk to 4 MP.
+ */
+export const toolSourceUri = (bytes: Buffer, maxPixels: number) =>
+  withSharp('could not prepare the image for the tool', async () => {
+    const meta = await sharp(bytes).metadata();
+    const type = sniffImageType(bytes);
+    const pixels = (meta.width ?? 0) * (meta.height ?? 0);
+    if (type && pixels > 0 && pixels <= maxPixels) return `data:${type};base64,${bytes.toString('base64')}`;
+    const scale = Math.sqrt(maxPixels / Math.max(1, pixels));
+    const out = await sharp(bytes)
+      .resize({ width: Math.max(1, Math.floor((meta.width ?? 1024) * scale)), height: Math.max(1, Math.floor((meta.height ?? 1024) * scale)), fit: 'inside' })
+      .png()
+      .toBuffer();
+    return `data:image/png;base64,${out.toString('base64')}`;
+  });
+
+/** An upscale over this many bytes is stored as a JPEG at quality 90 instead of what fal sent. */
+export const UPSCALE_MAX_BYTES = 3_500_000;
+
+/** An upscale as it is stored: as fal sent it, unless that is a big file. */
+export const slimUpscale = (bytes: Buffer) =>
+  bytes.length <= UPSCALE_MAX_BYTES ? Effect.succeed(bytes) : withSharp('could not re-encode the upscale', () => sharp(bytes).jpeg({ quality: 90, mozjpeg: true }).toBuffer());
+
 /**
  * A photo ready to send for an edit: at most one megapixel (fal resizes FLUX.2 inputs to that and
  * bills per megapixel), as a JPEG data URI.
@@ -115,6 +143,8 @@ export const editSource = (bytes: Buffer) =>
     const scale = Math.min(1, Math.sqrt(1_000_000 / pixels));
     const { data, info } = await sharp(bytes)
       .resize({ width: Math.max(1, Math.floor((meta.width ?? 1024) * scale)), height: Math.max(1, Math.floor((meta.height ?? 1024) * scale)), fit: 'inside' })
+      // A cut-out's transparent background would turn black as a JPEG: it goes in on white.
+      .flatten({ background: '#ffffff' })
       .jpeg({ quality: 90, mozjpeg: true })
       .toBuffer({ resolveWithObject: true });
     return { uri: `data:image/jpeg;base64,${data.toString('base64')}`, width: info.width, height: info.height };
@@ -128,6 +158,10 @@ export const editSourceUri = (bytes: Buffer) => Effect.map(editSource(bytes), (s
  */
 export const previewUri = (bytes: Buffer, side = 512) =>
   withSharp('could not make a preview of the photo', async () => {
-    const out = await sharp(bytes).resize({ width: side, height: side, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: side > 512 ? 85 : 80 }).toBuffer();
+    const out = await sharp(bytes)
+      .resize({ width: side, height: side, fit: 'inside', withoutEnlargement: true })
+      .flatten({ background: '#ffffff' })
+      .jpeg({ quality: side > 512 ? 85 : 80 })
+      .toBuffer();
     return `data:image/jpeg;base64,${out.toString('base64')}`;
   });

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useState } from 'react';
-import { formatSeconds, formatUsd } from '@dream-study/contract/models';
+import { formatSeconds } from '@dream-study/contract/models';
 import type { ReimagineView } from '@dream-study/contract/views';
 import { BeforeAfter } from './BeforeAfter';
 import { CheckNote } from './CheckNote';
@@ -73,9 +73,6 @@ export function ReimagineCard({ r }: { r: ReimagineView }) {
           <div className="facts">
             <span>
               Time <b>{formatSeconds(after.renderMs)}</b>
-            </span>
-            <span>
-              Cost <b>{formatUsd(after.costUsd)}</b>
             </span>
             {r.original.source === 'dream' && (
               <span>

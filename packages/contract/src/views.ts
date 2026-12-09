@@ -93,6 +93,20 @@ export const ImageCheck = Schema.Struct({
 });
 export type ImageCheck = typeof ImageCheck.Type;
 
+/** The tools for a finished image: a bigger copy, or the subject cut out. */
+export const ImageToolId = Schema.Literals(['upscale', 'cutout']);
+
+/** What a tool made an image from. */
+export const ToolInfo = Schema.Struct({
+  kind: ImageToolId,
+  /** The creation it was made from, or null for a photo the visitor sent. */
+  of: Schema.NullOr(Schema.String),
+  /** The size of the image it was made from. */
+  fromWidth: Schema.Number,
+  fromHeight: Schema.Number,
+});
+export type ToolInfo = typeof ToolInfo.Type;
+
 /** One image render, as pages show it. */
 export const CreationView = Schema.Struct({
   id: Schema.String,
@@ -145,6 +159,12 @@ export const CreationView = Schema.Struct({
    * checks, a seed, or not finished). Optional, for older backends.
    */
   check: Schema.optional(Schema.NullOr(ImageCheck)),
+  /**
+   * Made by a tool from another image, with no prompt: `upscale` (twice the size) or `cutout` (the
+   * subject on a transparent background, a PNG), with the creation it was made from (null for a
+   * photo) and that image's size. Optional, for older backends.
+   */
+  tool: Schema.optional(Schema.NullOr(ToolInfo)),
 });
 export type CreationView = typeof CreationView.Type;
 

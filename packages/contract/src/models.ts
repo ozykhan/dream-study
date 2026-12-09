@@ -8,7 +8,10 @@ export type ImageModelId = 'flux-2-dev' | 'gpt-image-2';
 export type EditModelId = 'flux-2-edit' | 'nano-banana-2-edit';
 /** Edits of a marked area: the model gets the image and a mask, and paints only inside the mask. */
 export type MaskModelId = 'flux-fill-pro' | 'gpt-image-2-mask' | 'flux-erase';
-export type AnyModelId = ImageModelId | EditModelId | MaskModelId;
+/** Tools that change a finished image with no prompt: a bigger copy, or its subject cut out. */
+export type ImageTool = 'upscale' | 'cutout';
+export type ToolModelId = 'seedvr-upscale' | 'bria-rmbg';
+export type AnyModelId = ImageModelId | EditModelId | MaskModelId | ToolModelId;
 export type Tier = 'fast' | 'best';
 export type Provider = 'singular' | 'fal';
 /** Who made a creation: the paid providers, or the mesh (Darkroom), which costs no money. */
@@ -50,7 +53,16 @@ export type MaskModel = ModelBase & {
   pricing: string;
 };
 
-export type AnyModel = ImageModel | EditModel | MaskModel;
+export type ToolModel = ModelBase & {
+  id: ToolModelId;
+  tool: ImageTool;
+  provider: 'fal';
+  /** fal's model id. */
+  endpoint: string;
+  pricing: string;
+};
+
+export type AnyModel = ImageModel | EditModel | MaskModel | ToolModel;
 
 /** Text to image, through fal. Sources: fal.ai/models/fal-ai/flux-2 and fal.ai/models/openai/gpt-image-2 (read 2026-12-04). */
 export const IMAGE_MODELS: Record<ImageModelId, ImageModel> = {
@@ -205,6 +217,78 @@ export const MASK_MODELS: Record<MaskModelId, MaskModel> = {
 export const SEGMENT_MODEL = { label: 'SAM 3', maker: 'Meta', endpoint: 'fal-ai/sam-3/image', pricePerCallUsd: 0.005 } as const;
 
 /**
+ * Tools for a finished image, on fal, with no prompt: Upscale 2x doubles its width and height, and
+ * Cut out keeps the main subject on a transparent background (a PNG). Neither goes through the
+ * router: the image they start from was already checked when it was made. Sources:
+ * fal.ai/models/fal-ai/seedvr/upscale/image and fal.ai/models/fal-ai/bria/background/remove (read 2026-12-09).
+ */
+export const TOOL_MODELS: Record<ToolModelId, ToolModel> = {
+  'seedvr-upscale': {
+    id: 'seedvr-upscale',
+    tool: 'upscale',
+    tier: 'fast',
+    label: 'SeedVR2',
+    maker: 'ByteDance',
+    provider: 'fal',
+    endpoint: 'fal-ai/seedvr/upscale/image',
+    // "$0.001 per megapixels"; fal doesn't say whether in or out, so the app counts the megapixels
+    // out, rounded up (toolPriceUsd): $0.005 for a 1024x1024 image made 2048x2048 (4.2 MP).
+    pricePerImageUsd: 0.005,
+    pricing: '$0.001 per megapixel',
+    // Not measured yet: a guess until six have finished (typicalSeconds in apps/api/src/views.ts).
+    measuredSeconds: [5, 20],
+    strengths: 'Doubles the size and sharpens detail, for print and big screens',
+  },
+  'bria-rmbg': {
+    id: 'bria-rmbg',
+    tool: 'cutout',
+    tier: 'fast',
+    label: 'Bria RMBG 2.0',
+    maker: 'Bria',
+    provider: 'fal',
+    endpoint: 'fal-ai/bria/background/remove',
+    // "$0.018 per image without a prompt"; the app never sends one.
+    pricePerImageUsd: 0.018,
+    pricing: '$0.018 an image',
+    // Not measured yet: a guess until six have finished.
+    measuredSeconds: [3, 10],
+    strengths: 'Keeps the main subject on a transparent background',
+  },
+};
+
+/** The model each tool runs on. */
+export const TOOL_MODEL: Record<ImageTool, ToolModelId> = { upscale: 'seedvr-upscale', cutout: 'bria-rmbg' };
+
+/** How much Upscale makes an image bigger, on each side. 2x only: a 4x PNG of a 1 MP image would be tens of MB in the database. */
+export const UPSCALE_FACTOR = 2;
+/**
+ * The largest image Upscale takes: a little over 2 megapixels and 2048 px on its longer side, so the
+ * result is at most about 8.4 MP and 4096 px. Every image the app makes is at most 1 MP; an upscale
+ * of an upscale is too big already.
+ */
+export const UPSCALE_MAX_PIXELS = 2_200_000;
+export const UPSCALE_MAX_SIDE = 2048;
+
+/** What a tool costs on an image of this size: Upscale by the megapixels out, rounded up; Cut out by the image. */
+export function toolPriceUsd(tool: ImageTool, width: number, height: number): number {
+  if (tool === 'cutout') return TOOL_MODELS['bria-rmbg'].pricePerImageUsd;
+  const outMp = Math.ceil((width * UPSCALE_FACTOR * height * UPSCALE_FACTOR) / 1_000_000);
+  return Number((0.001 * Math.max(1, outMp)).toFixed(4));
+}
+
+/**
+ * Why a tool can't run on an image, or null when it can: an upscale needs an image of at most about
+ * 2 megapixels, and a cut-out can't be upscaled (the upscaler drops the transparency) or cut out again.
+ */
+export function toolRefusal(tool: ImageTool, image: { width: number; height: number }, cutout: boolean): string | null {
+  if (cutout) return tool === 'cutout' ? 'This image is a cut-out already.' : "A cut-out can't be upscaled: the upscaler drops its transparent background. Upscale the image first, then cut it out.";
+  if (tool === 'upscale' && (image.width * image.height > UPSCALE_MAX_PIXELS || Math.max(image.width, image.height) > UPSCALE_MAX_SIDE)) {
+    return `This image is ${image.width}×${image.height} already. Upscale 2x takes images up to about 2 megapixels.`;
+  }
+  return null;
+}
+
+/**
  * A new image can be drawn from reference images (a board's pictures, the route a thread follows,
  * an image the visitor names): the prompt and up to this many images go to an edit model, which
  * makes a new picture from them. FLUX.2 [dev] edit reads four images at most ("A maximum of 4 images
@@ -260,9 +344,14 @@ export function maskModel(id: string | null | undefined): MaskModel | null {
   return id && id in MASK_MODELS ? MASK_MODELS[id as MaskModelId] : null;
 }
 
+/** A tool's model (fal), or null. */
+export function toolModel(id: string | null | undefined): ToolModel | null {
+  return id && id in TOOL_MODELS ? TOOL_MODELS[id as ToolModelId] : null;
+}
+
 /** Any model the app knows, or null. */
 export function anyModel(id: string | null | undefined): AnyModel | null {
-  return imageModel(id) ?? editModel(id) ?? maskModel(id);
+  return imageModel(id) ?? editModel(id) ?? maskModel(id) ?? toolModel(id);
 }
 
 export type ChatRates = { inPerMillionUsd: number; outPerMillionUsd: number };

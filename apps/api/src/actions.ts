@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { Effect } from 'effect';
-import { isAspect, type AspectId } from '@dream-study/contract/aspect';
+import { closestAspect, isAspect, type AspectId } from '@dream-study/contract/aspect';
 import { checkLimits, type Spend } from './budget';
 import { AppConfig } from './config';
 import { query } from './db';
-import { creations, labRuns, reimaginings, type CreationKind, type CreationMeta, type ModelChoice, type Reference } from './db/schema';
+import { creations, labRuns, reimaginings, type Creation, type CreationKind, type CreationMeta, type ModelChoice, type Reference, type ToolMeta } from './db/schema';
 import { refuse } from './errors';
 import { Jobs } from './jobs';
 import type { Lang } from './lang';
@@ -22,6 +22,10 @@ import {
   MAX_REFERENCES,
   referencedPriceUsd,
   SEGMENT_MODEL,
+  TOOL_MODEL,
+  toolPriceUsd,
+  toolRefusal,
+  type ImageTool,
 } from '@dream-study/contract/models';
 import { segmentCalls, type Region } from '@dream-study/contract/marks';
 import { getPreset } from '@dream-study/contract/presets';
@@ -212,6 +216,99 @@ export const fixFlaw = Effect.fn('fixFlaw')(function* (id: string, who: Who) {
   );
   yield* saveFixedBy(c.id, fixId);
   return fixId;
+});
+
+/** Why the app chose the tool's model, as the line under the image says it. lang.ts has it in Turkish. */
+export const TOOL_REASON: Record<ImageTool, string> = {
+  upscale: 'Upscale 2x: SeedVR2 doubles the size and sharpens the detail, with no prompt',
+  cutout: 'Cut out: Bria RMBG 2.0 keeps the main subject on a transparent background, with no prompt',
+};
+
+/** What a tool works on: one of the visitor's finished images, or a photo they sent (with the message it came with). */
+export type ToolSource =
+  | { creation: Creation }
+  | { photo: { imageId: string; width: number; height: number; text: string } };
+
+/** A tool creation of this image still being made or done, so a second tap starts no second one. */
+const madeByTool = (of: string, tool: ImageTool, visitorId: string) =>
+  query((db) =>
+    db
+      .select({ id: creations.id })
+      .from(creations)
+      .where(
+        and(
+          eq(creations.visitorId, visitorId),
+          inArray(creations.status, ['routing', 'running', 'done']),
+          sql`${creations.meta}->'tool'->>'of' = ${of}`,
+          sql`${creations.meta}->'tool'->>'kind' = ${tool}`,
+        ),
+      )
+      .orderBy(desc(creations.createdAt))
+      .limit(1),
+  ).pipe(Effect.map(([row]) => row?.id ?? null));
+
+/**
+ * Starts a tool on an image: Upscale 2x or Cut out, on fal, with no prompt and no router. It is
+ * priced from the image's size (toolPriceUsd) and held to the fal caps and the image limits before
+ * anything is spent, like any render. A photo the visitor sent is screened by the classifier first
+ * (runTool), so that is counted too. An image the tool already made, or is making, from the same
+ * creation is returned instead of a new one. Returns the new creation's id.
+ */
+export const startTool = Effect.fn('startTool')(function* (input: { tool: ImageTool; source: ToolSource; lang?: Lang }, who: Who) {
+  if (!(yield* photosEnabled)) return yield* imagesOff(false);
+  const made = 'creation' in input.source ? input.source.creation : null;
+  const photo = 'photo' in input.source ? input.source.photo : null;
+  if (made && (made.visitorId !== who.visitorId)) return yield* refuse(404, 'not_found', 'No such image.');
+  if (made && (made.status === 'routing' || made.status === 'running')) return yield* refuse(409, 'busy', 'Wait for the image to finish first.');
+  const imageId = made ? made.imageId : photo!.imageId;
+  const size = made ? (made.width && made.height ? { width: made.width, height: made.height } : null) : { width: photo!.width, height: photo!.height };
+  if (!imageId || !size || (made && made.status !== 'done')) return yield* refuse(409, 'invalid', 'That image has nothing to work on. Pick one that finished.');
+  const refusal = toolRefusal(input.tool, size, made?.meta?.tool?.kind === 'cutout');
+  if (refusal) return yield* refuse(409, 'invalid', refusal);
+  if (made) {
+    const already = yield* madeByTool(made.id, input.tool, who.visitorId);
+    if (already) return already;
+  }
+
+  const priceUsd = toolPriceUsd(input.tool, size.width, size.height);
+  // A photo goes past the classifier first, which is the safety check.
+  const screen = !!photo;
+  yield* checkLimits({ visitorId: who.visitorId, ip: who.ip, spend: { fal: priceUsd, ...(screen ? { singular: ROUTE_ESTIMATE_USD } : {}) }, images: 1 });
+  const tool: ToolMeta = { kind: input.tool, of: made?.id ?? null, fromWidth: size.width, fromHeight: size.height, ...(screen ? { screen: true } : {}) };
+  const id = randomUUID();
+  yield* annotate({ 'tool.kind': input.tool, 'tool.of': tool.of, 'tool.price_usd': priceUsd, 'creation.id': id });
+  yield* query((db) =>
+    db.insert(creations).values({
+      id,
+      visitorId: who.visitorId,
+      ip: who.ip,
+      kind: 'create',
+      // What the image shows, for the gallery and the agent: the prompt it was made from, or the message a photo came with.
+      prompt: made ? made.prompt : photo!.text.trim() || 'A photo',
+      styleId: made?.styleId ?? 'none',
+      // No prompt goes to a tool.
+      finalPrompt: '',
+      aspect: made && isAspect(made.aspect) ? made.aspect : closestAspect(size.width, size.height),
+      requested: 'auto',
+      model: TOOL_MODEL[input.tool],
+      provider: 'fal',
+      routeSource: 'user',
+      routeReason: TOOL_REASON[input.tool],
+      sourceImageId: imageId,
+      status: 'routing',
+      estimateUsd: priceUsd,
+      meta: { tool, ...(input.lang === 'tr' || made?.meta?.lang === 'tr' ? { lang: 'tr' as const } : {}) },
+    }),
+  );
+  yield* startRender(id);
+  return id;
+});
+
+/** A tool on one of the visitor's creations, by its id (POST /api/creations/:id/upscale and /cutout). */
+export const toolOn = Effect.fn('toolOn')(function* (id: string, tool: ImageTool, who: Who) {
+  const [c] = yield* query((db) => db.select().from(creations).where(eq(creations.id, id)));
+  if (!c || c.visitorId !== who.visitorId) return yield* refuse(404, 'not_found', 'No such creation.');
+  return yield* startTool({ tool, source: { creation: c } }, who);
 });
 
 /**

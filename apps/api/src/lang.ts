@@ -66,8 +66,8 @@ export const REPLIES = {
     tr: 'Bugünün görsel bütçesinde bir düzenleme için yeterli pay kalmadı. 00:00 UTC’de sıfırlanana kadar yalnızca yeni görsel yapabilirim.',
   },
   outOfScope: {
-    en: 'I can only help with images here: making them, changing them, and the models and costs behind them.',
-    tr: 'Burada yalnızca görsellerle ilgili yardımcı olabilirim: yapmak, değiştirmek, arkalarındaki modeller ve maliyetler.',
+    en: 'I can only help with images here: making them, changing them, and the models behind them.',
+    tr: 'Burada yalnızca görsellerle ilgili yardımcı olabilirim: yapmak, değiştirmek ve arkalarındaki modeller.',
   },
   fallback: {
     en: "I couldn't plan this one, so your words went to the model as you wrote them.",
@@ -170,6 +170,14 @@ export const REPLIES = {
     en: "The set couldn't start.",
     tr: 'Set başlatılamadı.',
   },
+  doingUpscale: {
+    en: 'Making it twice the size.',
+    tr: 'İki katı büyüklüğe çıkarıyorum.',
+  },
+  doingCutout: {
+    en: 'Cutting out the subject, on a transparent background.',
+    tr: 'Konuyu şeffaf bir arka plana kesip çıkarıyorum.',
+  },
   pickMarkedAgain: {
     en: 'Pick the image you marked again, then send the change.',
     tr: 'İşaretlediğiniz görseli yeniden seçip değişikliği gönderin.',
@@ -202,6 +210,8 @@ const REASON_TR: Array<[RegExp, string | ((...m: string[]) => string)]> = [
   [/^Only the marked area changes, with no text or fiddly objects, so the fast model is enough/, 'Yalnızca işaretli alan değişiyor, yazı ya da ayrıntılı nesne yok, bu yüzden hızlı model yeterli'],
   [/^Only removes what is marked, so the eraser model rebuilds what was behind it, with no prompt/, 'Yalnızca işaretli olanı kaldırıyor, bu yüzden silgi modeli arkasında kalanı istem olmadan yeniden kuruyor'],
   [/^Readable text (“[^:]*”): in the evals the fast model spelled every word right/, (_, q) => `Okunur yazı ${q}: testlerde hızlı model her kelimeyi doğru yazdı`],
+  [/^Upscale 2x: SeedVR2 doubles the size and sharpens the detail, with no prompt/, 'İki kat büyütme: SeedVR2 boyutu ikiye katlıyor ve ayrıntıyı keskinleştiriyor, istem olmadan'],
+  [/^Cut out: Bria RMBG 2\.0 keeps the main subject on a transparent background, with no prompt/, 'Kesip çıkarma: Bria RMBG 2.0 ana konuyu şeffaf bir arka planda bırakıyor, istem olmadan'],
   [/^Readable text: /, 'Okunur yazı: '],
   [/^Specific object: /, 'Ayrıntılı nesne: '],
   [/^A crowd with their own details/, 'Her biri ayrı ayrıntılı bir kalabalık'],

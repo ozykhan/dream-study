@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { namedNote } from '@dream-study/contract/format';
-import { formatSeconds } from '@dream-study/contract/models';
+import { formatSeconds, type ImageTool } from '@dream-study/contract/models';
 import { IDEAS } from '@dream-study/contract/presets';
 import { settingsChanges } from '@dream-study/contract/settings-reply';
 import type { Mark } from '@dream-study/contract/marks';
@@ -20,12 +20,13 @@ import type {
   ChatView,
   CreationView,
 } from '@dream-study/contract/views';
-import { refreshBudget, useBudget } from './BudgetPill';
+import { refreshBudget } from './BudgetPill';
 import { References } from './References';
 import { ChatBar, type Chips, type Photo } from './ChatBar';
 import { CheckNote } from './CheckNote';
 import { ModelPill } from './CreationCard';
 import { Icon, type IconName } from './Icon';
+import { isCutout, TOOL_LABEL, ToolButtons } from './ImageTools';
 import { MarkEditor, MarksOverlay, type MarkImage } from './Marks';
 import { PinToBoard } from './PinToBoard';
 import { shapeOf } from './shape';
@@ -52,7 +53,7 @@ type Target = { id: string; subject: string; thumbUrl: string | null; image: Mar
 
 /** "6 s of about 16 s" while an image renders; "Choosing a model" before. */
 function progressText(c: CreationView, elapsed: number): string {
-  if (c.status === 'routing') return c.source ? 'Checking the photo and choosing a model' : 'Choosing a model';
+  if (c.status === 'routing') return c.tool ? 'Starting' : c.source ? 'Checking the photo and choosing a model' : 'Choosing a model';
   const about = c.expectedSeconds ? Math.round((c.expectedSeconds[0] + c.expectedSeconds[1]) / 2) : null;
   // No-break spaces keep "16 s" on one line in the small placeholder.
   const so = `${Math.round(elapsed / 1000)}\u00a0s`;
@@ -79,7 +80,7 @@ function TurnImage({
   const now = useTicker(pending);
   if (c.status === 'done' && c.image) {
     return (
-      <button type="button" className="turn-img" style={shapeOf(c)} data-selected={selected || undefined} aria-label="Show full size" onClick={() => onOpen(c)}>
+      <button type="button" className="turn-img" style={shapeOf(c)} data-selected={selected || undefined} data-cutout={isCutout(c) || undefined} aria-label="Show full size" onClick={() => onOpen(c)}>
         {/* The latest image is shown large, so it gets the full file rather than the thumbnail. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={hero ? c.image.url : c.image.thumbUrl} alt={c.prompt} loading="lazy" />
@@ -205,6 +206,8 @@ function ImageTurn(props: {
   onAlternative?: (a: ChatAlternative) => void;
   /** Sends the fix of what the check found as the next message. */
   onFix?: (c: CreationView) => void;
+  /** Runs Upscale 2x or Cut out on the image, as the next message. */
+  onTool?: (c: CreationView, tool: ImageTool) => void;
   busy?: boolean;
 }) {
   const onSettled = useCallback(() => refreshBudget(), []);
@@ -229,6 +232,12 @@ function ImageTurn(props: {
           <div className="turn-facts">
             <ModelPill c={c} />
             {done && c.renderMs != null && <span className="turn-numbers">{formatSeconds(c.renderMs)}</span>}
+            {/* An upscale says its new size; a cut-out that it is a PNG. */}
+            {done && c.tool && c.image && (
+              <span className="turn-numbers">
+                {c.tool.kind === 'upscale' ? `${c.tool.fromWidth}×${c.tool.fromHeight} → ${c.image.width}×${c.image.height}` : `PNG, ${c.image.width}×${c.image.height}`}
+              </span>
+            )}
             {pick && (
               <button type="button" className="turn-open turn-edit" aria-pressed={props.selected} title="Make your next message a change to this image" onClick={pick}>
                 <Icon name="pencil" size={12} />
@@ -241,6 +250,7 @@ function ImageTurn(props: {
                 Mark
               </button>
             )}
+            {done && props.onTool && <ToolButtons c={c} variant="turn" busy={props.busy} onRun={(t) => props.onTool!(c, t)} />}
             {done && (
               <Link href={`/creations/${c.id}`} className="turn-open" title="Open the creation page">
                 Open
@@ -470,7 +480,23 @@ function ideaIcon(idea: string): IconName {
 type Viewing = { c: CreationView; target: Target | null };
 
 /** An image full size over the page, with Edit (when it can be changed) and the creation page. */
-function Lightbox({ v, editing, onEdit, onMark, onClose }: { v: Viewing; editing: boolean; onEdit: (t: Target) => void; onMark: (t: Target) => void; onClose: () => void }) {
+function Lightbox({
+  v,
+  editing,
+  busy,
+  onEdit,
+  onMark,
+  onTool,
+  onClose,
+}: {
+  v: Viewing;
+  editing: boolean;
+  busy: boolean;
+  onEdit: (t: Target) => void;
+  onMark: (t: Target) => void;
+  onTool: (c: CreationView, tool: ImageTool) => void;
+  onClose: () => void;
+}) {
   const close = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     close.current?.focus();
@@ -482,7 +508,7 @@ function Lightbox({ v, editing, onEdit, onMark, onClose }: { v: Viewing; editing
   if (!c.image) return null;
   return (
     <div className="lightbox" role="dialog" aria-modal="true" aria-label="The image full size" onClick={onClose}>
-      <figure className="lightbox-figure" style={shapeOf(c)} onClick={(e) => e.stopPropagation()}>
+      <figure className="lightbox-figure" style={shapeOf(c)} data-cutout={isCutout(c) || undefined} onClick={(e) => e.stopPropagation()}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={c.image.url} alt={c.prompt} width={c.image.width} height={c.image.height} />
         <figcaption className="lightbox-bar">
@@ -506,7 +532,12 @@ function Lightbox({ v, editing, onEdit, onMark, onClose }: { v: Viewing; editing
                 Mark an area
               </button>
             )}
+            <ToolButtons c={c} variant="btn" busy={busy} onRun={(t) => onTool(c, t)} />
             {c.mine && <PinToBoard creationId={c.id} />}
+            <a className="btn btn-sm" href={`${c.image.url}?download=1`} title={isCutout(c) ? 'Download the PNG, with its transparent background' : 'Download the image'}>
+              <Icon name="download" size={14} />
+              {isCutout(c) ? 'PNG' : 'Download'}
+            </a>
             <Link href={`/creations/${c.id}`} className="btn btn-sm">
               Open page
               <Icon name="open" size={14} />
@@ -523,7 +554,7 @@ function Lightbox({ v, editing, onEdit, onMark, onClose }: { v: Viewing; editing
 
 /**
  * The Create screen as one conversation with the image agent: the thread above, idea chips and
- * the chat bar pinned to the bottom, and the spend line under it.
+ * the chat bar pinned to the bottom, and a hint under it.
  */
 export function ChatStudio(props: {
   /** Photo input is on (the server has a fal key). */
@@ -558,7 +589,6 @@ export function ChatStudio(props: {
   const thumbs = useMemo(() => new Set(props.thumbs), [props.thumbs]);
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
-  const budget = useBudget();
   // The image the marks go on: the attached photo, else the picked image.
   const markable: MarkImage | null = photo ? { url: photo.url, width: photo.width, height: photo.height } : (target?.image ?? null);
   const markedNow: ChatMarked | null =
@@ -701,23 +731,26 @@ export function ChatStudio(props: {
     };
   }, []);
 
-  async function send(raw: string, opts: { action?: 'create' | 'edit'; targetId?: string | null; pick?: string } = {}) {
+  async function send(raw: string, opts: { action?: 'create' | 'edit'; targetId?: string | null; pick?: string; tool?: ImageTool } = {}) {
     const message = raw.trim();
     if (busy) return;
     if (!message) return setError('Write a message first.');
     setError('');
+    // A tool runs on the image it was tapped on, and leaves what is in the bar as it is.
+    const aside = !!opts.tool;
     // Going with a route is about that route alone: no photo, picked image or marks go with it.
-    const usedPhoto = opts.pick ? null : photo;
+    const usedPhoto = opts.pick || aside ? null : photo;
     const targetId = opts.pick ? null : opts.targetId !== undefined ? opts.targetId : (target?.id ?? null);
     // Marks go with the image they were drawn on: the photo, or the picked image when the message is about it.
     const withMarks = opts.targetId === undefined && !opts.pick ? markedNow : null;
     setSending({ text: message, photo: usedPhoto?.url ?? null, marked: withMarks });
-    setText('');
+    if (!aside) setText('');
     try {
       const fields: Record<string, string> = { text: message, styleId: chips.styleId, aspect: chips.aspect, model: chips.model };
       if (targetId && !usedPhoto) fields.targetId = targetId;
       if (opts.action) fields.action = opts.action;
       if (opts.pick) fields.pick = opts.pick;
+      if (opts.tool) fields.tool = opts.tool;
       if (thread != null) fields.thread = String(thread);
       let init: RequestInit;
       if (usedPhoto) {
@@ -736,7 +769,7 @@ export function ChatStudio(props: {
       const j = (await res.json().catch(() => null)) as (ChatSent & { message?: string }) | null;
       if (!res.ok || !j) {
         setError(j?.message ?? 'Something went wrong. Try again.');
-        if (!opts.action && !opts.pick) setText(message);
+        if (!opts.action && !opts.pick && !aside) setText(message);
         return;
       }
       // After a pick, the route it names is the one the thread follows; a take replaces only the take picked before it.
@@ -763,13 +796,15 @@ export function ChatStudio(props: {
       setSuggestions(j.suggestions);
       setChips({ styleId: j.chips.styleId, aspect: j.chips.aspect as Chips['aspect'], model: j.chips.model });
       if (j.working) setTurn(j.user.id);
-      setPhoto(null);
-      setTarget(null);
-      setMarks(null);
+      if (!aside) {
+        setPhoto(null);
+        setTarget(null);
+        setMarks(null);
+      }
       refreshBudget();
     } catch {
       setError('Could not reach the server. Try again.');
-      if (!opts.action && !opts.pick) setText(message);
+      if (!opts.action && !opts.pick && !aside) setText(message);
     } finally {
       setSending(null);
     }
@@ -807,6 +842,12 @@ export function ChatStudio(props: {
   };
 
 
+  /** Upscale 2x or Cut out on an image of the thread: the image it makes is the reply, with no agent call. */
+  const runTool = (c: CreationView, tool: ImageTool) => {
+    setViewing(null);
+    void send(TOOL_LABEL[tool], { tool, targetId: c.id });
+  };
+
   const lastAgent = [...messages].reverse().find((m) => m.role === 'agent');
   // Before the first message, one of the ideas is an open brief, which comes back as routes.
   const ideas = suggestions.length > 0 ? suggestions : [FIRST_BRIEF, ...IDEAS.slice(0, 2)];
@@ -815,17 +856,7 @@ export function ChatStudio(props: {
   // A question from the agent waits for its answer: its own taps take the place of the idea chips.
   const lastMessage = messages[messages.length - 1];
   const asking = lastMessage?.role === 'agent' && !!lastMessage.options && lastMessage.options.length > 0;
-  const edit = !!photo || !!target;
-  const left = edit && photo ? budget?.photos?.leftUsd : budget?.leftUsd;
   const heroId = [...messages].reverse().find((m) => m.role === 'agent' && m.creation)?.id;
-  // What is left today, in the bar's options panel on phones. The top bar's chip says it on wide
-  // screens; narrow ones have no room for it there.
-  const spend =
-    left != null ? (
-      <>
-        <span className="cost">${left.toFixed(2)}</span> left today{edit && photo ? ' for photo edits' : ''}
-      </>
-    ) : null;
   const ideasRow = (
     <div className="chat-ideas" aria-label={suggestions.length > 0 ? 'Follow-ups' : 'Ideas'}>
       {ideas.map((idea) => (
@@ -881,6 +912,7 @@ export function ChatStudio(props: {
                   alternative={m.id === lastAgent?.id ? m.alternative : null}
                   onAlternative={(a) => send(a.text, { action: a.action, targetId: a.targetId })}
                   onFix={(c) => send(`Fix it: ${c.check?.flaw ?? 'what is wrong'}`, { action: 'edit', targetId: c.id })}
+                  onTool={runTool}
                   busy={busy}
                 />
               ) : m.action === 'settings' ? (
@@ -942,7 +974,6 @@ export function ChatStudio(props: {
             busy={busy}
             onSend={() => send(text)}
             inputRef={input}
-            spend={spend}
             board={board}
             boards={props.boards}
             onBoard={pickBoard}
@@ -960,6 +991,8 @@ export function ChatStudio(props: {
         <Lightbox
           v={viewing}
           editing={target?.id === viewing.c.id}
+          busy={busy}
+          onTool={runTool}
           onEdit={(t) => {
             setViewing(null);
             selectTarget(t);
