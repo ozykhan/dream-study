@@ -85,6 +85,11 @@ export const ChatBody = Schema.Struct({
   thread: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(12)))),
   /** Marks on the clicked image or the attached photo: the change goes only there. */
   marks: Schema.optional(Schema.NullOr(Marks)),
+  /**
+   * Return at once with the agent's turn still working, and poll it (GET /chat/turn) to see each
+   * step as it happens. Without it the request waits for the whole turn, as before.
+   */
+  live: Schema.optional(Schema.Boolean),
 });
 export const UnlockBody = Schema.Struct({ code: Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(200)) });
 export const AlbumBody = Schema.Struct({

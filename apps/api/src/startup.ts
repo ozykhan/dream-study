@@ -1,8 +1,8 @@
-import { and, eq, lt, ne, or } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, lt, ne, or, sql } from 'drizzle-orm';
 import { Effect } from 'effect';
 import { refreshOldPalettes } from './boards';
 import { query } from './db';
-import { creations } from './db/schema';
+import { chatMessages, creations } from './db/schema';
 import { seed } from './seed';
 
 /**
@@ -11,12 +11,37 @@ import { seed } from './seed';
  */
 export const STALE_RENDER_MS = 6 * 60_000;
 
+/**
+ * A chat turn still working after this long was cut off the same way. A turn ends on its own within
+ * AGENT_DEADLINE_MS and an agent call's timeout, and one that the server stops ends itself (chat.ts).
+ */
+export const STALE_TURN_MS = 5 * 60_000;
+
+/** The reply a cut-off turn ends with. */
+export const STOPPED_TURN = 'The server stopped during this message. Send it again.';
+
+/** A chat row of a turn still working (ChatMeta's `working`). */
+export const workingRow = isNotNull(sql`${chatMessages.meta} ->> 'working'`);
+
+/**
+ * Ends the working messages among `ids`, or those that started before `before`: the text says why,
+ * `working` goes, and the message keeps whatever image it had started.
+ */
+export const endWorking = (text: string, where: { ids: string[] } | { before: Date }) =>
+  query((db) =>
+    db
+      .update(chatMessages)
+      .set({ text, action: sql`coalesce(${chatMessages.action}, 'answer')`, meta: sql`${chatMessages.meta} - 'working'` })
+      .where(and(workingRow, 'ids' in where ? inArray(chatMessages.id, where.ids) : lt(chatMessages.createdAt, where.before))),
+  );
+
 const g = globalThis as unknown as { __dreamLastSweep?: number };
 
 /**
  * Marks renders that were cut off as failed, so pages stop waiting for them and the budget stops
- * counting their estimate. Only old ones: during a deploy the old and new server share the database,
- * and the new one starting must not fail renders that the old one is still running.
+ * counting their estimate, and ends chat turns that were cut off. Only old ones: during a deploy the
+ * old and new server share the database, and the new one starting must not fail renders that the
+ * old one is still running.
  */
 export const sweepStaleRenders = Effect.fn('sweepStaleRenders')(function* (now: Date = new Date()) {
   g.__dreamLastSweep = now.getTime();
@@ -32,6 +57,7 @@ export const sweepStaleRenders = Effect.fn('sweepStaleRenders')(function* (now: 
         ),
       ),
   );
+  yield* endWorking(STOPPED_TURN, { before: new Date(now.getTime() - STALE_TURN_MS) });
 });
 
 /** For the routes pages poll: sweeps at most once a minute per server instance. */

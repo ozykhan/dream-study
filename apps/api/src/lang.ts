@@ -125,6 +125,43 @@ export const REPLIES = {
     en: 'There was no time left to fix it in this message.',
     tr: 'Bu mesajda düzeltmeye zaman kalmadı.',
   },
+  // What a turn is doing while the chat shows it live (a working agent message).
+  doingThink: {
+    en: 'Thinking',
+    tr: 'Düşünüyor',
+  },
+  doingSearch: {
+    en: 'Searching the web for "{name}"',
+    tr: 'Web\'de "{name}" arıyor',
+  },
+  doingLook: {
+    en: 'Looking at the {name} image',
+    tr: '{name} görseline bakıyor',
+  },
+  doingMake: {
+    en: 'Making the image',
+    tr: 'Görseli yapıyor',
+  },
+  doingCheck: {
+    en: 'Checking the {name} image',
+    tr: '{name} görselini kontrol ediyor',
+  },
+  doingFix: {
+    en: 'Making the fix',
+    tr: 'Düzeltmeyi yapıyor',
+  },
+  doingCheckFix: {
+    en: 'Checking the fix',
+    tr: 'Düzeltmeyi kontrol ediyor',
+  },
+  turnFailed: {
+    en: 'Something went wrong with this message. Send it again.',
+    tr: 'Bu mesajda bir sorun çıktı. Tekrar gönderin.',
+  },
+  turnStopped: {
+    en: 'The server restarted during this message. Send it again.',
+    tr: 'Bu mesaj sırasında sunucu yeniden başladı. Tekrar gönderin.',
+  },
   goingWith: {
     en: 'Going with "{name}". New images in this thread follow it.',
     tr: '"{name}" ile devam ediyorum. Bu konuşmadaki yeni görseller onu izleyecek.',

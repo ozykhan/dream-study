@@ -51,5 +51,5 @@ An npm workspace. The frontend and backend deploy apart and meet only at the con
 - For Next.js read apps/web/AGENTS.md and the docs it points to (node_modules/next/dist/docs/).
 - Browser code imports contract subpaths (`@dream-study/contract/models`), never `@dream-study/contract` or `.../api`, so the API definition stays out of the browser bundle.
 - apps/api/src/config.ts reads `process.env` on every access (`liveEnv`) because tests change variables mid-run. Keep it that way.
-- Renders run after the response, as fibers in `Jobs` (apps/api/src/jobs.ts). Tests wait for them with `waitForJobs()`.
+- Renders and live chat turns run after the response, as fibers in `Jobs` (apps/api/src/jobs.ts). Tests wait for them with `waitForJobs()`.
 - compare/public/app.js is browser JavaScript served as it is, with no build step. It is the one file that stays JavaScript.

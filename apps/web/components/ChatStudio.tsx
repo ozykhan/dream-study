@@ -35,6 +35,16 @@ const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 
 /** An idea that shows what a set of directions is: an open brief, which the agent answers with three routes on its own. */
 const FIRST_BRIEF = 'A poster for a small tea brand, calm and premium';
+/** How often the chat asks how a live turn is going, and when it stops asking (the server ends a lost turn by then). */
+const TURN_POLL_MS = 800;
+const TURN_GIVE_UP_MS = 6 * 60_000;
+
+/** The visitor's message whose reply was still working when the thread loaded, to go on polling it. */
+function workingTurn(messages: ReadonlyArray<ChatMessageView>): string | null {
+  const last = messages[messages.length - 1];
+  if (last?.role !== 'agent' || !last.working) return null;
+  return [...messages].reverse().find((m) => m.role === 'user')?.id ?? null;
+}
 
 type Target = { id: string; subject: string; thumbUrl: string | null; image: MarkImage | null };
 
@@ -145,6 +155,20 @@ function StepsNote({ steps }: { steps: ReadonlyArray<string> }) {
   );
 }
 
+/** What a turn still working does now ("Checking the fox image"), with the thinking dots. */
+function WorkingLine({ text }: { text: string }) {
+  return (
+    <p className="turn-thinking" aria-live="polite">
+      {text}
+      <span className="dots" aria-hidden>
+        <span>.</span>
+        <span>.</span>
+        <span>.</span>
+      </span>
+    </p>
+  );
+}
+
 /** A question from the agent, with its answers to tap while it is the latest message. */
 function AskTurn({ m, busy, onAnswer }: { m: ChatMessageView; busy: boolean; onAnswer: (text: string) => void }) {
   return (
@@ -193,6 +217,7 @@ function ImageTurn(props: {
         <div className="turn-info">
           {props.m.research && <ResearchNote r={props.m.research} />}
           {props.m.steps && <StepsNote steps={props.m.steps} />}
+          {props.m.working && <WorkingLine text={props.m.working} />}
           {props.m.text && <p className="turn-say">{props.m.text}</p>}
           <div className="turn-facts">
             <ModelPill c={c} />
@@ -510,6 +535,9 @@ export function ChatStudio(props: {
   const [marks, setMarks] = useState<Mark[] | null>(null);
   const [marking, setMarking] = useState(false);
   const [sending, setSending] = useState<{ text: string; photo: string | null; marked: ChatMarked | null } | null>(null);
+  // The visitor's message whose reply is still working (a live send), polled until it ends.
+  const [turn, setTurn] = useState<string | null>(() => workingTurn(props.chat.messages));
+  const busy = !!sending || turn !== null;
   const [error, setError] = useState('');
   const [viewing, setViewing] = useState<Viewing | null>(null);
   const closeViewer = useCallback(() => setViewing(null), []);
@@ -552,6 +580,50 @@ export function ChatStudio(props: {
     pinned.current = true;
     el.scrollTop = el.scrollHeight;
   }, [messages.length, sending]);
+  // A live turn: polled until it stops working, its messages put in place each time (the image as
+  // it renders, each step, then the reply, and a fix as its own message).
+  useEffect(() => {
+    if (!turn) return;
+    let stopped = false;
+    const giveUpAt = Date.now() + TURN_GIVE_UP_MS;
+    const lost = () => {
+      setError('Lost track of the reply. Reload the page to see it.');
+      setTurn(null);
+    };
+    const poll = async () => {
+      let misses = 0;
+      while (!stopped) {
+        await new Promise((r) => setTimeout(r, TURN_POLL_MS));
+        if (stopped) return;
+        const j = await fetch(`/api/chat/turn?id=${encodeURIComponent(turn)}`)
+          .then((res) => (res.ok ? (res.json() as Promise<ChatSent>) : null))
+          .catch(() => null);
+        if (stopped) return;
+        if (!j) {
+          misses += 1;
+          if (misses >= 5 || Date.now() > giveUpAt) return lost();
+          continue;
+        }
+        misses = 0;
+        setMessages((list) => {
+          const at = list.findIndex((m) => m.id === j.user.id);
+          return at < 0 ? list : [...list.slice(0, at), j.user, ...(j.earlier ?? []), j.agent];
+        });
+        if (!j.working) {
+          setSuggestions(j.suggestions);
+          setChips({ styleId: j.chips.styleId, aspect: j.chips.aspect as Chips['aspect'], model: j.chips.model });
+          refreshBudget();
+          setTurn(null);
+          return;
+        }
+        if (Date.now() > giveUpAt) return lost();
+      }
+    };
+    void poll();
+    return () => {
+      stopped = true;
+    };
+  }, [turn]);
 
   async function pickPhoto(picked: File | null) {
     setError('');
@@ -617,7 +689,7 @@ export function ChatStudio(props: {
 
   async function send(raw: string, opts: { action?: 'create' | 'edit'; targetId?: string | null; pick?: string } = {}) {
     const message = raw.trim();
-    if (sending) return;
+    if (busy) return;
     if (!message) return setError('Write a message first.');
     setError('');
     // Going with a route is about that route alone: no photo, picked image or marks go with it.
@@ -639,9 +711,11 @@ export function ChatStudio(props: {
         form.set('image', await shrinkPhoto(usedPhoto.file), 'photo.jpg');
         for (const [k, v] of Object.entries(fields)) form.set(k, v);
         if (withMarks) form.set('marks', JSON.stringify(withMarks.marks));
+        // The reply comes back working, and the chat shows each step as the turn takes it.
+        form.set('live', '1');
         init = { method: 'POST', body: form };
       } else {
-        const body = withMarks ? { ...fields, marks: withMarks.marks } : fields;
+        const body = { ...fields, live: true, ...(withMarks ? { marks: withMarks.marks } : {}) };
         init = { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
       }
       const res = await fetch('/api/chat', init);
@@ -674,6 +748,7 @@ export function ChatStudio(props: {
       }
       setSuggestions(j.suggestions);
       setChips({ styleId: j.chips.styleId, aspect: j.chips.aspect as Chips['aspect'], model: j.chips.model });
+      if (j.working) setTurn(j.user.id);
       setPhoto(null);
       setTarget(null);
       setMarks(null);
@@ -740,7 +815,7 @@ export function ChatStudio(props: {
   const ideasRow = (
     <div className="chat-ideas" aria-label={suggestions.length > 0 ? 'Follow-ups' : 'Ideas'}>
       {ideas.map((idea) => (
-        <button key={idea} type="button" title={idea} disabled={!!sending} onClick={() => send(idea)}>
+        <button key={idea} type="button" title={idea} disabled={busy} onClick={() => send(idea)}>
           <Icon name={ideaIcon(idea)} size={14} />
           <span>{idea}</span>
         </button>
@@ -773,7 +848,7 @@ export function ChatStudio(props: {
                   routes={m.directions}
                   targetId={target?.id ?? null}
                   marks={!photo ? markedNow : null}
-                  busy={!!sending}
+                  busy={busy}
                   onOpen={setViewing}
                   onGo={(d) => send(`Go with "${d.name}"`, { pick: d.creation.id })}
                 />
@@ -794,12 +869,12 @@ export function ChatStudio(props: {
               ) : m.action === 'settings' ? (
                 <SettingsTurn key={m.id} text={m.text} />
               ) : m.options && m.options.length > 0 ? (
-                <AskTurn key={m.id} m={m.id === lastMessage?.id ? m : { ...m, options: null }} busy={!!sending} onAnswer={(o) => send(o)} />
-              ) : m.research || m.steps ? (
+                <AskTurn key={m.id} m={m.id === lastMessage?.id ? m : { ...m, options: null }} busy={busy} onAnswer={(o) => send(o)} />
+              ) : m.research || m.steps || m.working ? (
                 <div key={m.id} className="turn turn-text">
                   {m.research && <ResearchNote r={m.research} />}
                   {m.steps && <StepsNote steps={m.steps} />}
-                  <p>{m.text}</p>
+                  {m.working ? <WorkingLine text={m.working} /> : <p>{m.text}</p>}
                 </div>
               ) : (
                 <p key={m.id} className="turn turn-text">
@@ -819,7 +894,7 @@ export function ChatStudio(props: {
                   </span>
                 </p>
               </>
-            ) : asking ? null : (
+            ) : asking || turn ? null : (
               ideasRow
             )}
           </div>
@@ -847,7 +922,7 @@ export function ChatStudio(props: {
             onMark={markable ? () => setMarking(true) : undefined}
             onClearMarks={() => setMarks(null)}
             thumbs={thumbs}
-            busy={!!sending}
+            busy={busy}
             onSend={() => send(text)}
             inputRef={input}
             spend={spend}

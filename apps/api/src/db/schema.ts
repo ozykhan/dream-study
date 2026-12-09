@@ -306,6 +306,11 @@ export type ChatMeta = {
   steps?: string[];
   /** Agent rows: a fix the loop made, of the image of the message before it in the same turn (a creation id). */
   fixOf?: string;
+  /**
+   * Agent rows of a turn still running (a live send): what it is doing now. Gone once the turn
+   * ends; a row left with it was cut off, and sweepStaleRenders ends it.
+   */
+  working?: string;
 };
 
 // The contract names these, since the API sends them; the tables store them as text.

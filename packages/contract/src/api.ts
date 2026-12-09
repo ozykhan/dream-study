@@ -92,6 +92,8 @@ export const ChatForm = Schema.Struct({
   thread: formField,
   /** The marks on the photo, as JSON (ChatBody's `marks`). */
   marks: formField,
+  /** "1" for ChatBody's `live`. */
+  live: formField,
 }).pipe(upload);
 /** A reference image for a board, with an optional line on what it should bring. */
 export const PinForm = Schema.Struct({ image: uploadField, text: formField }).pipe(upload);
@@ -136,6 +138,8 @@ export class ChatApi extends HttpApiGroup.make('chat')
       success: ChatSent.pipe(HttpApiSchema.status(202)),
       error: ApiErrors,
     }),
+    /** One turn of the chat, by the visitor's message: its agent messages as they stand, and whether it is still working. */
+    HttpApiEndpoint.get('turn', '/chat/turn', { query: { id: Schema.String }, success: ChatSent, error: ApiErrors }),
     HttpApiEndpoint.delete('reset', '/chat', { success: Ok }),
     HttpApiEndpoint.put('board', '/chat/board', { payload: ChatBoardBody, success: Schema.Struct({ board: Schema.NullOr(ChatBoard) }), error: ApiErrors }),
   )
