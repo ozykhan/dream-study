@@ -346,6 +346,21 @@ export type MeshMeta = {
  */
 export type Reference = { imageId: string; role: ReferenceRole; label?: string | null };
 
+/**
+ * The check of a finished image (review.ts), kept on the creation. `pending` from the start for an
+ * image that will be checked: by the critic once it renders, or by the chat agent, whose message waits
+ * for it. Then `clean`, `flawed` (what is wrong, and the edit that fixes it when one can), or
+ * `unchecked` with why. `fixedBy`: the creation made to fix it.
+ */
+export type ImageCheckMeta = {
+  state: 'pending' | 'clean' | 'flawed' | 'unchecked';
+  by: 'agent' | 'critic';
+  flaw?: string | null;
+  fix?: string | null;
+  why?: 'failed' | 'budget' | null;
+  fixedBy?: string;
+};
+
 export type CreationMeta = {
   size?: string;
   croppedFrom?: string;
@@ -373,6 +388,10 @@ export type CreationMeta = {
   mesh?: MeshMeta;
   /** A new image drawn from reference images: before it runs, the ones asked for; after, the ones sent, in order ("image 1" first). */
   refs?: Reference[];
+  /** The check of the finished image. */
+  check?: ImageCheckMeta;
+  /** A fix of what the check of another creation found: that creation's id. */
+  fixOf?: string;
   [key: string]: unknown;
 };
 

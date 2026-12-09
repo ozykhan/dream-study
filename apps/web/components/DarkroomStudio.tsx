@@ -5,6 +5,7 @@ import { ASPECTS, isAspect, type AspectId } from '@dream-study/contract/aspect';
 import { DARKROOM_ASPECTS, shortNode } from '@dream-study/contract/darkroom';
 import type { CreationView, DarkroomView } from '@dream-study/contract/views';
 import { Icon } from './Icon';
+import { CheckNote, isChecking } from './CheckNote';
 import { isPending, useTicker } from './useCreation';
 
 const SHAPES = ASPECTS.filter((a) => (DARKROOM_ASPECTS as string[]).includes(a.id));
@@ -34,11 +35,11 @@ function stageText(c: CreationView): string {
   return 'Waiting for a machine';
 }
 
-/** The browser's Darkroom images, polled while any of them is still going. */
+/** The browser's Darkroom images, polled while any of them is still going or being checked. */
 function useDarkroom(initial: DarkroomView) {
   const [view, setView] = useState(initial);
   const offset = useRef(0);
-  const pending = view.creations.some(isPending);
+  const pending = view.creations.some((c) => isPending(c) || isChecking(c));
 
   const refresh = useCallback(async () => {
     try {
@@ -238,6 +239,7 @@ function Print({ c, offsetMs, onCancel, onRetry, canRetry }: { c: CreationView; 
           </div>
         )}
         {c.status === 'done' && d && <Receipt c={c} />}
+        <CheckNote c={c} />
         {!pending && c.status !== 'done' && (
           <>
             <p className={stage === 'cancelled' ? 'hint' : 'error-text'}>{c.error ?? 'It was not made.'}</p>

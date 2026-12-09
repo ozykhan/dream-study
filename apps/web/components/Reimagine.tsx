@@ -6,6 +6,7 @@ import { useCallback, useState } from 'react';
 import { formatSeconds, formatUsd } from '@dream-study/contract/models';
 import type { ReimagineView } from '@dream-study/contract/views';
 import { BeforeAfter } from './BeforeAfter';
+import { CheckNote } from './CheckNote';
 import { refreshBudget } from './BudgetPill';
 import { ModelChip } from './Chips';
 import { shrinkPhoto } from './shrinkPhoto';
@@ -42,6 +43,7 @@ export function ReimagineCard({ r }: { r: ReimagineView }) {
       )}
       <div className="pair-info">
         <p className="prompt-quote">{r.original.prompt}</p>
+        <CheckNote c={after} />
         {r.original.note && <p className="hint">{r.original.note}</p>}
         <p className="hint-faint">
           {!after.source

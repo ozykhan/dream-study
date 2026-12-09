@@ -124,6 +124,15 @@ export class CreationsApi extends HttpApiGroup.make('creations')
       success: Schema.Struct({ id: Schema.String, creation: Schema.NullOr(CreationView) }).pipe(HttpApiSchema.status(202)),
       error: ApiErrors,
     }),
+    /**
+     * Fixes what the check of a finished image found: an edit of it with the check's fix, through the
+     * usual limits. Asking again returns the fix already made.
+     */
+    HttpApiEndpoint.post('fix', '/creations/:id/fix', {
+      params: id,
+      success: Schema.Struct({ id: Schema.String, creation: Schema.NullOr(CreationView) }).pipe(HttpApiSchema.status(202)),
+      error: ApiErrors,
+    }),
     HttpApiEndpoint.post('enhance', '/enhance', { payload: EnhanceBody, success: Schema.Struct({ prompt: Schema.String }), error: ApiErrors }),
   )
   .middleware(Access)

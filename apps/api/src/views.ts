@@ -5,6 +5,7 @@ import { creations, type Creation } from './db/schema';
 import { imageUrls } from './images';
 import { reasonIn } from './lang';
 import { referenceNote } from './references';
+import { checkView } from './review';
 import { anyModel, formatUsd, type AnyModelId } from '@dream-study/contract/models';
 import type { CreationView, DarkroomInfo } from '@dream-study/contract/views';
 import { getStyle } from '@dream-study/contract/styles';
@@ -108,6 +109,7 @@ export const creationView = Effect.fn('creationView')(function* (c: Creation, vi
     darkroom: darkroomInfo(c),
     named: namedIn(c.meta?.signals),
     references: references.length > 0 ? references : null,
+    check: checkView(c, !!visitorId && c.visitorId === visitorId),
   } satisfies CreationView;
 });
 

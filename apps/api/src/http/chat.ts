@@ -80,6 +80,7 @@ import { ChatBody, decodeBody } from '../schemas';
 import { searchState, webSearch, type Research, type SearchState } from '../search';
 import { conversationRows, pickConversation, startThread, threadTitles } from '../threads';
 import { describeReference, keepsSubject, threadReferences, type Candidate } from '../references';
+import { reviewWhenDone, saveAgentCheck } from '../review';
 import { readUpload, storeUpload } from '../uploads';
 import { annotate, logReport } from '../tracing';
 import { creationView } from '../views';
@@ -579,6 +580,9 @@ const checkMade = Effect.fn('checkMade')(function* (args: {
       sourceImageId: made.imageId,
       region,
       lang,
+      // The loop checks its fix too, or hands it to the critic when it can't.
+      checkedBy: 'agent',
+      fixOf: made.id,
     },
     args.who,
   ).pipe(
@@ -1125,6 +1129,8 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                     palette: action === 'create' ? (brief?.colours ?? null) : null,
                     // A new image is drawn from the thread's references; an edit changes only what it is given.
                     refs: action === 'create' ? refs : null,
+                    // The loop below checks it; an answer made without the agent is left to the critic.
+                    checkedBy: clock && !plan.fallback ? 'agent' : 'critic',
                   },
                   who,
                 ).pipe(
@@ -1306,6 +1312,12 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                     })
                   : null;
               const fix = checked?.fix ?? null;
+              // What the agent saw goes onto the images, so they show it wherever they are seen. An image it
+              // never got to look at (too slow, no time or room left) is checked by the critic once it is done.
+              if (creationId && clock && !plan.fallback) {
+                yield* checked ? saveAgentCheck(creationId, checked.check, fix?.creationId ?? null) : reviewWhenDone(creationId);
+                if (fix) yield* fix.check ? saveAgentCheck(fix.creationId, fix.check) : reviewWhenDone(fix.creationId);
+              }
 
               // The turn's messages as they end. A live turn's are there already, working: this ends them.
               yield* saveTurnRow(firstRow(checked, !!fix));

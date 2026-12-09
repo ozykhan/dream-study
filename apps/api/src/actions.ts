@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { Effect } from 'effect';
-import type { AspectId } from '@dream-study/contract/aspect';
+import { isAspect, type AspectId } from '@dream-study/contract/aspect';
 import { checkLimits, type Spend } from './budget';
 import { AppConfig } from './config';
 import { query } from './db';
@@ -27,8 +27,10 @@ import { segmentCalls, type Region } from '@dream-study/contract/marks';
 import { getPreset } from '@dream-study/contract/presets';
 import { reimagineEditPrompt, type PaletteColour } from './prompts';
 import { runCreation } from './render';
+import { pendingCheck, saveFixedBy } from './review';
 import { routePrompt } from './router';
 import { blockedMessage, checkPromptRules } from './safety';
+import { annotate } from './tracing';
 import { applyStyle } from '@dream-study/contract/styles';
 
 export type Who = { visitorId: string; ip: string | null };
@@ -126,6 +128,13 @@ type CreateInput = {
    * first MAX_REFERENCES go with the prompt, and each is counted in the estimate.
    */
   refs?: readonly Reference[] | null;
+  /**
+   * Who checks the image once it is made: the critic in the render's job (review.ts), or the chat
+   * agent in the loop of the message that made it, which hands it back to the critic if it can't.
+   */
+  checkedBy?: 'agent' | 'critic';
+  /** A fix of what the check of another creation found: that creation's id. */
+  fixOf?: string;
 };
 
 /** Checks, then queues one render. The router and the render run in the background. Returns the creation's id. */
@@ -147,6 +156,8 @@ export const createCreation = Effect.fn('createCreation')(function* (input: Crea
     ...(input.lang === 'tr' ? { lang: 'tr' as const } : {}),
     ...(palette ? { palette } : {}),
     ...(refs.length > 0 ? { refs } : {}),
+    check: pendingCheck(input.checkedBy ?? 'critic'),
+    ...(input.fixOf ? { fixOf: input.fixOf } : {}),
   };
   const id = randomUUID();
   yield* query((db) =>
@@ -165,11 +176,42 @@ export const createCreation = Effect.fn('createCreation')(function* (input: Crea
       sourceImageId: input.sourceImageId ?? null,
       status: 'routing',
       estimateUsd,
-      meta: Object.keys(meta).length > 0 ? meta : null,
+      meta,
     }),
   );
   yield* startRender(id);
   return id;
+});
+
+/**
+ * Fixes what the check of a finished image found: an edit of it with the check's fix, routed like any
+ * edit and held to the same limits. The image then links to its fix, and asking again returns that
+ * fix instead of making another. Returns the fix's id.
+ */
+export const fixFlaw = Effect.fn('fixFlaw')(function* (id: string, who: Who) {
+  const [c] = yield* query((db) => db.select().from(creations).where(eq(creations.id, id)));
+  if (!c || c.visitorId !== who.visitorId) return yield* refuse(404, 'not_found', 'No such creation.');
+  const check = c.meta?.check;
+  if (check?.fixedBy) {
+    const [made] = yield* query((db) => db.select({ id: creations.id }).from(creations).where(eq(creations.id, check.fixedBy!)));
+    if (made) return made.id;
+  }
+  if (c.status !== 'done' || !c.imageId || check?.state !== 'flawed' || !check.fix) return yield* refuse(409, 'invalid', 'There is nothing to fix on this image.');
+  yield* annotate({ 'creation.id': id, 'fix.flaw': check.flaw, 'fix.prompt': check.fix });
+  const fixId = yield* createCreation(
+    {
+      prompt: check.fix,
+      styleId: 'none',
+      aspect: isAspect(c.aspect) ? c.aspect : '1:1',
+      choice: 'auto',
+      sourceImageId: c.imageId,
+      lang: c.meta?.lang === 'tr' ? 'tr' : 'en',
+      fixOf: c.id,
+    },
+    who,
+  );
+  yield* saveFixedBy(c.id, fixId);
+  return fixId;
 });
 
 /**
@@ -223,6 +265,7 @@ export const createLabRun = Effect.fn('createLabRun')(function* (
         routeReason: 'Lab renders every prompt on both models',
         status: 'routing',
         estimateUsd: m.pricePerImageUsd,
+        meta: { check: pendingCheck('critic') },
       }),
     );
   }

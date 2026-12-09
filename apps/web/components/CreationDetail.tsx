@@ -8,6 +8,7 @@ import { formatSeconds, formatUsd } from '@dream-study/contract/models';
 import type { CreationView } from '@dream-study/contract/views';
 import { AddToAlbum } from './AddToAlbum';
 import { PinToBoard } from './PinToBoard';
+import { CheckNote } from './CheckNote';
 import { References } from './References';
 import { ModelChip, SourceChip } from './Chips';
 import { shapeOf } from './shape';
@@ -57,6 +58,7 @@ export function CreationDetail({ initial }: { initial: CreationView }) {
           {c.featured && <span className="pill">Showcase</span>}
         </div>
         <p className="prompt-quote">{c.prompt}</p>
+        <CheckNote c={c} />
         <dl>
           <dt>Why this model</dt>
           <dd>{c.routeReason ?? 'n/a'}</dd>

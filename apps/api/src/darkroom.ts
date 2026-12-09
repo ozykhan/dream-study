@@ -26,6 +26,7 @@ import { prepareImage, saveImage, withSharp } from './images';
 import { Jobs } from './jobs';
 import { Mesh, MeshImageOutput, type MeshJob, type SubmitOptions } from './mesh';
 import { checkReceipt, sha256Hex } from './receipt';
+import { pendingCheck, reviewCreation } from './review';
 import { routePrompt } from './router';
 import { blockedMessage } from './safety';
 import { viewsOf } from './queries';
@@ -108,7 +109,8 @@ export const createDarkroomImage = Effect.fn('createDarkroomImage')(function* (i
       provider: 'mesh',
       status: 'routing',
       estimateUsd: 0,
-      meta: { mesh },
+      // A print is checked against its prompt once it is in; the mesh's `echo` stand-in makes no picture to check.
+      meta: { mesh, ...(mesh.task === 'echo' ? {} : { check: pendingCheck('critic') }) },
     }),
   );
 
@@ -374,6 +376,11 @@ const finish = Effect.fn('finishDarkroom')(function* (c: Creation, mesh: MeshMet
       })
       .where(and(eq(creations.id, c.id), eq(creations.status, 'running'))),
   );
+  // Checked against its prompt in a job of its own, in this trace, so the loop moves on (review.ts).
+  if (c.meta?.check?.state === 'pending') {
+    const jobs = yield* Jobs;
+    yield* jobs.start(`check ${c.id}`, reviewCreation(c.id));
+  }
 });
 
 /** What an `echo` job shows: a soft gradient whose colours follow the prompt and the machine, so two tell apart. */

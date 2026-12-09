@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { formatSeconds, formatUsd } from '@dream-study/contract/models';
 import type { CreationView } from '@dream-study/contract/views';
+import { CheckNote } from './CheckNote';
 import { elapsedMs, isPending, useTicker } from './useCreation';
 
 function statusText(c: CreationView, elapsed: number): string {
@@ -94,6 +95,7 @@ export function CreationCard({
       <div className="ccard-prompt" title={c.prompt}>
         {c.prompt}
       </div>
+      <CheckNote c={c} />
       <div className="ccard-meta">
         <ModelPill c={c} />
         {c.routeReason && (

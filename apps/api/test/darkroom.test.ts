@@ -309,6 +309,22 @@ describe('darkroom', () => {
     assert.equal(c.darkroom.model, 'echo');
     assert.equal(c.darkroom.receipt.verified, true);
     assert.deepEqual([c.image.width, c.image.height], [1024, 1024]);
+    // A placeholder is not a picture of the prompt, so it is not checked.
+    await waitForJobs();
+    assert.equal((await latest()).check, null);
+  });
+
+  it('checks a print against its prompt once it is in, and shows what is wrong', async () => {
+    await send('a shop sign that says "OPEN" at dusk [review-flaw]', '1:1');
+    let c = await latest();
+    assert.equal(c.check, null);
+    mesh.lease(mesh.last().id);
+    await mesh.complete(mesh.last().id);
+    await poll();
+    await waitForJobs();
+    c = await latest();
+    assert.equal(c.status, 'done');
+    assert.deepEqual([c.check.state, c.check.by, c.check.flaw, c.check.canFix], ['flawed', 'critic', 'the sign reads OPNE instead of OPEN', true]);
   });
 
   it('picks a running image up again after the server restarts, and the startup sweep leaves it alone', async () => {

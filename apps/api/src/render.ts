@@ -13,6 +13,7 @@ import { editModel, IMAGE_MODELS, imageModel, maskModel, MAX_REFERENCES, referen
 import { maskEditPrompt, promptForModel, referencedPrompt, reimagineEditPrompt } from './prompts';
 import { keepsSubject } from './references';
 import { editMarkedArea } from './regions';
+import { reviewCreation } from './review';
 import { routePrompt, type RouteResult } from './router';
 import { blockedMessage } from './safety';
 import { annotate, logReport } from './tracing';
@@ -22,11 +23,13 @@ import { annotate, logReport } from './tracing';
  * Lab lanes arrive with their model already set and skip routing. Creations with a source
  * photo are edits; those with reference images are new pictures drawn from them; the rest render
  * from the prompt alone. However it ends, its span and one log line say how (reportCreation), so
- * a bad image can be read back from the trace.
+ * a bad image can be read back from the trace. A finished image is then checked in the same trace.
  */
 export const runCreation = Effect.fn('runCreation')(function* (id: string) {
   yield* annotate({ 'creation.id': id });
   yield* renderCreation(id).pipe(Effect.ensuring(reportCreation(id)));
+  // The finished image is checked against what was asked for, unless the chat agent checks it (review.ts).
+  yield* reviewCreation(id);
 });
 
 const renderCreation = Effect.fnUntraced(function* (id: string) {

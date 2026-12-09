@@ -8,6 +8,7 @@ import { PRESETS } from '@dream-study/contract/presets';
 import type { LabRunView } from '@dream-study/contract/views';
 import type { CreationView } from '@dream-study/contract/views';
 import { refreshBudget } from './BudgetPill';
+import { CheckNote, isChecking } from './CheckNote';
 import { elapsedMs, isPending, useTicker } from './useCreation';
 
 function Lane({ c, offset, now, picked }: { c: CreationView; offset: number; now: number; picked: boolean }) {
@@ -34,6 +35,7 @@ function Lane({ c, offset, now, picked }: { c: CreationView; offset: number; now
           {c.model?.maker}, via {c.model?.provider === 'singular' ? 'Singular' : 'fal'}
           {c.status === 'done' && ` · ${formatSeconds(c.renderMs)} · ${formatUsd(c.costUsd)}`}
         </div>
+        <CheckNote c={c} set />
       </div>
     </div>
   );
@@ -42,8 +44,12 @@ function Lane({ c, offset, now, picked }: { c: CreationView; offset: number; now
 export function LabRunCard({ initial }: { initial: LabRunView }) {
   const [run, setRun] = useState(initial);
   const offset = useRef(0);
-  const pending = run.lanes.some(isPending);
-  const now = useTicker(pending);
+  const rendering = run.lanes.some(isPending);
+  // The lanes' checks come in a few seconds after the images, so the run is asked for until they are in too.
+  const pending = rendering || run.lanes.some(isChecking);
+  const now = useTicker(rendering);
+  // The budget changes once, when the renders end, not with each look at the checks.
+  const wasRendering = useRef(rendering);
 
   useEffect(() => {
     if (!pending) return;
@@ -54,7 +60,9 @@ export function LabRunCard({ initial }: { initial: LabRunView }) {
       const j = (await r.json()) as { run: LabRunView };
       if (j.run.lanes[0]) offset.current = Date.parse(j.run.lanes[0].now) - Date.now();
       setRun(j.run);
-      if (!j.run.lanes.some(isPending)) refreshBudget();
+      const still = j.run.lanes.some(isPending);
+      if (wasRendering.current && !still) refreshBudget();
+      wasRendering.current = still;
     }, 1500);
     return () => {
       alive = false;

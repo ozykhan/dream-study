@@ -3,7 +3,7 @@ import { Effect } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
 import { Api, CurrentVisitor, type PhotoEditForm } from '@dream-study/contract/api';
 import { isAspect } from '@dream-study/contract/aspect';
-import { checkPrompt, createCreation, photosEnabled, spendFor } from '../actions';
+import { checkPrompt, createCreation, fixFlaw, photosEnabled, spendFor } from '../actions';
 import { budget, checkLimits } from '../budget';
 import { query } from '../db';
 import { albumItems, creations, images, reimaginings } from '../db/schema';
@@ -87,6 +87,16 @@ export const CreationsHandlers = HttpApiBuilder.group(Api, 'creations', (handler
             }
   
             const id = yield* createCreation({ prompt: body.prompt, styleId: body.styleId, aspect, choice: body.model, sourceImageId }, who);
+            const c = yield* getCreation(id);
+            return { id, creation: c ? yield* creationView(c, who.visitorId) : null };
+          }),
+        ),
+      )
+      .handle('fix', ({ params }) =>
+        answer(
+          Effect.gen(function* () {
+            const who = yield* whoAsking;
+            const id = yield* fixFlaw(params.id, who);
             const c = yield* getCreation(id);
             return { id, creation: c ? yield* creationView(c, who.visitorId) : null };
           }),

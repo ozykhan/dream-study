@@ -618,9 +618,9 @@ describe('directions', () => {
     assert.ok(made.every((c) => c.status === 'done' && c.aspect === '3:4' && c.model === 'flux-2-dev'));
     assert.equal(fal.submits().length, 3);
     assert.ok(fal.submits().some((s) => /flat colour blocks/.test(String(s.body.prompt))));
-    // One agent call and one routing call per route.
+    // One agent call, and one routing call and one check per route.
     const calls = await (await getDb()).select().from(llmCalls);
-    assert.deepEqual(calls.map((x) => x.purpose).sort(), ['agent', 'route', 'route', 'route']);
+    assert.deepEqual(calls.map((x) => x.purpose).sort(), ['agent', 'review', 'review', 'review', 'route', 'route', 'route']);
 
     const chat = await call(request('/api/chat', { cookies: unlocked() }));
     assert.equal(chat.json.messages[1].directions.length, 3);
