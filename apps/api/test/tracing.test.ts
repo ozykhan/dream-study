@@ -141,7 +141,10 @@ describe('traces', () => {
     assert.match(String(agent.attributes['agent.plan']), /fox/);
     assert.ok(spans.some((s) => s.name === 'recordedChat' && s.attributes['llm.purpose'] === 'agent'));
     // Each step of the loop after the answer is a span of the same trace: the wait for the render and the check of it.
-    assert.ok(spans.some((s) => s.name === 'waitForRender' && s.attributes['wait.status'] === 'done'));
+    const wait = spans.find((s) => s.name === 'waitForRender')!;
+    assert.equal(wait.attributes['wait.status'], 'done');
+    // A send that waits for its turn waits 30 s at most for a render, to answer before Vercel's 120 s.
+    assert.equal(Number(wait.attributes['wait.max_ms']), 30_000);
     assert.ok(spans.some((s) => s.name === 'runCheck' && s.attributes['check.ok'] === true));
     assert.ok(spans.some((s) => s.name === 'recordedChat' && s.attributes['llm.purpose'] === 'agent-check'));
     assert.equal(turn.attributes['chat.agent_calls'], 2);
@@ -159,6 +162,9 @@ describe('traces', () => {
     const sent = inTrace(turn.traceId).find((s) => s.name === 'POST /api/chat');
     assert.ok(sent, 'the request that started the turn is in the same trace');
     assert.ok(inTrace(turn.traceId).some((s) => s.name === 'runCheck'));
+    // A live turn answers no request, so it can wait out a render held in fal's queue.
+    const wait = inTrace(turn.traceId).find((s) => s.name === 'waitForRender')!;
+    assert.ok(Number(wait.attributes['wait.max_ms']) > 100_000, String(wait.attributes['wait.max_ms']));
   });
 
   it('makes no span for image files', async () => {

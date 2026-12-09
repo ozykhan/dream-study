@@ -13,7 +13,7 @@ export const STALE_RENDER_MS = 6 * 60_000;
 
 /**
  * A chat turn still working after this long was cut off the same way. A turn ends on its own within
- * AGENT_DEADLINE_MS and an agent call's timeout, and one that the server stops ends itself (chat.ts).
+ * its deadline (LIVE_DEADLINE_MS, 210 s by default), and one that the server stops ends itself (chat.ts).
  */
 export const STALE_TURN_MS = 5 * 60_000;
 

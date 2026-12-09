@@ -3,8 +3,10 @@ import { describe, it } from 'node:test';
 import { Effect } from 'effect';
 import sharp from 'sharp';
 import { accessToken } from '../src/access';
-import { AGENT_DEADLINE_MS, AGENT_MAX_TOKENS, AGENT_TIMEOUT_MS, agentEstimateUsd, agentMessages, agentSystemPrompt, alternativeFromReply, answersQuestion, briefOfSet, cleanDirections, cleanHex, cleanSpec, cleanSubject, fallbackPlan, MAX_STEPS, oneOfOffered, parseAgentAnswer, planFromAnswer, readsAsChange, RENDER_WAIT_MS, renderWaitMs, setAskedFor, stepTimeoutMs, styleNamedIn, type AgentContext, type AgentImage } from '../src/agent';
+import { AGENT_DEADLINE_MS, AGENT_MAX_TOKENS, AGENT_TIMEOUT_MS, agentEstimateUsd, agentMessages, agentSystemPrompt, alternativeFromReply, answersQuestion, briefOfSet, cleanDirections, cleanHex, cleanSpec, cleanSubject, fallbackPlan, LIVE_RENDER_WAIT_MS, MAX_STEPS, oneOfOffered, parseAgentAnswer, planFromAnswer, readsAsChange, RENDER_WAIT_MS, renderWaitMs, setAskedFor, stepTimeoutMs, styleNamedIn, type AgentContext, type AgentImage } from '../src/agent';
 import { checkEstimateUsd, checkSystemPrompt, parseCheck } from '../src/check';
+import { DEFAULT_LIVE_DEADLINE_MS } from '../src/config';
+import { STALE_TURN_MS } from '../src/startup';
 import { cropBox, planSize } from '@dream-study/contract/aspect';
 import { CritiqueUnreadable, parseCritique } from '../src/critic';
 import { scoreText } from '../src/evals';
@@ -768,6 +770,17 @@ describe('chat agent answers', () => {
     assert.equal(renderWaitMs(AGENT_DEADLINE_MS - 16_000), null);
     // The whole loop fits Vercel's 120 s: plan, look, search, wait, check, fix, check.
     assert.ok(MAX_STEPS === 4);
+  });
+
+  it('lets a live turn wait out a slow render, and still ends it well before the sweep would', () => {
+    // A live turn answers no request: it waits up to 150 s for a render, with the check still after it.
+    assert.equal(renderWaitMs(5_000, DEFAULT_LIVE_DEADLINE_MS, LIVE_RENDER_WAIT_MS), LIVE_RENDER_WAIT_MS);
+    // The menu of 2026-12-09: 21 s of agent and classifier, then 78 s in fal's queue, is inside the wait.
+    assert.ok(renderWaitMs(21_000, DEFAULT_LIVE_DEADLINE_MS, LIVE_RENDER_WAIT_MS)! > 84_000);
+    assert.equal(renderWaitMs(150_000, DEFAULT_LIVE_DEADLINE_MS, LIVE_RENDER_WAIT_MS), DEFAULT_LIVE_DEADLINE_MS - 150_000 - 15_000);
+    // The last call starts before the deadline and its timeout is what is left, so the turn ends
+    // by the deadline, long before a working turn counts as lost.
+    assert.ok(DEFAULT_LIVE_DEADLINE_MS + AGENT_TIMEOUT_MS < STALE_TURN_MS);
   });
 
   it('reads a check, and calls an answer that names a flaw without "ok" a miss', () => {
