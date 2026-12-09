@@ -8,7 +8,7 @@ import { chatMessages, creations, llmCalls } from '../src/db/schema';
 import { waitForJobs } from '../src/runtime';
 import { call, getDb, locked, OTHER, request, setupApp, unlocked, VISITOR } from './helpers/app';
 import type { MockFal } from './helpers/mock-fal';
-import type { MockSingular } from './helpers/mock-singular';
+import { defaultChat, type MockSingular } from './helpers/mock-singular';
 
 let app: Awaited<ReturnType<typeof setupApp>>;
 let mock: MockSingular;
@@ -78,13 +78,14 @@ describe('chat actions', () => {
     assert.match(c.finalPrompt, /Photorealistic/);
     assert.equal(fal.submits()[0].body.prompt, c.finalPrompt);
 
-    // The agent call is recorded, so the Singular cap counts it.
+    // The agent call and its check of the image are recorded, so the Singular cap counts them.
     const calls = await (await getDb()).select().from(llmCalls);
-    assert.deepEqual(calls.map((x) => x.purpose).sort(), ['agent', 'route']);
+    assert.deepEqual(calls.map((x) => x.purpose).sort(), ['agent', 'agent-check', 'route']);
     assert.ok(calls.every((x) => x.costUsd > 0));
-    // The agent runs on Sonnet 5.5; the classifier stays on Haiku 5.5.
+    // The agent runs on Sonnet 5.5, and so does its check; the classifier stays on Haiku 5.5.
     const modelOf = (purpose: string) => calls.find((x) => x.purpose === purpose)!.model;
     assert.equal(modelOf('agent'), 'anthropic/claude-sonnet-5.5');
+    assert.equal(modelOf('agent-check'), 'anthropic/claude-sonnet-5.5');
     assert.equal(modelOf('route'), 'anthropic/claude-haiku-5.5');
 
     const chat = await call(request('/api/chat', { cookies: unlocked() }));
@@ -346,7 +347,9 @@ describe('photos, language and slow starts', () => {
   });
 
   it('says it is waiting for the model while fal keeps the render queued, and keeps the wait', async () => {
-    const r = await say('A red fox in the snow [queued:1200] [slow:100]');
+    // With no time left for a check, the message doesn't wait for its render, so the page sees it queued.
+    process.env.AGENT_DEADLINE_MS = '15000';
+    const r = await say('A red fox in the snow [queued:1200] [slow:100]').finally(() => delete process.env.AGENT_DEADLINE_MS);
     let waiting = false;
     for (let i = 0; i < 60 && !waiting; i++) {
       const v = (await call(request(`/api/creations/${r.json.creationId}`, { cookies: unlocked() }))).json.creation;
@@ -1069,7 +1072,7 @@ describe('the agent asks, makes takes and looks', () => {
     const none = await say('Is the tail right? [agent-look]');
     assert.equal(agentCalls().length, 1);
     assert.doesNotMatch(sentToAgent(0), /^Look: available$/m);
-    assert.equal(none.json.agent.steps, null);
+    assert.ok(!(none.json.agent.steps ?? []).some((s: string) => s.startsWith('Looked')));
 
     const db = await getDb();
     await db.delete(chatMessages);
@@ -1088,5 +1091,230 @@ describe('the agent asks, makes takes and looks', () => {
     const r = await say('Is the tail right? [agent-look]');
     assert.equal(r.json.agent.text, 'I can only tell from its prompt.');
     assert.equal(r.json.agent.steps, null);
+  });
+});
+
+const checkCalls = () => mock.chats().filter((c) => JSON.stringify(c.body.messages).includes('You made an image for the visitor'));
+/** What one check was sent (by its place): its text, then the images. */
+const sentToCheck = (i: number) => (checkCalls().at(i)!.body.messages as Array<{ content: Array<{ type: string; text?: string; image_url?: { url: string } }> }>)[1].content;
+const checkRules = (i: number) => String((checkCalls().at(i)!.body.messages as Array<{ content: unknown }>)[0].content);
+const purposes = async () =>
+  (await (await getDb()).select().from(llmCalls))
+    .filter((x) => x.ok)
+    .map((x) => x.purpose)
+    .sort();
+
+/** Runs `f` with these settings in the environment, then puts the old ones back. */
+async function withEnv<T>(env: Record<string, string>, f: () => Promise<T>): Promise<T> {
+  const before = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, env);
+  try {
+    return await f();
+  } finally {
+    for (const [k, v] of Object.entries(before)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
+describe('the agent loop checks what it made', () => {
+  it('waits for a fast render, shows it to the agent, and replies from what it saw', async () => {
+    const r = await say('A cat cafe sign that says "OPEN" [check-says]');
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    assert.equal(r.json.agent.action, 'create');
+    // The image is done when the reply arrives, and the reply is the check's.
+    assert.equal(r.json.agent.creation.status, 'done');
+    assert.equal(r.json.agent.text, 'I checked it: it shows the cat.');
+    assert.deepEqual(r.json.agent.steps, ['Checked the cat image']);
+    assert.deepEqual(r.json.suggestions, ['Make it night', 'Add a cat', 'Try it at 16:9']);
+    assert.equal(r.json.earlier, undefined);
+    // The check gets the message, what was made and the prompt the model got, and the image itself.
+    const sent = sentToCheck(0);
+    assert.match(sent[0].text ?? '', /^The visitor's message:\n<<<\nA cat cafe sign that says "OPEN" \[check-says\]\n>>>$/m);
+    assert.match(sent[0].text ?? '', new RegExp(`^The image you made: image ${r.json.creationId} \\("cat"\\), a new image, made with FLUX\\.2 \\[dev\\]\\.$`, 'm'));
+    assert.match(sent[0].text ?? '', /^Prompt the model got: ".*soft natural light, rich detail.*"$/m);
+    assert.match(sent[0].text ?? '', /^Your first reply, from before you saw it: none$/m);
+    assert.deepEqual(sent.map((c) => c.type), ['text', 'image_url']);
+    assert.match(sent[1].image_url?.url ?? '', /^data:image\/jpeg;base64,/);
+    // A fix could follow this check.
+    assert.match(checkRules(0), /the app makes the fix right away/);
+    assert.deepEqual(await purposes(), ['agent', 'agent-check', 'route']);
+    // A reload shows the same reply and steps.
+    const chat = await call(request('/api/chat', { cookies: unlocked() }));
+    assert.equal(chat.json.messages[1].text, 'I checked it: it shows the cat.');
+    assert.deepEqual(chat.json.messages[1].steps, ['Checked the cat image']);
+  });
+
+  it('keeps the first reply when the check finds nothing to say, and checks an edit against what it was made from', async () => {
+    const fox = await say('A red fox asleep in tall grass');
+    assert.equal(fox.json.agent.text, '');
+    assert.deepEqual(fox.json.agent.steps, ['Checked the fox image']);
+    assert.deepEqual(fox.json.suggestions, ['Make it night', 'Try it at 16:9', 'Add a ship']);
+    mock.reset();
+    const night = await say('Make it night');
+    assert.equal(night.json.agent.action, 'edit');
+    const sent = sentToCheck(0);
+    assert.match(sent[0].text ?? '', new RegExp(`, an edit of image ${fox.json.creationId} \\("fox"\\), made with `));
+    assert.match(sent[0].text ?? '', /The attached images are, in order: 1\. the image you made; 2\. the image it was made from \(before the change\)\.$/);
+    assert.deepEqual(sent.map((c) => c.type), ['text', 'image_url', 'image_url']);
+  });
+
+  it('fixes what the check finds, once, in the same message: the plan, a check, the fix and a check of it', async () => {
+    const r = await say('A cat cafe sign that says "OPEN" [check-flaw]');
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    // The first image with what was wrong with it, then the fix as the turn's last message.
+    assert.equal(r.json.earlier.length, 1);
+    const first = r.json.earlier[0];
+    assert.equal(first.action, 'create');
+    assert.equal(first.text, "The sign reads OPNE instead of OPEN, so I'm fixing it.");
+    assert.deepEqual(first.steps, ['Checked the cat image']);
+    assert.equal(first.creation.status, 'done');
+    const fix = r.json.agent;
+    assert.equal(fix.action, 'edit');
+    assert.equal(fix.text, 'Fixed: the sign now reads OPEN.');
+    assert.deepEqual(fix.steps, ['Checked the fix']);
+    assert.equal(fix.subject, 'cat');
+    assert.equal(r.json.creationId, fix.creation.id);
+    assert.deepEqual(r.json.suggestions, ['Make it night', 'Add a cat', 'Try it at 16:9']);
+
+    // The fix is an edit of the first image with the check's instruction, and no style added on top.
+    const fixed = await finished(fix.creation.id);
+    assert.equal(fixed.status, 'done');
+    assert.equal(fixed.source.url, first.creation.image.url);
+    assert.equal(fixed.prompt, 'Correct the sign to read OPEN, keep everything else unchanged');
+    assert.equal(fixed.style.id, 'none');
+    assert.equal(fal.submits().length, 2);
+    assert.match(fal.submits()[1].path, /\/edit$/);
+    // Three agent calls: the plan, the check, and the check of the fix, which is told no fix follows it.
+    assert.deepEqual(await purposes(), ['agent', 'agent-check', 'agent-check', 'route', 'route']);
+    assert.match(sentToCheck(1)[0].text ?? '', new RegExp(`^The image you made: image ${fix.creation.id} \\("cat"\\), a fix of image ${first.creation.id}, for: the sign reads OPNE instead of OPEN, made with `, 'm'));
+    assert.match(checkRules(1), /makes no more fixes/);
+
+    // A reload shows both answers; the note under the visitor's message is about the first.
+    const chat = await call(request('/api/chat', { cookies: unlocked() }));
+    assert.deepEqual(chat.json.messages.map((m: { role: string }) => m.role), ['user', 'agent', 'agent']);
+    assert.equal(chat.json.messages[0].note, 'Realistic · 1:1 · Auto');
+    assert.equal(chat.json.messages[1].creation.id, first.creation.id);
+    assert.equal(chat.json.messages[2].creation.id, fix.creation.id);
+    // The next change goes to the fix, the thread's latest image, and the agent knows both images.
+    mock.reset();
+    await say('Make it night');
+    assert.match(sentToAgent(0), new RegExp(`^Latest image: image ${fix.creation.id} `, 'm'));
+    assert.match(sentToAgent(0), new RegExp(`image ${first.creation.id} `));
+  });
+
+  it('makes one fix at most: a fix that is still wrong is named, with the fix one tap away', async () => {
+    const r = await say('A cat cafe sign that says "OPEN" [check-flaw-twice]');
+    assert.equal(r.json.earlier.length, 1);
+    assert.equal(r.json.agent.text, 'The sign still reads OPNE.');
+    assert.equal(r.json.suggestions[0], 'Fix the spelling of OPEN');
+    assert.equal(fal.submits().filter((x) => /\/edit$/.test(x.path)).length, 1);
+    assert.equal(checkCalls().length, 2);
+  });
+
+  it('names a flaw no edit can fix, and makes nothing more', async () => {
+    const r = await say('A cat cafe sign [check-unfixable]');
+    assert.equal(r.json.agent.text, 'The cafe is missing from the sign.');
+    assert.equal(r.json.earlier, undefined);
+    assert.equal(fal.submits().length, 1);
+    assert.equal(checkCalls().length, 1);
+  });
+
+  it('keeps the first reply when the check fails or its answer cannot be read', async () => {
+    const fox = await say('A red fox asleep in tall grass');
+    for (const marker of ['[check-down]', '[check-garbage]']) {
+      const r = await say(`A lighthouse on a cliff ${marker}`);
+      assert.equal(r.status, 202, JSON.stringify(r.json));
+      assert.match(r.json.agent.text, /^A new image rather than an edit/, marker);
+      assert.equal(r.json.agent.steps, null, marker);
+      assert.equal(r.json.agent.creation.status, 'done', marker);
+      assert.deepEqual(r.json.suggestions, ['Make it night', 'Try it at 16:9', 'Add a ship']);
+    }
+    assert.ok(fox.json.agent.creation);
+    // The failed call is recorded too.
+    const failed = (await (await getDb()).select().from(llmCalls)).filter((x) => x.purpose === 'agent-check' && !x.ok);
+    assert.equal(failed.length, 1);
+  });
+
+  it('checks nothing in a set: it replies first, as before', async () => {
+    const r = await say('Three directions for a poster of a tea shop');
+    assert.equal(r.json.agent.directions.length, 3);
+    assert.equal(checkCalls().length, 0);
+    assert.equal(r.json.agent.steps, null);
+  });
+
+  it('replies first and checks nothing when the message has no time left for a check', async () => {
+    const r = await withEnv({ AGENT_DEADLINE_MS: '15000' }, () => say('A cat cafe sign that says "OPEN" [check-flaw]'));
+    assert.equal(r.status, 202);
+    assert.equal(r.json.agent.steps, null);
+    assert.equal(r.json.earlier, undefined);
+    assert.equal(checkCalls().length, 0);
+    await waitForJobs();
+    assert.equal(fal.submits().length, 1);
+  });
+
+  it('checks but makes no fix when there is no time for one, and offers the fix instead', async () => {
+    // About 12 s to wait for the render (FLUX.2 [dev] takes 10 s at its quickest before six renders are timed), and too little after the check for a fix.
+    const r = await withEnv({ AGENT_DEADLINE_MS: '27000' }, () => say('A cat cafe sign that says "OPEN" [check-flaw]'));
+    assert.equal(r.json.agent.text, 'The sign reads OPNE instead of OPEN.');
+    assert.deepEqual(r.json.agent.steps, ['Checked the cat image']);
+    assert.equal(r.json.suggestions[0], 'Fix the spelling of OPEN');
+    assert.match(checkRules(0), /makes no more fixes/);
+    assert.equal(r.json.earlier, undefined);
+    assert.equal(fal.submits().length, 1);
+  });
+
+  it('does not wait past its time for a slow render: the reply comes first and the image follows', async () => {
+    const t = Date.now();
+    const r = await withEnv({ AGENT_DEADLINE_MS: '19000' }, () => say('A red fox asleep in tall grass [slow:6000] [check-says]'));
+    assert.ok(Date.now() - t < 5500, `answered after ${Date.now() - t} ms`);
+    assert.ok(['routing', 'running'].includes(r.json.agent.creation.status));
+    assert.equal(r.json.agent.steps, null);
+    assert.equal(checkCalls().length, 0);
+    const c = await finished(r.json.creationId);
+    assert.equal(c.status, 'done');
+  });
+
+  it('a fix the image budget has no room for is named, with the fix one tap away', async () => {
+    // Room today for the first image (Auto counts $0.06 until routing picks) but not for an edit as well (Auto counts $0.08).
+    const r = await withEnv({ FAL_DAILY_SPEND_CAP_USD: '0.085' }, () => say('A cat cafe sign that says "OPEN" [check-flaw]'));
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    assert.match(r.json.agent.text, /^The sign reads OPNE instead of OPEN\. Today's image budget is used up/);
+    assert.equal(r.json.suggestions[0], 'Fix it');
+    assert.equal(r.json.earlier, undefined);
+    assert.equal(fal.submits().length, 1);
+  });
+
+  it('skips a check the chat budget has no room for after a long first call, and keeps the first reply', async () => {
+    // The first agent call reads 105,000 tokens ($0.1995 on Sonnet 5.5): the image still fits under the
+    // $0.21 cap, but a check ($0.019 at most) no longer does, though the hold before the call allowed it.
+    mock.onChat((body) => {
+      const reply = defaultChat(body);
+      const agent = JSON.stringify(body.messages).includes('You are the image agent');
+      return agent ? { ...reply, body: { ...(reply.body as object), usage: { prompt_tokens: 105_000, completion_tokens: 0 } } } : reply;
+    });
+    const r = await withEnv({ DAILY_SPEND_CAP_USD: '0.21' }, () => say('A cat cafe sign that says "OPEN" [check-flaw]'));
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    assert.ok(r.json.creationId);
+    assert.equal(checkCalls().length, 0);
+    assert.equal(r.json.agent.steps, null);
+    assert.equal(fal.submits().length, 1);
+  });
+
+  it('fixes a failed fix render with nothing more: the fix says it failed on its own image', async () => {
+    mock.onChat((body) => {
+      const reply = defaultChat(body);
+      const text = JSON.stringify(reply.body);
+      // The fix the check names asks fal for a render that fails.
+      return { ...reply, body: JSON.parse(text.replace('keep everything else unchanged', 'keep everything else unchanged [fal-500]')) };
+    });
+    const r = await say('A cat cafe sign that says "OPEN" [check-flaw]');
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    assert.equal(r.json.earlier.length, 1);
+    assert.equal(r.json.agent.creation.status, 'failed');
+    assert.equal(r.json.agent.text, '');
+    assert.equal(r.json.agent.steps, null);
+    assert.equal(checkCalls().length, 1);
   });
 });

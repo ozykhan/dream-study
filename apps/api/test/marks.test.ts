@@ -557,6 +557,31 @@ describe('marked edits in the chat', () => {
     assert.ok(!['flux-fill-pro', 'flux-erase'].includes(whole.model.id));
   });
 
+  it('fixes a removal that left an outline in the same message, by doing the same marked area again', async () => {
+    const fox = await say('A red fox asleep in tall grass');
+    await finished(fox.json.creationId);
+    fal.reset();
+    mock.reset();
+    const r = await say('Remove this tail [check-ghost]', { targetId: fox.json.creationId, marks: boxMark });
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    const [first] = r.json.earlier;
+    assert.equal(first.text, "A faint outline of the tail is still there, so I'm clearing it.");
+    assert.equal(r.json.agent.text, 'The tail is gone now.');
+    const removed = await finished(first.creation.id);
+    const again = await finished(r.json.agent.creation.id);
+    // Both are FLUX Erase on the same marks: the fix redoes only that area of the first removal.
+    assert.equal(removed.model.id, 'flux-erase');
+    assert.equal(again.model.id, 'flux-erase');
+    assert.deepEqual(again.marks, boxMark);
+    assert.equal(again.source.url, removed.image.url);
+    const [a, b] = [await pixels(removed.image.url), await pixels(again.image.url)];
+    assert.ok(diff(a, b, [0, 0, 0.45, 0.45]) < 2, 'outside the marks nothing changes');
+    assert.deepEqual(fal.submits().map((x) => x.path), ['/fal-ai/flux-pro/v1/erase', '/fal-ai/flux-pro/v1/erase']);
+    // The check of a marked edit is told a fix draws only that area again.
+    const check = mock.chats().find((c) => JSON.stringify(c.body.messages).includes('You made an image for the visitor'))!;
+    assert.match(JSON.stringify(check.body.messages), /The app draws only that area again/);
+  });
+
   it('marks an attached photo too, sent as JSON in the form', async () => {
     const bytes = await sharp({ create: { width: 900, height: 600, channels: 3, background: '#335577' } }).jpeg().toBuffer();
     const form = new FormData();

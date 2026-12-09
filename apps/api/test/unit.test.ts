@@ -3,7 +3,8 @@ import { describe, it } from 'node:test';
 import { Effect } from 'effect';
 import sharp from 'sharp';
 import { accessToken } from '../src/access';
-import { AGENT_DEADLINE_MS, AGENT_MAX_TOKENS, AGENT_TIMEOUT_MS, agentEstimateUsd, agentMessages, agentSystemPrompt, alternativeFromReply, answersQuestion, briefOfSet, cleanDirections, cleanHex, cleanSpec, cleanSubject, fallbackPlan, oneOfOffered, parseAgentAnswer, planFromAnswer, readsAsChange, setAskedFor, stepTimeoutMs, styleNamedIn, type AgentContext, type AgentImage } from '../src/agent';
+import { AGENT_DEADLINE_MS, AGENT_MAX_TOKENS, AGENT_TIMEOUT_MS, agentEstimateUsd, agentMessages, agentSystemPrompt, alternativeFromReply, answersQuestion, briefOfSet, cleanDirections, cleanHex, cleanSpec, cleanSubject, fallbackPlan, MAX_STEPS, oneOfOffered, parseAgentAnswer, planFromAnswer, readsAsChange, RENDER_WAIT_MS, renderWaitMs, setAskedFor, stepTimeoutMs, styleNamedIn, type AgentContext, type AgentImage } from '../src/agent';
+import { checkEstimateUsd, checkSystemPrompt, parseCheck } from '../src/check';
 import { cropBox, planSize } from '@dream-study/contract/aspect';
 import { CritiqueUnreadable, parseCritique } from '../src/critic';
 import { scoreText } from '../src/evals';
@@ -752,6 +753,54 @@ describe('chat agent answers', () => {
     // With too little left, no step: the answer before it stands.
     assert.equal(stepTimeoutMs(AGENT_DEADLINE_MS - 5_000), null);
     assert.equal(stepTimeoutMs(AGENT_DEADLINE_MS + 1), null);
+    // A shorter deadline (AGENT_DEADLINE_MS in the environment) moves every step with it.
+    assert.equal(stepTimeoutMs(1_000, 20_000), 19_000);
+    assert.equal(stepTimeoutMs(6_000, 20_000), null);
+  });
+
+  it('waits for a render only while a check still fits after it, and for 30 s at most', () => {
+    // Early in a message: the full wait, which FLUX.2 [dev] and the edit models finish inside.
+    assert.equal(renderWaitMs(5_000), RENDER_WAIT_MS);
+    assert.equal(RENDER_WAIT_MS, 30_000);
+    // Later: what is left once a check's call (15 s) is set aside.
+    assert.equal(renderWaitMs(70_000), AGENT_DEADLINE_MS - 70_000 - 15_000);
+    // Too little left to see a render end: no wait, and the reply goes out first.
+    assert.equal(renderWaitMs(AGENT_DEADLINE_MS - 16_000), null);
+    // The whole loop fits Vercel's 120 s: plan, look, search, wait, check, fix, check.
+    assert.ok(MAX_STEPS === 4);
+  });
+
+  it('reads a check, and calls an answer that names a flaw without "ok" a miss', () => {
+    const fine = parseCheck('```json\n{"ok": true, "flaw": "", "fix": "", "reply": "The sign reads OPEN — in gold.", "suggestions": ["Make it night", "Make it night", "Add a cat"], "lang": "tr"}\n```');
+    assert.deepEqual(fine, { ok: true, flaw: null, fix: null, erase: false, reply: 'The sign reads OPEN, in gold.', suggestions: ['Make it night', 'Add a cat'], lang: 'tr' });
+    const miss = parseCheck('{"flaw": "the sign reads OPNE.", "fix": "Correct the sign to read OPEN", "reply": "Fixing the sign."}');
+    assert.equal(miss.ok, false);
+    assert.equal(miss.flaw, 'the sign reads OPNE');
+    assert.equal(miss.fix, 'Correct the sign to read OPEN');
+    // An image that is fine has no fix, whatever else the answer says.
+    assert.equal(parseCheck('{"ok": true, "fix": "Make it bluer"}').fix, null);
+    // Not ok with no usable fix: the reply names it, and nothing is made.
+    assert.equal(parseCheck('{"ok": false, "flaw": "the cafe is missing", "fix": "-"}').fix, null);
+    assert.throws(() => parseCheck('It looks lovely!'), /unreadable check/);
+  });
+
+  it('tells a check whether a fix follows it, and how a fix of a marked area is written', () => {
+    assert.match(checkSystemPrompt({ fix: true, marked: false }), /the app makes the fix right away and shows it to you/);
+    assert.doesNotMatch(checkSystemPrompt({ fix: true, marked: false }), /makes no more fixes/);
+    assert.match(checkSystemPrompt({ fix: false, marked: false }), /makes no more fixes for this message, so when there is a fix, make the first of "suggestions" that fix/);
+    assert.match(checkSystemPrompt({ fix: true, marked: false }), /what to change, then what must stay as it is/);
+    const marked = checkSystemPrompt({ fix: true, marked: true });
+    assert.match(marked, /The app draws only that area again/);
+    assert.match(marked, /"erase": false/);
+    assert.doesNotMatch(checkSystemPrompt({ fix: true, marked: false }), /"erase"/);
+    // A check costs less than a usual agent call holds back.
+    assert.ok(checkEstimateUsd('anthropic/claude-sonnet-5.5') < agentEstimateUsd('anthropic/claude-sonnet-5.5') / 2);
+  });
+
+  it('tells the agent it will see the image before the visitor reads the reply, so the plan never describes it', () => {
+    const rules = agentSystemPrompt(0.4);
+    assert.match(rules, /7\. Honesty: never describe an image you have not seen\. When this answer makes one image, it has not been made yet: the app shows it to you once it is done/);
+    assert.doesNotMatch(rules, /the image is still rendering when your reply is shown/);
   });
 
   it("quotes the agent's own model's price for a message", () => {

@@ -344,6 +344,45 @@ export function fakeAgent(content: string): string {
   });
 }
 
+/**
+ * Canned checks of an image the agent made (apps/api/src/check.ts), chosen by markers in the
+ * visitor's message. With none, the image is fine and the reply is left to the agent's first one.
+ * [check-says]: fine, and the reply says what the image shows. [check-flaw]: the first check finds
+ * the sign misspelled and names a fix, and the check of the fix finds it right. [check-flaw-twice]:
+ * the fix is still wrong. [check-unfixable]: wrong, with no fix. [check-garbage]: prose, not JSON.
+ * [check-slow-fix]: the fix asks fal for a slow render. [check-ghost]: a marked removal left an
+ * outline, and the fix is the same removal again. The check of a fix is told no more fixes are
+ * made, and then offers the fix as its first follow-up.
+ */
+export function fakeCheck(system: string, content: string): string {
+  const said = content.match(/^The visitor's message:\n<<<\n([\s\S]*?)\n>>>/m)?.[1] ?? '';
+  const subject = content.match(/^The image you made: image \S+ \("([^"]*)"\)/m)?.[1] ?? 'image';
+  const isFix = /^The image you made: [^\n]*, a fix of image /m.test(content);
+  const canFix = system.includes('the app makes the fix right away');
+  if (said.includes('[check-garbage]')) return 'It looks lovely, well done!';
+  const json = (o: Record<string, unknown>) => 'Here is my check:\n```json\n' + JSON.stringify({ suggestions: [], lang: 'en', ...o }) + '\n```';
+  const flawed = said.includes('[check-flaw-twice]') || said.includes('[check-slow-fix]') || (said.includes('[check-flaw]') && !isFix);
+  if (said.includes('[check-unfixable]')) return json({ ok: false, flaw: 'the cafe is missing', fix: '', reply: 'The cafe is missing from the sign.' });
+  // A marked removal that left an outline: the area is drawn again as a removal.
+  if (said.includes('[check-ghost]')) {
+    return isFix
+      ? json({ ok: true, reply: 'The tail is gone now.', suggestions: ['Make it night', 'Add a cat', 'Try it at 16:9'] })
+      : json({ ok: false, flaw: 'a faint outline of the tail is still there', fix: 'plain grass matching the rest of the image', erase: true, reply: "A faint outline of the tail is still there, so I'm clearing it." });
+  }
+  if (flawed) {
+    return json({
+      ok: false,
+      flaw: isFix ? 'the sign still reads OPNE' : 'the sign reads OPNE instead of OPEN',
+      fix: `Correct the sign to read OPEN, keep everything else unchanged${said.includes('[check-slow-fix]') ? ' [slow:8000]' : ''}`,
+      reply: canFix ? "The sign reads OPNE instead of OPEN, so I'm fixing it." : isFix ? 'The sign still reads OPNE.' : 'The sign reads OPNE instead of OPEN.',
+      suggestions: canFix ? [] : ['Fix the spelling of OPEN', 'Make it night', 'Try it at 16:9'],
+    });
+  }
+  if (isFix && said.includes('[check-flaw]')) return json({ ok: true, reply: 'Fixed: the sign now reads OPEN.', suggestions: ['Make it night', 'Add a cat', 'Try it at 16:9'] });
+  if (said.includes('[check-says]')) return json({ ok: true, reply: `I checked it: it shows the ${subject}.`, suggestions: ['Make it night', 'Add a cat', 'Try it at 16:9'] });
+  return json({ ok: true, reply: '' });
+}
+
 /** Prompts whose classifier call has already failed once ([router-once]). */
 const failedOnce = new Set<string>();
 
@@ -369,8 +408,14 @@ export function defaultChat(body: Record<string, unknown>): Reply {
   if (prompt.includes('[critic-down]') && system.includes('You check an AI-made picture')) {
     return { status: 503, body: { status: 'failure', message: 'upstream unavailable' } };
   }
+  const checking = system.includes('You made an image for the visitor');
+  if (prompt.includes('[check-down]') && checking) {
+    return { status: 503, body: { status: 'failure', message: 'upstream unavailable' } };
+  }
   let content: string;
-  if (system.includes('You are the image agent')) {
+  if (checking) {
+    content = fakeCheck(system, prompt);
+  } else if (system.includes('You are the image agent')) {
     content = fakeAgent(prompt);
   } else if (system.includes('You read reference images')) {
     // A reference on a moodboard: [unsafe] in the visitor's line marks it unsafe, [read-garbage] answers prose.

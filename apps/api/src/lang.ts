@@ -101,6 +101,30 @@ export const REPLIES = {
     en: 'Compared the {name} image with the one before',
     tr: '{name} görselini öncekiyle karşılaştırdı',
   },
+  checked: {
+    en: 'Checked the {name} image',
+    tr: '{name} görselini kontrol etti',
+  },
+  checkedFix: {
+    en: 'Checked the fix',
+    tr: 'Düzeltmeyi kontrol etti',
+  },
+  fixing: {
+    en: 'Fixing it.',
+    tr: 'Düzeltiyorum.',
+  },
+  fixUnchecked: {
+    en: "Here is the fix. I haven't checked it.",
+    tr: 'İşte düzeltilmiş hali. Henüz kontrol etmedim.',
+  },
+  fixIt: {
+    en: 'Fix it',
+    tr: 'Düzelt',
+  },
+  noTimeToFix: {
+    en: 'There was no time left to fix it in this message.',
+    tr: 'Bu mesajda düzeltmeye zaman kalmadı.',
+  },
   goingWith: {
     en: 'Going with "{name}". New images in this thread follow it.',
     tr: '"{name}" ile devam ediyorum. Bu konuşmadaki yeni görseller onu izleyecek.',

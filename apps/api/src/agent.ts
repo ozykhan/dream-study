@@ -49,7 +49,7 @@ import { settingsReply } from '@dream-study/contract/settings-reply';
 import { STYLES, isStyleId } from '@dream-study/contract/styles';
 import type { ModelChoice } from '@dream-study/contract/views';
 import { briefLines, paletteHint, type BoardBrief } from './boards';
-import { AppConfig, DEFAULT_AGENT_MODEL } from './config';
+import { AppConfig, DEFAULT_AGENT_DEADLINE_MS, DEFAULT_AGENT_MODEL } from './config';
 import { REWRITE_RULES } from './enhance';
 import { UnreadableAnswer } from './errors';
 import { answerLang, HOW_MANY, reply as replyIn, type Lang } from './lang';
@@ -98,20 +98,51 @@ export const AGENT_MAX_TOKENS = 4000;
 export const AGENT_TIMEOUT_MS = 60_000;
 
 /**
- * How long the agent calls of one message may take together. Vercel gives up on the backend after
- * 120 s without an answer, and the rest of the message needs a few seconds, so a step (a search or
- * a look) only starts another call while there is time for it.
+ * How long the agent loop of one message may take: its agent calls and the renders it waits for,
+ * together (AGENT_DEADLINE_MS in the environment, this by default). Vercel gives up on the backend
+ * after 120 s without an answer, and the rest of the message needs a few seconds, so a step (a
+ * search, a look, a wait for a render, a check) only starts while there is time for it.
  */
-export const AGENT_DEADLINE_MS = 100_000;
+export const AGENT_DEADLINE_MS = DEFAULT_AGENT_DEADLINE_MS;
+
+/**
+ * The extra agent calls one message can lead to, after its first: one after a web search, one after
+ * a look at an image, one to check the image it made, and one to check the fix of that image.
+ */
+export const MAX_STEPS = 4;
 
 /** The shortest call worth starting for a step; with less time left the answer before it stands. */
-const MIN_STEP_MS = 15_000;
+export const MIN_STEP_MS = 15_000;
 
 /** How long the call after a step may take, `elapsed` ms after the first call began; null when there is no time for one. */
-export function stepTimeoutMs(elapsed: number): number | null {
-  const left = AGENT_DEADLINE_MS - elapsed;
+export function stepTimeoutMs(elapsed: number, deadline: number = AGENT_DEADLINE_MS): number | null {
+  const left = deadline - elapsed;
   return left < MIN_STEP_MS ? null : Math.min(AGENT_TIMEOUT_MS, left);
 }
+
+/**
+ * The longest the loop waits for one render. FLUX.2 [dev] and the edit models finish well inside
+ * it; GPT Image 2 (30 to 45 s) does not, so its image shows when it is done, unchecked, as before.
+ */
+export const RENDER_WAIT_MS = 30_000;
+
+/** A wait shorter than this would rarely see a render end, so it is not started. */
+const MIN_RENDER_WAIT_MS = 3_000;
+
+/**
+ * How long the loop may wait for a render `elapsed` ms after the first call began, leaving time for
+ * the call that checks it; null when there is no time for both.
+ */
+export function renderWaitMs(elapsed: number, deadline: number = AGENT_DEADLINE_MS): number | null {
+  const left = deadline - elapsed - MIN_STEP_MS;
+  return left < MIN_RENDER_WAIT_MS ? null : Math.min(RENDER_WAIT_MS, left);
+}
+
+/** About how long a check takes (3 to 7 s for a usual call on Sonnet 5.5), so a fix only starts when its own wait and check still fit after it. */
+export const CHECK_TYPICAL_MS = 8_000;
+
+/** A fix is only worth starting with this long to wait for it: the edit models take 13 to 20 s. */
+export const FIX_MIN_WAIT_MS = 12_000;
 
 /** How many earlier messages the agent sees. */
 export const AGENT_HISTORY = 12;
@@ -462,7 +493,8 @@ export function subjectFromPrompt(prompt: string): string {
   return words.join(' ').toLowerCase() || 'image';
 }
 
-const cleanSuggestions = (list: ReadonlyArray<string>) => {
+/** Follow-ups as the chat shows them: at most three, short, no repeats. */
+export const cleanSuggestions = (list: ReadonlyArray<string>) => {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const raw of list) {
@@ -1075,7 +1107,7 @@ Rules:
 4. Models: "auto" leaves the choice to routing, "fast" always uses ${fast.label} and "best" always uses ${best.label}. Never pick a model yourself and never say which model an image will use. Routing decides and each image says why.
 5. Scope: images, styles, models, costs and this app only. Anything else gets one polite sentence and action "answer".
 6. For create and edit, give "subject": one to three words naming what the image shows (such as "lighthouse"), and "suggestions": three short follow-ups of at most five words for that image (such as "Make it night", "Try it at 16:9", "Add a ship")${can.look && !marked ? '; for an edit, make one of them a check of the result, such as "Did anything else change?"' : ''}. For directions, give three follow-ups for the set (such as "Three bolder routes", "Try them at 16:9").
-7. Honesty: the image is still rendering when your reply is shown, so never say it is done or describe how it looks. Keep replies under 40 words, with no em dashes. For a new image or an edit, a reply is only needed when it adds something, such as which reading you took.${SEARCH_RULES[search]}${marked ? MARK_RULE : ''}${board ? BOARD_RULE : ''}${marked ? '' : DIRECTIONS_RULE}${chosen && !marked ? CHOSEN_RULE : ''}${can.count && !marked ? countRule(offer) : ''}${can.look && !marked ? LOOK_RULE : ''}${can.redo && !marked ? REDO_RULE : ''}${offer ? OFFER_RULE : ''}
+7. Honesty: never describe an image you have not seen. When this answer makes one image, it has not been made yet: the app shows it to you once it is done and you write the visitor's reply then, from what you see, so here never say it is done or describe how it looks. Keep replies under 40 words, with no em dashes. For a new image or an edit, a reply is only needed when it adds something, such as which reading you took.${SEARCH_RULES[search]}${marked ? MARK_RULE : ''}${board ? BOARD_RULE : ''}${marked ? '' : DIRECTIONS_RULE}${chosen && !marked ? CHOSEN_RULE : ''}${can.count && !marked ? countRule(offer) : ''}${can.look && !marked ? LOOK_RULE : ''}${can.redo && !marked ? REDO_RULE : ''}${offer ? OFFER_RULE : ''}
 
 Styles (id and name): ${styles}.
 Aspect ratios: ${ASPECTS.map((a) => a.id).join(', ')}.
@@ -1187,8 +1219,10 @@ export function researchLines(r: Research): string[] {
 }
 
 /** One agent call, logged in llm_calls so the Singular caps count it. Fails with the provider's error or UnreadableAnswer. */
-export const runAgent = Effect.fn('runAgent')(function* (ctx: AgentContext, timeoutMs: number = AGENT_TIMEOUT_MS) {
+export const runAgent = Effect.fn('runAgent')(function* (ctx: AgentContext, timeoutMs: number = AGENT_TIMEOUT_MS, step: string = 'plan') {
   const { agentModel } = yield* AppConfig.pipe(Effect.orDie);
+  // Which step of the message's loop this call is: its plan, or the call after a search or a look.
+  yield* annotate({ 'agent.step': step });
   const out = yield* recordedChat('agent', { model: agentModel, maxTokens: AGENT_MAX_TOKENS, temperature: 0.3, timeoutMs, messages: agentMessages(ctx) });
   // One line per call, so a slow or cut-off answer can be told from the deploy log.
   yield* out.finishReason === 'length'

@@ -122,9 +122,12 @@ export const editSource = (bytes: Buffer) =>
 
 export const editSourceUri = (bytes: Buffer) => Effect.map(editSource(bytes), (s) => s.uri);
 
-/** A small JPEG of a photo for the classifier to look at. */
-export const previewUri = (bytes: Buffer) =>
+/**
+ * A small JPEG of a photo for the classifier or the agent to look at: 512 px on its longer side,
+ * or `side` px for a check that has to read small lettering.
+ */
+export const previewUri = (bytes: Buffer, side = 512) =>
   withSharp('could not make a preview of the photo', async () => {
-    const out = await sharp(bytes).resize({ width: 512, height: 512, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer();
+    const out = await sharp(bytes).resize({ width: side, height: side, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: side > 512 ? 85 : 80 }).toBuffer();
     return `data:image/jpeg;base64,${out.toString('base64')}`;
   });

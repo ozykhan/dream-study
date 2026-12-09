@@ -19,6 +19,13 @@ const url = (name: string, fallback: string) => text(name, fallback).pipe(Config
 /** The chat agent's model when AGENT_MODEL is unset. */
 export const DEFAULT_AGENT_MODEL = 'anthropic/claude-sonnet-5.5';
 
+/**
+ * How long the agent loop of one message may take when AGENT_DEADLINE_MS is unset: its agent calls
+ * and the renders it waits for, together. Vercel gives up on the backend after 120 s without an
+ * answer, and the rest of the message needs a few seconds.
+ */
+export const DEFAULT_AGENT_DEADLINE_MS = 100_000;
+
 export const AppConfig = Config.all({
   singularBaseUrl: url('SINGULAR_BASE_URL', 'https://api.impossi.build/v1'),
   singularApiKey: text('SINGULAR_API_KEY', ''),
@@ -86,6 +93,8 @@ export const AppConfig = Config.all({
    * AGENT_MODEL=anthropic/claude-haiku-5.5 puts the old one back without a code change.
    */
   agentModel: text('AGENT_MODEL', DEFAULT_AGENT_MODEL),
+  /** The time one message's agent loop has (DEFAULT_AGENT_DEADLINE_MS). Tests make it shorter; above 100 s a message can outlast Vercel's 120 s. */
+  agentDeadlineMs: num('AGENT_DEADLINE_MS', DEFAULT_AGENT_DEADLINE_MS),
   imageTimeoutMs: num('IMAGE_TIMEOUT_MS', 180_000),
   chatTimeoutMs: num('CHAT_TIMEOUT_MS', 15_000),
   repoUrl: text('REPO_URL', 'https://github.com/ozykhan/dream-study'),

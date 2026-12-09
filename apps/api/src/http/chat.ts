@@ -12,6 +12,11 @@
 // (stored as an "ask" message with answers to tap; nothing is made), and it can take a step before
 // its final answer: a web search, or a look at one of the visitor's images. The server runs those
 // steps in a short loop, at most MAX_STEPS extra agent calls per message, all counted in the caps.
+// When the answer makes one image on a fast model, the loop goes on after it: the server waits for
+// the render, shows it to the agent, and the agent writes the reply from what it saw (check.ts).
+// When the image misses the message in a way an edit can fix, the server makes that fix once and
+// shows it to the agent too; the fix is a second agent message in the turn, with its own image.
+// Every step runs only while the message has time for it (AGENT_DEADLINE_MS) and room under the caps.
 
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, max } from 'drizzle-orm';
@@ -22,15 +27,20 @@ import { closestAspect, isAspect, type AspectId } from '@dream-study/contract/as
 import { describeMarks, pointCount, type Marks, type Region } from '@dream-study/contract/marks';
 import { anyModel } from '@dream-study/contract/models';
 import { getStyle } from '@dream-study/contract/styles';
-import type { ChatChips as ChipsView, ChatMessageView, ChatThread } from '@dream-study/contract/views';
+import type { ChatChips as ChipsView, ChatMessageView, ChatThread, ModelChoice } from '@dream-study/contract/views';
 import { createCreation, estimateFor, imagesOff, photosEnabled, spendFor, type Marked, type Who } from '../actions';
 import {
   agentEstimateUsd,
   AGENT_HISTORY,
+  areaOnly,
+  CHECK_TYPICAL_MS,
   DIRECTIONS,
   fallbackPlan,
+  FIX_MIN_WAIT_MS,
+  MAX_STEPS,
   oneOfOffered,
   refusedPlan,
+  renderWaitMs,
   runAgent,
   stepTimeoutMs,
   subjectFromPrompt,
@@ -44,13 +54,14 @@ import {
   type ShownImage,
 } from '../agent';
 import { boardBrief, chatBoard, getOwnBoard, setThreadBoard, threadBoard, type BoardBrief } from '../boards';
-import { budget, checkLimits, checkMessageLimit } from '../budget';
+import { budget, checkLimits, checkMessageLimit, checkSpend } from '../budget';
+import { CHECK_IMAGE_SIDE, checkEstimateUsd, runCheck, waitForRender, type Check } from '../check';
 import { AppConfig } from '../config';
 import { query } from '../db';
 import { chatMessages, creations, images as imagesTable, type ChatMessage, type ChatMeta, type ChatSettings, type Creation } from '../db/schema';
 import { refuse, type Refusal } from '../errors';
 import { imageUrls, loadImageBytes, previewUri } from '../images';
-import { AFTER_PICK, AFTER_TAKE, reply as replyIn, threadLang } from '../lang';
+import { AFTER_PICK, AFTER_TAKE, reply as replyIn, threadLang, type Lang } from '../lang';
 import { getCreation } from '../queries';
 import { markedWords } from '../router';
 import { blockedMessage, checkPromptRules } from '../safety';
@@ -133,9 +144,6 @@ export function countState(rows: ReadonlyArray<Pick<ChatMessage, 'role' | 'actio
   if (last) return last.meta?.offered ? 'offered' : startedBy(last).length;
   return rows.some((r) => r.role === 'agent' && r.action === 'ask') ? 'asked' : 'unasked';
 }
-
-/** The extra agent calls one message can lead to: one after a web search and one after a look. */
-const MAX_STEPS = 2;
 
 /** Whether the thread's latest images are a set of directions with no route picked from it. */
 function openSet(rows: ChatMessage[], chosen: Route | null): boolean {
@@ -256,7 +264,8 @@ const chatViews = Effect.fn('chatViews')(function* (rows: ChatMessage[], visitor
   const picked = (id: string) => chosen?.creationId === id || followed?.creationId === id;
   // Only the latest question can still be answered with a tap.
   const lastId = rows[rows.length - 1]?.id;
-  const replies = new Map(rows.filter((r) => r.role === 'agent' && r.meta?.replyTo).map((r) => [r.meta!.replyTo!, r]));
+  // A fix is a second answer to the same message; the note under the message is about the first.
+  const replies = new Map(rows.filter((r) => r.role === 'agent' && r.meta?.replyTo && !r.meta.fixOf).map((r) => [r.meta!.replyTo!, r]));
   const texts = new Map(rows.filter((r) => r.role === 'user').map((r) => [r.id, r.text]));
 
   return yield* Effect.forEach(rows, (r) =>
@@ -360,11 +369,17 @@ function times(spend: ReturnType<typeof spendFor>, n: number) {
   return { fal: (spend.fal ?? 0) * n, singular: (spend.singular ?? 0) * n };
 }
 
-/** What a message can spend at most before the agent has picked: the agent calls (`agentUsd` each at most) and the images it may start. */
-function messageSpend(model: ChatChips['model'], photo: boolean, search: SearchState, marked: Marked | null, agentUsd: number, images = 1) {
+/**
+ * What a message can spend at most before the agent has picked: the agent calls (`agentUsd` each at
+ * most), the checks of what it made (`checkUsd` each), and the images it may start. A fix is one more
+ * image, held when it starts (createCreation), so a message that has room for its image is never
+ * turned down for a fix it may not need.
+ */
+function messageSpend(model: ChatChips['model'], photo: boolean, search: SearchState, marked: Marked | null, agentUsd: number, images = 1, checkUsd = 0) {
   const image = times(spendFor(model, photo || !!marked, marked), images);
-  // The agent calls: one, one more after a search, and one more after a look at an image.
-  return { ...image, singular: image.singular + agentUsd * ((search === 'open' ? 2 : 1) + (marked ? 0 : 1)) };
+  // The agent calls: one, one more after a search, and one more after a look at an image; then a
+  // check of the image it made and a check of its fix.
+  return { ...image, singular: image.singular + agentUsd * ((search === 'open' ? 2 : 1) + (marked ? 0 : 1)) + checkUsd * 2 };
 }
 
 /** The `marks` field of a form, as JSON; missing is null. */
@@ -372,7 +387,7 @@ function messageSpend(model: ChatChips['model'], photo: boolean, search: SearchS
  * The area of an earlier marked edit, to be done again on that edit's own image: the same marks and
  * what they were on. It is a removal when the plan says so, unless the area must now show words.
  */
-function redoneRegion(redone: Region, plan: AgentPlan, text: string): Region {
+function redoneRegion(redone: Region, plan: Pick<AgentPlan, 'prompt' | 'erase'>, text: string): Region {
   const words = markedWords(plan.prompt, text, redone.words ?? []);
   return { marks: redone.marks, area: redone.area, object: redone.object, words, ...(plan.erase && words.length === 0 ? { erase: true } : {}) };
 }
@@ -384,6 +399,169 @@ const readMarksField = (raw: string | undefined) =>
 
 /** How many of the pages a search read the chat links to. */
 const SOURCES_SHOWN = 3;
+
+// ---------- the loop after the answer: checking what was made ----------
+
+/** The time and the extra agent calls of one message's loop, which its steps share. */
+type LoopClock = { started: number; deadline: number; calls: number };
+
+const elapsedOf = (clock: LoopClock) => Date.now() - clock.started;
+
+/** Room under the Singular caps for one more call of `usd` at most: a step never spends past them, whatever the hold allowed. */
+const roomFor = (usd: number) =>
+  checkSpend({ singular: usd }).pipe(
+    Effect.as(true),
+    Effect.catchTag('Refusal', (r) => Effect.logWarning(`agent step skipped: ${r.message}`).pipe(Effect.as(false))),
+  );
+
+/** "the sign reads OPNE" as a sentence: "The sign reads OPNE." */
+const sentence = (s: string) => {
+  const t = s.trim();
+  return t ? `${t.charAt(0).toLocaleUpperCase()}${t.slice(1)}${/[.!?]$/.test(t) ? '' : '.'}` : '';
+};
+
+/** What the check of the made image left for the message. */
+type Checked = {
+  /** The reply to show with the image, from what the agent saw. */
+  reply: string;
+  /** Its follow-ups; null keeps the answer's own. */
+  suggestions: string[] | null;
+  /** The line for the steps under the reply ("Checked the fox image"). */
+  step: string;
+  /** What the check found, for the trace. */
+  check: Check;
+  /** The fix, when one was made: its image, the reply and follow-ups that go with it, and its steps. */
+  fix: { creationId: string; reply: string; suggestions: string[]; steps: string[]; check: Check | null } | null;
+};
+
+type MadeImage = { id: string; subject: string; what: string };
+
+/**
+ * One check: the image the loop waited for, shown to the agent with the message and what it was
+ * made from. Null when there is no time or no room for the call, the image can't be shown, or the
+ * call fails; then the reply from before stands, and says nothing about how the image looks.
+ */
+const lookAtMade = Effect.fn('lookAtMade')(function* (args: { made: Creation; image: MadeImage; text: string; firstReply: string; fix: boolean; clock: LoopClock; agentModel: string }) {
+  const { made, clock } = args;
+  const timeoutMs = stepTimeoutMs(elapsedOf(clock), clock.deadline);
+  if (timeoutMs === null || clock.calls >= MAX_STEPS || !made.imageId) return null;
+  if (!(yield* roomFor(checkEstimateUsd(args.agentModel)))) return null;
+  const bytes = yield* loadImageBytes(made.imageId);
+  const madeUri = bytes ? yield* previewUri(bytes, CHECK_IMAGE_SIDE).pipe(Effect.orElseSucceed(() => null)) : null;
+  if (!madeUri) return null;
+  const source = made.sourceImageId ? yield* loadImageBytes(made.sourceImageId) : null;
+  const beforeUri = source ? yield* previewUri(source).pipe(Effect.orElseSucceed(() => null)) : null;
+  clock.calls += 1;
+  return yield* runCheck(
+    {
+      text: args.text,
+      made: { id: args.image.id, subject: args.image.subject, prompt: made.finalPrompt, model: anyModel(made.model)?.label ?? null, what: args.image.what },
+      firstReply: args.firstReply,
+      madeUri,
+      beforeUri,
+      fix: args.fix,
+      marked: !!made.meta?.region,
+    },
+    timeoutMs,
+  ).pipe(
+    Effect.map((c): Check | null => c),
+    Effect.catchTags({
+      SingularError: (err) => Effect.logWarning('agent check failed', err.code, err.detail.slice(0, 300)).pipe(Effect.as(null)),
+      UnreadableAnswer: (err) => Effect.logWarning('agent check unreadable', err.finishReason, err.head).pipe(Effect.as(null)),
+    }),
+  );
+});
+
+/**
+ * The loop after an answer that made one image: wait for it while the message has time, show it to
+ * the agent, and take its reply from what it saw. When the agent names a fix, make it once (an edit
+ * of that image, or the marked area again for an edit of a marked area), wait for it and show it
+ * too. Null when nothing was checked: the image was slow, failed, or the time or the caps ran out.
+ */
+const checkMade = Effect.fn('checkMade')(function* (args: {
+  creationId: string;
+  image: MadeImage;
+  text: string;
+  firstReply: string;
+  lang: Lang;
+  choice: ModelChoice;
+  who: Who;
+  clock: LoopClock;
+  agentModel: string;
+}) {
+  const { clock, lang } = args;
+  const wait = renderWaitMs(elapsedOf(clock), clock.deadline);
+  if (wait === null || clock.calls >= MAX_STEPS) return null;
+  const made = yield* waitForRender(args.creationId, wait);
+  if (!made || made.status !== 'done' || !made.imageId) return null;
+  // A fix needs two more calls (this check and the fix's) and time to wait for its render after this check.
+  const canFix = clock.calls + 2 <= MAX_STEPS && (renderWaitMs(elapsedOf(clock) + CHECK_TYPICAL_MS, clock.deadline) ?? 0) >= FIX_MIN_WAIT_MS;
+  const check = yield* lookAtMade({ made, image: args.image, text: args.text, firstReply: args.firstReply, fix: canFix, clock, agentModel: args.agentModel });
+  if (!check) return null;
+  yield* annotate({ 'check.ok': check.ok, 'check.flaw': check.flaw, 'check.fix': check.fix });
+  const step = replyIn('checked', lang).replace('{name}', args.image.subject);
+  const shown = (c: Check) => c.reply || (c.flaw ? sentence(c.flaw) : args.firstReply);
+  if (check.ok || !check.fix || !canFix) {
+    return { reply: shown(check), suggestions: check.suggestions.length > 0 ? check.suggestions : null, step, check, fix: null } satisfies Checked;
+  }
+
+  // The fix, unless the time ran out during the check or the limits turn it down: then the reply
+  // names what is wrong, and the fix is one tap away.
+  const notFixed = (why: string): Checked => ({
+    reply: `${sentence(check.flaw ?? '')} ${why}`.trim(),
+    suggestions: [replyIn('fixIt', lang), ...check.suggestions].slice(0, 3),
+    step,
+    check,
+    fix: null,
+  });
+  const fixWait = renderWaitMs(elapsedOf(clock), clock.deadline);
+  if (fixWait === null || fixWait < FIX_MIN_WAIT_MS) return notFixed(replyIn('noTimeToFix', lang));
+  // An edit of a marked area is fixed by drawing that area again, so the rest of the image can't change.
+  const region = made.meta?.region ? redoneRegion(made.meta.region, { prompt: check.fix, erase: check.erase }, args.text) : null;
+  const started = yield* createCreation(
+    {
+      prompt: region ? areaOnly(check.fix) : check.fix,
+      styleId: 'none',
+      aspect: isAspect(made.aspect) ? made.aspect : '1:1',
+      choice: args.choice,
+      sourceImageId: made.imageId,
+      region,
+      lang,
+    },
+    args.who,
+  ).pipe(
+    Effect.map((id): string | Refusal => id),
+    Effect.catchTag('Refusal', (r) => Effect.succeed(r)),
+  );
+  if (typeof started !== 'string') return notFixed(started.message);
+  const fixed = yield* waitForRender(started, fixWait);
+  const after =
+    fixed && fixed.status === 'done'
+      ? yield* lookAtMade({
+          made: fixed,
+          image: { id: started, subject: args.image.subject, what: `a fix of image ${args.image.id}, for: ${check.flaw ?? 'what was wrong'}` },
+          text: args.text,
+          firstReply: '',
+          fix: false,
+          clock,
+          agentModel: args.agentModel,
+        })
+      : null;
+  return {
+    reply: check.reply || `${sentence(check.flaw ?? '')} ${replyIn('fixing', lang)}`.trim(),
+    suggestions: [],
+    step,
+    check,
+    fix: {
+      creationId: started,
+      // A fix that failed says so on its own image; one that was not checked says that.
+      reply: after ? shown(after) : fixed?.status === 'failed' || fixed?.status === 'blocked' ? '' : replyIn('fixUnchecked', lang),
+      suggestions: after?.suggestions ?? [],
+      steps: after ? [replyIn('checkedFix', lang)] : [],
+      check: after,
+    },
+  } satisfies Checked;
+});
 
 // ---------- handlers ----------
 
@@ -520,8 +698,12 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
             const search = yield* searchState(who.visitorId);
             // A set asked for with the switch (older pages had a Directions switch; it still works) is counted whole before the agent is called: routes of a brief, or takes of a change.
             const asked = body.action === 'directions' && !marks ? DIRECTIONS : 1;
-            const { agentModel } = yield* AppConfig.pipe(Effect.orDie);
-            yield* checkLimits({ ...who, spend: messageSpend(chips.model, photo || (asked > 1 && !!clicked), search, marked, agentEstimateUsd(agentModel), asked), images: asked });
+            const { agentModel, agentDeadlineMs } = yield* AppConfig.pipe(Effect.orDie);
+            yield* checkLimits({
+              ...who,
+              spend: messageSpend(chips.model, photo || (asked > 1 && !!clicked), search, marked, agentEstimateUsd(agentModel), asked, checkEstimateUsd(agentModel)),
+              images: asked,
+            });
             const stored = photo ? yield* storeUpload(photoBytes, 'photo') : null;
             // The image the marks are on, with its size.
             const markedOn = marks
@@ -585,6 +767,8 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
 
             let plan: AgentPlan;
             let research: ChatMeta['research'] | null = null;
+            // The loop's time and extra calls, from the first agent call on; null when the agent was not called.
+            let clock: LoopClock | null = null;
             // What the agent did before its final answer, for the chat to show.
             const steps: string[] = [];
             // The board the thread uses, as the agent is briefed on it; its colours go with each new image it starts.
@@ -646,7 +830,8 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                     ? { text: before.find((r) => r.id === lastAgent.meta?.replyTo)?.text ?? '', options: lastAgent.meta.options ?? [] }
                     : null,
               };
-              const agentStarted = Date.now();
+              const loop: LoopClock = { started: Date.now(), deadline: agentDeadlineMs, calls: 0 };
+              clock = loop;
               plan = yield* runAgent(ctx).pipe(
                 Effect.catchTags({
                   SingularError: (err) => Effect.logWarning('agent call failed', err.code, err.detail.slice(0, 300)).pipe(Effect.as(fallbackPlan(ctx))),
@@ -654,26 +839,28 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                 }),
               );
 
-              // 3b. Steps before the final answer, at most MAX_STEPS: a web search, a look at an image.
-              // The server runs the step and asks the agent again with what it gave. If the step or the
-              // call after it fails, the answer before it stands, so a step can only make the answer better.
-              // A step starts only while the message has time for another call (stepTimeoutMs).
+              // 3b. Steps before the final answer: a web search, a look at an image, each counted in
+              // MAX_STEPS with the checks after it. The server runs the step and asks the agent again with
+              // what it gave. If the step or the call after it fails, the answer before it stands, so a
+              // step can only make the answer better. A step starts only while the message has time for
+              // another call (stepTimeoutMs) and the caps have room for it.
               const again = (next: AgentContext, what: string, timeoutMs: number) =>
-                runAgent(next, timeoutMs).pipe(
+                runAgent(next, timeoutMs, `after ${what}`).pipe(
                   Effect.map((p): AgentPlan | null => p),
                   Effect.catchTags({
                     SingularError: (err) => Effect.logWarning(`agent call after ${what} failed`, err.code, err.detail.slice(0, 300)).pipe(Effect.as(null)),
                     UnreadableAnswer: (err) => Effect.logWarning(`agent answer after ${what} unreadable`, err.finishReason, err.head).pipe(Effect.as(null)),
                   }),
                 );
-              for (let step = 0; step < MAX_STEPS && (plan.search || plan.look); step++) {
+              while (loop.calls < MAX_STEPS && (plan.search || plan.look)) {
                 const first: AgentPlan = plan;
-                const elapsed = Date.now() - agentStarted;
-                const timeoutMs = stepTimeoutMs(elapsed);
+                const elapsed = elapsedOf(loop);
+                const timeoutMs = stepTimeoutMs(elapsed, loop.deadline);
                 if (timeoutMs === null) {
                   yield* Effect.logWarning(`agent step skipped: the agent calls took ${elapsed} ms already`);
                   break;
                 }
+                if (!(yield* roomFor(agentEstimateUsd(agentModel)))) break;
                 if (first.search) {
                   const asked = first.search;
                   const found = yield* webSearch(who.visitorId, asked).pipe(
@@ -685,6 +872,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                     continue;
                   }
                   ctx = { ...ctx, research: found };
+                  loop.calls += 1;
                   const second = yield* again(ctx, 'search', timeoutMs);
                   plan = second ?? { ...first, search: null, look: null };
                   if (second) research = { query: asked, sources: found.hits.slice(0, SOURCES_SHOWN).map((h) => ({ title: h.title, url: h.url })) };
@@ -701,6 +889,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                   const source = sourceId ? yield* showStored(sourceId, from?.id ?? `${seen.id}-source`, from?.subject ?? 'earlier image', 'before') : null;
                   // One look per message: the next call can't ask for another.
                   ctx = { ...ctx, shown: [...(ctx.shown ?? []), seen, ...(source ? [source] : [])], canLook: false };
+                  loop.calls += 1;
                   const second = yield* again(ctx, 'look', timeoutMs);
                   plan = second ?? { ...first, look: null };
                   if (second) steps.push(replyIn(source ? 'comparedWith' : 'lookedAt', second.lang ?? lang).replace('{name}', seen.subject));
@@ -727,6 +916,8 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
 
             // 4. At most one image, through the same path as the Create button.
             let action = plan.action;
+            // What the one image is, for the check that may follow: a new image, or an edit of what.
+            let madeAs: 'new' | 'marked' | 'photo' | 'image' | 'earlier photo' | null = null;
             let reply = plan.reply;
             let creationId: string | null = null;
             const used: ChatSettings = { ...chips, ...plan.named };
@@ -772,6 +963,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
               );
               if (typeof started === 'string') {
                 creationId = started;
+                madeAs = action === 'edit' ? (region ? 'marked' : stored ? 'photo' : target ? 'image' : 'earlier photo') : 'new';
                 // The visitor's message shows the area being redone, as a marked message does.
                 if (redone && action === 'edit' && target?.imageId && target.width && target.height) {
                   const meta: ChatMeta = { ...userRow.meta, marked: { imageId: target.imageId, width: target.width, height: target.height, marks: redone.marks } };
@@ -825,19 +1017,54 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
               }
             }
 
-            // 5. The agent message.
+            // 4c. One image on a fast model: the loop waits for it, the agent looks at it and writes
+            // the reply from what it saw, and fixes it once when it misses the message. A fallback
+            // answer is not checked: the agent could not be used for it.
+            const checked =
+              creationId && madeAs && clock && !plan.fallback
+                ? yield* checkMade({
+                    creationId,
+                    image: {
+                      id: creationId,
+                      subject: plan.subject || 'image',
+                      what:
+                        madeAs === 'new'
+                          ? 'a new image'
+                          : madeAs === 'marked'
+                            ? 'an edit of only the area the visitor marked'
+                            : madeAs === 'photo'
+                              ? 'an edit of the photo the visitor sent with the message'
+                              : madeAs === 'earlier photo'
+                                ? `an edit of photo ${photoTarget?.id ?? ''}, which the visitor sent earlier`
+                                : `an edit of image ${target?.id ?? ''} ("${target ? (imageFor.get(target.id)?.subject ?? 'earlier image') : 'earlier image'}")`,
+                    },
+                    text: body.text,
+                    firstReply: reply,
+                    lang: plan.lang ?? lang,
+                    choice: used.model,
+                    who,
+                    clock,
+                    agentModel,
+                  })
+                : null;
+            const fix = checked?.fix ?? null;
+
+            // 5. The agent message, and a second one for the fix when there was one.
             const chipsAfter: ChipsView = { ...chips, ...plan.named };
             const renders = !!creationId || routes.length > 0;
+            const alternative = renders && plan.alternative ? { alternative: plan.alternative.action, alternativeTargetId: plan.alternative.targetId } : {};
+            const shownSteps = [...steps, ...(checked ? [checked.step] : [])];
+            const madeAt = new Date();
             const agentRow = {
               id: randomUUID(),
               visitorId: who.visitorId,
               conversation,
               role: 'agent' as const,
-              text: reply,
+              text: checked ? checked.reply : reply,
               action,
               creationId,
               settings: used,
-              suggestions: renders ? plan.suggestions : [],
+              suggestions: renders ? (checked?.suggestions ?? plan.suggestions) : [],
               meta: {
                 replyTo: userRow.id,
                 chips: chipsAfter,
@@ -847,15 +1074,43 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                 ...(routes.length > 0 && takes ? { takesOf: target?.id ?? 'photo' } : {}),
                 ...(routes.length > 0 && plan.offered ? { offered: true } : {}),
                 ...(action === 'ask' && plan.options.length > 0 ? { options: plan.options } : {}),
-                ...(steps.length > 0 ? { steps } : {}),
-                ...(renders && plan.alternative ? { alternative: plan.alternative.action, alternativeTargetId: plan.alternative.targetId } : {}),
+                ...(shownSteps.length > 0 ? { steps: shownSteps } : {}),
+                // The other reading goes with the turn's last message, where the chat offers it.
+                ...(fix ? {} : alternative),
                 ...(plan.fallback ? { fallback: true } : {}),
                 ...(research ? { research } : {}),
               } satisfies ChatMeta,
+              createdAt: madeAt,
             };
             yield* query((db) => db.insert(chatMessages).values(agentRow));
+            // The fix: an edit of the image above, as its own message right after it.
+            const fixRow =
+              fix && creationId
+                ? {
+                    id: randomUUID(),
+                    visitorId: who.visitorId,
+                    conversation,
+                    role: 'agent' as const,
+                    text: fix.reply,
+                    action: 'edit' as const,
+                    creationId: fix.creationId,
+                    settings: { ...used, styleId: 'none' },
+                    suggestions: fix.suggestions.length > 0 ? fix.suggestions : plan.suggestions,
+                    meta: {
+                      replyTo: userRow.id,
+                      chips: chipsAfter,
+                      subject: plan.subject,
+                      targetId: creationId,
+                      fixOf: creationId,
+                      ...(fix.steps.length > 0 ? { steps: fix.steps } : {}),
+                      ...alternative,
+                    } satisfies ChatMeta,
+                    createdAt: new Date(madeAt.getTime() + 1),
+                  }
+                : null;
+            if (fixRow) yield* query((db) => db.insert(chatMessages).values(fixRow));
             // The turn on the request's span, and one log line, so it can be read back from the trace.
-            const started = [creationId, ...routes.map((r) => r.creationId)].filter((id): id is string => !!id);
+            const started = [creationId, ...routes.map((r) => r.creationId), fix?.creationId].filter((id): id is string => !!id);
             yield* annotate({
               'visitor.id': who.visitorId,
               'chat.thread': conversation,
@@ -871,17 +1126,30 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
               'chat.reply': reply,
               'chat.creation_ids': started.join(','),
               'chat.fallback': plan.fallback,
-              'chat.steps': steps.length > 0 ? steps : null,
+              'chat.steps': shownSteps.length > 0 ? shownSteps : null,
               'chat.research': research,
+              'chat.agent_calls': clock ? clock.calls + 1 : 0,
+              'chat.check': checked ? { ok: checked.check.ok, flaw: checked.check.flaw, fix: checked.check.fix } : null,
+              'chat.fix_id': fix?.creationId,
+              'chat.fix_message_id': fixRow?.id,
+              'chat.fix_check': fix?.check ? { ok: fix.check.ok, flaw: fix.check.flaw } : null,
             });
-            yield* logReport(`chat ${conversation} ${action}`, !!plan.fallback, [plan.fallback ? 'fallback answer' : null, ...started]);
+            yield* logReport(`chat ${conversation} ${action}`, !!plan.fallback, [
+              plan.fallback ? 'fallback answer' : null,
+              checked ? (checked.check.ok ? 'checked ok' : `checked: ${checked.check.flaw ?? 'not ok'}`) : null,
+              fix ? `fixed as ${fix.creationId}` : null,
+              ...started,
+            ]);
 
             const all = yield* conversationRows(who.visitorId, conversation);
             const views = yield* chatViews(all, who.visitorId);
+            const first = views.find((v) => v.id === agentRow.id)!;
             return {
               user: views.find((v) => v.id === userRow.id)!,
-              agent: views.find((v) => v.id === agentRow.id)!,
-              creationId,
+              // The turn's last message; one before it (the image a fix was made from) comes in `earlier`.
+              agent: fixRow ? views.find((v) => v.id === fixRow.id)! : first,
+              ...(fixRow ? { earlier: [first] } : {}),
+              creationId: fix?.creationId ?? creationId,
               chips: chipsAfter,
               suggestions: currentSuggestions(all),
               thread: conversation,
