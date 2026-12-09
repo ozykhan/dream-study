@@ -21,6 +21,7 @@ import type {
   CreationView,
 } from '@dream-study/contract/views';
 import { refreshBudget, useBudget } from './BudgetPill';
+import { References } from './References';
 import { ChatBar, type Chips, type Photo } from './ChatBar';
 import { ModelPill } from './CreationCard';
 import { Icon, type IconName } from './Icon';
@@ -241,6 +242,7 @@ function ImageTurn(props: {
               </Link>
             )}
           </div>
+          <References refs={c.references} />
           {c.routeReason && <span className="turn-why">{c.routeReason}.</span>}
           {namedNote(c.named) && <span className="turn-why turn-named">{namedNote(c.named)}</span>}
           {(c.status === 'failed' || c.status === 'blocked') && c.error && <span className="turn-why turn-error">{c.error}</span>}
@@ -396,6 +398,8 @@ function RoutesTurn(props: {
           />
         ))}
       </div>
+      {/* Every route of a set is drawn from the same references: shown once. */}
+      {!props.m.takes && <References refs={props.routes[0]?.creation.references} label={props.routes.length > 1 ? 'Each drawn from' : 'Drawn from'} />}
     </div>
   );
 }

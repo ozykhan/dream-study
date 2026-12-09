@@ -8,6 +8,7 @@ import { formatSeconds, formatUsd } from '@dream-study/contract/models';
 import type { CreationView } from '@dream-study/contract/views';
 import { AddToAlbum } from './AddToAlbum';
 import { PinToBoard } from './PinToBoard';
+import { References } from './References';
 import { ModelChip, SourceChip } from './Chips';
 import { shapeOf } from './shape';
 import { isPending, usePolledCreation } from './useCreation';
@@ -68,6 +69,14 @@ export function CreationDetail({ initial }: { initial: CreationView }) {
                     <li key={f}>{f}</li>
                   ))}
                 </ol>
+              </dd>
+            </>
+          )}
+          {c.references && c.references.length > 0 && (
+            <>
+              <dt>Reference images</dt>
+              <dd>
+                <References refs={c.references} label="" />
               </dd>
             </>
           )}

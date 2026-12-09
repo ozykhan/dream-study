@@ -423,7 +423,10 @@ export function ChatBar(props: {
       )}
           {menu === 'board' && props.onBoard && (
         <div className="bar-pop bar-menu bar-menu-wide" role="dialog" aria-label="Choose a moodboard" style={menuLeft(300)}>
-          <p className="bar-menu-note">The agent writes this thread&apos;s new images in the board&apos;s look.</p>
+          <p className="bar-menu-note">
+            The agent writes this thread&apos;s new images in the board&apos;s look
+            {props.board?.references ? `, and ${props.board.references === 1 ? 'one of its images goes' : `${props.board.references} of its images go`} with each one` : ''}.
+          </p>
           {(props.boards ?? []).map((b) => (
             <button
               key={b.id}

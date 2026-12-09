@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { BOARD_NAME_MAX, BOARD_DESCRIPTION_MAX, CAPTION_MAX, NOTE_MAX, PIN_TAGS, TAG_LABELS } from '@dream-study/contract/boards';
+import { BOARD_NAME_MAX, BOARD_DESCRIPTION_MAX, CAPTION_MAX, isPinSubject, NOTE_MAX, PIN_SUBJECTS, PIN_TAGS, SUBJECT_LABELS, TAG_LABELS, type PinSubject } from '@dream-study/contract/boards';
 import type { BoardPinView, BoardSummary, BoardView } from '@dream-study/contract/views';
 import { Icon } from './Icon';
 import { shrinkPhoto } from './shrinkPhoto';
@@ -11,7 +11,9 @@ import { closeDrawer } from './ThreadRail';
 
 const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 
-type Filter = 'all' | (typeof PIN_TAGS)[number] | 'note';
+/** The board's tabs: everything, a subject (product, character, place), a look tag, or notes. A pin with a subject sits under its subject. */
+type Filter = 'all' | PinSubject | (typeof PIN_TAGS)[number] | 'note';
+const filterOf = (p: BoardPinView): Filter => (p.subject && isPinSubject(p.subject) ? p.subject : (p.tag as Filter));
 type Reference = { file: File; url: string; name: string };
 
 async function send<T>(url: string, init: RequestInit): Promise<{ ok: true; json: T } | { ok: false; message: string }> {
@@ -158,7 +160,15 @@ function BoardRail({ boards, current, board }: { boards: ReadonlyArray<BoardSumm
 
 // ---------- a pin ----------
 
-function PinMenu({ pin, onHero, onEdit, onRemove }: { pin: BoardPinView; onHero: () => void; onEdit: () => void; onRemove: () => void }) {
+type PinPatch = { hero?: boolean; caption?: string; subject?: PinSubject | null };
+
+/** What new images keep of a pin, as the menu offers it: one of its subjects, or only its look. */
+const SUBJECT_CHOICES: ReadonlyArray<{ subject: PinSubject | null; label: string }> = [
+  ...PIN_SUBJECTS.map((s) => ({ subject: s, label: `Its ${SUBJECT_LABELS[s].toLowerCase()}` })),
+  { subject: null, label: 'Only its look' },
+];
+
+function PinMenu({ pin, onHero, onEdit, onRemove, onSubject }: { pin: BoardPinView; onHero: () => void; onEdit: () => void; onRemove: () => void; onSubject: (s: PinSubject | null) => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -191,6 +201,20 @@ function PinMenu({ pin, onHero, onEdit, onRemove }: { pin: BoardPinView; onHero:
             <Icon name="pencil" size={14} />
             {pin.kind === 'note' ? 'Edit the note' : 'Edit the caption'}
           </button>
+          {pin.kind === 'image' && (
+            <div className="menu-group" role="group" aria-label="New images take">
+              <span className="menu-group-label">New images take</span>
+              {SUBJECT_CHOICES.map((c) => {
+                const on = (pin.subject ?? null) === c.subject;
+                return (
+                  <button key={c.label} type="button" role="menuitemradio" aria-checked={on} className={on ? 'menu-item is-on' : 'menu-item'} onClick={pick(() => !on && onSubject(c.subject))}>
+                    {on ? <Icon name="check" size={14} strokeWidth={2.4} /> : <span className="menu-icon-blank" aria-hidden />}
+                    {c.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <button type="button" role="menuitem" className="menu-item menu-danger" onClick={pick(onRemove)}>
             <Icon name="trash" size={14} />
             Take it off the board
@@ -249,9 +273,11 @@ function CaptionEditor({ initial, max, onSave, onCancel }: { initial: string; ma
   );
 }
 
-function PinCard({ pin, onChange }: { pin: BoardPinView; onChange: (patch: { hero?: boolean; caption?: string } | 'remove') => void }) {
+function PinCard({ pin, onChange }: { pin: BoardPinView; onChange: (patch: PinPatch | 'remove') => void }) {
   const [editing, setEditing] = useState(false);
-  const menu = <PinMenu pin={pin} onHero={() => onChange({ hero: !pin.hero })} onEdit={() => setEditing(true)} onRemove={() => onChange('remove')} />;
+  const menu = (
+    <PinMenu pin={pin} onHero={() => onChange({ hero: !pin.hero })} onEdit={() => setEditing(true)} onRemove={() => onChange('remove')} onSubject={(subject) => onChange({ subject })} />
+  );
 
   if (pin.kind === 'note') {
     const text = [pin.title, pin.caption].filter(Boolean).join('. ').replace(/\.\./g, '.');
@@ -286,7 +312,16 @@ function PinCard({ pin, onChange }: { pin: BoardPinView; onChange: (patch: { her
       <div className="pin-img" style={{ aspectRatio: `${img.width} / ${img.height}` }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={img.thumbUrl} alt={pin.caption ?? 'A reference image'} width={img.width} height={img.height} loading="lazy" />
-        {pin.hero && <span className="pin-badge">Hero anchor</span>}
+        {(pin.hero || pin.reference) && (
+          <div className="pin-badges">
+            {pin.hero && <span className="pin-badge">Hero anchor</span>}
+            {pin.reference && (
+              <span className="pin-badge pin-badge-ref" title="Sent to the image model with each new image in a thread that uses this board">
+                Sent with new images
+              </span>
+            )}
+          </div>
+        )}
         <div className="pin-tools">
           {pin.creationId ? (
             <Link href={open} className="pin-tool pin-open">
@@ -320,7 +355,15 @@ function PinCard({ pin, onChange }: { pin: BoardPinView; onChange: (patch: { her
           <p className={pin.caption ? 'pin-caption' : 'pin-caption pin-faint'}>{pin.caption ?? 'A reference. Add a caption to say what it brings.'}</p>
         )}
         <div className="pin-foot">
-          {pin.tag === 'generated' ? <span className="pin-model">{pin.model ?? 'Made here'}</span> : <span className="pin-tag">{TAG_LABELS[pin.tag as Filter & keyof typeof TAG_LABELS] ?? 'Reference'}</span>}
+          <span className="pin-chips">
+            {pin.subject && isPinSubject(pin.subject) && <span className="pin-tag pin-subject">{SUBJECT_LABELS[pin.subject]}</span>}
+            {pin.tag === 'generated' ? (
+              <span className="pin-model">{pin.model ?? 'Made here'}</span>
+            ) : (
+              // A product, character or place is sent for what it shows: its look tag would only confuse.
+              !pin.subject && <span className="pin-tag">{TAG_LABELS[pin.tag as keyof typeof TAG_LABELS] ?? 'Reference'}</span>
+            )}
+          </span>
           {pin.meta && <span className="pin-meta">{pin.meta}</span>}
         </div>
       </div>
@@ -410,7 +453,7 @@ export function BoardStudio({ boards, board: initial }: { boards: ReadonlyArray<
     if ('name' in patch) router.refresh();
   }
 
-  async function changePin(pin: BoardPinView, patch: { hero?: boolean; caption?: string } | 'remove') {
+  async function changePin(pin: BoardPinView, patch: PinPatch | 'remove') {
     setError('');
     const r =
       patch === 'remove'
@@ -470,9 +513,9 @@ export function BoardStudio({ boards, board: initial }: { boards: ReadonlyArray<
   }
 
   const counts = new Map<Filter, number>();
-  for (const p of board.pins) counts.set(p.tag as Filter, (counts.get(p.tag as Filter) ?? 0) + 1);
-  const tabs: Filter[] = ['all', ...[...PIN_TAGS, 'note' as const].filter((t) => counts.has(t))];
-  const shown = filter === 'all' ? board.pins : board.pins.filter((p) => p.tag === filter);
+  for (const p of board.pins) counts.set(filterOf(p), (counts.get(filterOf(p)) ?? 0) + 1);
+  const tabs: Filter[] = ['all', ...[...PIN_SUBJECTS, ...PIN_TAGS, 'note' as const].filter((t) => counts.has(t))];
+  const shown = filter === 'all' ? board.pins : board.pins.filter((p) => filterOf(p) === filter);
   const linkedCount = board.threads.length;
 
   return (
@@ -557,7 +600,7 @@ export function BoardStudio({ boards, board: initial }: { boards: ReadonlyArray<
               <div className="board-tabs" role="tablist" aria-label="Show">
                 {tabs.map((t) => (
                   <button key={t} type="button" role="tab" aria-selected={filter === t} className="board-tab" onClick={() => setFilter(t)}>
-                    {t === 'all' ? 'All' : TAG_LABELS[t]}
+                    {t === 'all' ? 'All' : isPinSubject(t) ? SUBJECT_LABELS[t] : TAG_LABELS[t]}
                     <span>{t === 'all' ? board.pins.length : counts.get(t)}</span>
                   </button>
                 ))}
@@ -644,7 +687,7 @@ export function BoardStudio({ boards, board: initial }: { boards: ReadonlyArray<
             </p>
           )}
           <p className="chat-spend board-foot">
-            <span>Threads that use this board get prompts in its look</span>
+            <span>Threads that use this board get prompts in its look and the images marked Sent</span>
             <span>Enter to pin</span>
           </p>
         </div>

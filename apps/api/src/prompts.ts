@@ -1,6 +1,7 @@
 // Prompts the app writes for the image models.
 
-import type { ImageModelId, MaskModelId } from '@dream-study/contract/models';
+import type { ReferenceRole } from '@dream-study/contract/boards';
+import type { EditModelId, ImageModelId, MaskModelId } from '@dream-study/contract/models';
 import { applyStyle, getStyle } from '@dream-study/contract/styles';
 import type { Critique } from './critic';
 
@@ -102,4 +103,50 @@ export function maskEditPrompt(model: MaskModelId, area: string): string {
   const what = area.trim().replace(/[.\s]+$/, '');
   if (model === 'flux-fill-pro') return `${what}. Match the surrounding image: the same style, light, colours and perspective.`;
   return `Change only the masked area so it shows: ${what}. Keep anything new, and all of its words, fully inside the masked area. Match the rest of the image in style, light, colours and perspective, and leave everything outside the mask exactly as it is.`;
+}
+
+/**
+ * What each reference image is for, as the line that names it: a subject to keep as it is, or the
+ * one part of the look to take from it. Black Forest Labs' guide names inputs "image 1", "image 2" by
+ * their order and says what to take from each (docs.bfl.ai, multi-image compositing, read 2026-12-09);
+ * DeerFlow's ad template opens with such a map, and ComfyArt sends a mode with every reference.
+ */
+const ROLE_LINES: Record<ReferenceRole, string> = {
+  product: 'is the product: keep its shape, label, colours and materials exactly as they are',
+  character: 'is the character: keep the same face, hair, build and clothing',
+  place: 'is the place: keep its layout, architecture and landmarks',
+  lighting: 'sets the light: take its direction, colour and softness, not its subject',
+  texture: 'sets the textures and materials, not the subject',
+  color: 'sets the palette, not the subject',
+  composition: 'sets the framing and composition, not the subject',
+  mood: 'sets the mood, not the subject',
+  look: 'sets the look: its rendering style, palette and light, not its subject',
+  series: 'is an earlier picture in this series: keep its rendering style, palette, light and materials, and keep any product or character it shows looking the same',
+};
+
+/** "Image 1 is the product: keep its shape...": one line per reference, in the order the model gets them. */
+export function roleLines(refs: ReadonlyArray<{ role: ReferenceRole }>): string[] {
+  return refs.map((r, i) => `Image ${i + 1} ${ROLE_LINES[r.role] ?? ROLE_LINES.look}.`);
+}
+
+/**
+ * The prompt for a new image drawn from reference images. The role lines open it, so the model reads
+ * what each image is for before what to draw; then the picture, shaped as for a model of the same
+ * family (FLUX.2 [dev] edit as FLUX.2 [dev]: the style after the first sentence and the board's
+ * colours with their codes; Nano Banana 2 as GPT Image 2: the style last, colours in words). It ends
+ * by telling the model to take nothing else, since an edit model's habit is to change the first image.
+ * `written` is a prompt written for this creation by hand, which is kept as it is.
+ */
+export function referencedPrompt(
+  model: EditModelId,
+  args: { prompt: string; styleId: string | null | undefined; palette?: ReadonlyArray<PaletteColour> | null; written?: string | null },
+  refs: ReadonlyArray<{ role: ReferenceRole }>,
+): string {
+  const picture = (args.written ?? promptForModel(model === 'flux-2-edit' ? 'flux-2-dev' : 'gpt-image-2', args.prompt, args.styleId, args.palette)).trim().replace(/\s*[.]+$/, '');
+  const keeps = refs.some((r) => r.role === 'product' || r.role === 'character' || r.role === 'place' || r.role === 'series');
+  return [
+    ...roleLines(refs),
+    `Make a new picture: ${picture}.`,
+    keeps ? 'Take nothing else from the reference images.' : 'Show only what this description names: take no subject from the reference images.',
+  ].join(' ');
 }

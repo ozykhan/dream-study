@@ -1,0 +1,1 @@
+ALTER TABLE "board_pins" ADD COLUMN "subject" text;

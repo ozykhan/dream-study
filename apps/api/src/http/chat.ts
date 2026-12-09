@@ -12,6 +12,9 @@
 // (stored as an "ask" message with answers to tap; nothing is made), and it can take a step before
 // its final answer: a web search, or a look at one of the visitor's images. The server runs those
 // steps in a short loop, at most MAX_STEPS extra agent calls per message, all counted in the caps.
+// A new image in a thread is drawn from reference images when it has any (references.ts): an image
+// the agent names for it ("reference"), the subjects and look pins of the thread's board, and the
+// image of the route the thread follows. The caps count each of them before anything is spent.
 // When the answer makes one image on a fast model, the loop goes on after it: the server waits for
 // the render, shows it to the agent, and the agent writes the reply from what it saw (check.ts).
 // When the image misses the message in a way an edit can fix, the server makes that fix once and
@@ -28,7 +31,7 @@ import { HttpApiBuilder } from 'effect/http-api';
 import { Api, CurrentVisitor, type ChatForm } from '@dream-study/contract/api';
 import { closestAspect, isAspect, type AspectId } from '@dream-study/contract/aspect';
 import { describeMarks, pointCount, type Marks, type Region } from '@dream-study/contract/marks';
-import { anyModel } from '@dream-study/contract/models';
+import { anyModel, MAX_REFERENCES } from '@dream-study/contract/models';
 import { getStyle } from '@dream-study/contract/styles';
 import type { ChatChips as ChipsView, ChatMessageView, ChatThread, ModelChoice } from '@dream-study/contract/views';
 import { createCreation, estimateFor, imagesOff, photosEnabled, spendFor, type Marked, type Who } from '../actions';
@@ -52,18 +55,19 @@ import {
   type AgentContext,
   type AgentImage,
   type AgentPlan,
+  type AgentReference,
   type AgentTurn,
   type ChatChips,
   type DirectionSpec,
   type EditsState,
   type ShownImage,
 } from '../agent';
-import { boardBrief, chatBoard, getOwnBoard, setThreadBoard, threadBoard, type BoardBrief } from '../boards';
+import { boardBrief, boardReferences, chatBoard, getOwnBoard, setThreadBoard, threadBoard, type BoardBrief } from '../boards';
 import { budget, checkLimits, checkMessageLimit, checkSpend } from '../budget';
 import { CHECK_IMAGE_SIDE, checkEstimateUsd, runCheck, waitForRender, type Check } from '../check';
 import { AppConfig } from '../config';
 import { query, type Db } from '../db';
-import { chatMessages, creations, images as imagesTable, type ChatMessage, type ChatMeta, type ChatSettings, type Creation } from '../db/schema';
+import { chatMessages, creations, images as imagesTable, type ChatMessage, type ChatMeta, type ChatSettings, type Creation, type Reference } from '../db/schema';
 import { refuse, type Refusal } from '../errors';
 import { imageUrls, loadImageBytes, previewUri } from '../images';
 import { Jobs } from '../jobs';
@@ -75,6 +79,7 @@ import { endWorking, STALE_TURN_MS, sweepStaleRendersSometimes } from '../startu
 import { ChatBody, decodeBody } from '../schemas';
 import { searchState, webSearch, type Research, type SearchState } from '../search';
 import { conversationRows, pickConversation, startThread, threadTitles } from '../threads';
+import { describeReference, keepsSubject, threadReferences, type Candidate } from '../references';
 import { readUpload, storeUpload } from '../uploads';
 import { annotate, logReport } from '../tracing';
 import { creationView } from '../views';
@@ -233,6 +238,25 @@ const showStored = Effect.fn('showStored')(function* (imageId: string, id: strin
   return uri ? ({ id, subject, uri, why } satisfies ShownImage) : null;
 });
 
+/**
+ * The image the agent named to draw a new one from, as a reference to send: the photo sent with
+ * the message, an earlier photo, or one of the visitor's finished images, with a few words on it.
+ * Null when it names none of those.
+ */
+function namedCandidate(
+  ref: AgentReference,
+  from: { stored: string | null; photoSubject: string | null; photos: AgentImage[]; byId: Map<string, Creation>; imageFor: Map<string, AgentImage>; visitorId: string },
+): Candidate | null {
+  const at = (imageId: string | null | undefined, label: string | null): Candidate | null =>
+    imageId ? { imageId, role: ref.role, label, ...(keepsSubject(ref.role) ? { key: ref.role } : {}) } : null;
+  if (ref.id === 'photo') return at(from.stored, from.photoSubject);
+  const photo = from.photos.find((p) => p.id === ref.id);
+  if (photo) return at(photo.photoImageId, photo.subject);
+  const made = from.byId.get(ref.id);
+  if (!made || made.visitorId !== from.visitorId || made.status !== 'done') return null;
+  return at(made.imageId, from.imageFor.get(made.id)?.subject ?? null);
+}
+
 /** The settings line under a user message, from the reply to it. */
 function noteFor(reply: ChatMessage | undefined, subjects: Map<string, string>, marked: boolean): string | null {
   if (!reply?.settings) return null;
@@ -379,12 +403,15 @@ function times(spend: ReturnType<typeof spendFor>, n: number) {
 
 /**
  * What a message can spend at most before the agent has picked: the agent calls (`agentUsd` each at
- * most), the checks of what it made (`checkUsd` each), and the images it may start. A fix is one more
- * image, held when it starts (createCreation), so a message that has room for its image is never
- * turned down for a fix it may not need.
+ * most), the checks of what it made (`checkUsd` each), and the images it may start, each counted at
+ * the dearer of an edit and a new image drawn from `refs` references. A fix is one more image, held
+ * when it starts (createCreation), so a message that has room for its image is never turned down for
+ * a fix it may not need.
  */
-function messageSpend(model: ChatChips['model'], photo: boolean, search: SearchState, marked: Marked | null, agentUsd: number, images = 1, checkUsd = 0) {
-  const image = times(spendFor(model, photo || !!marked, marked), images);
+function messageSpend(model: ChatChips['model'], photo: boolean, search: SearchState, marked: Marked | null, agentUsd: number, images = 1, checkUsd = 0, refs = 0) {
+  const one = spendFor(model, photo || !!marked, marked);
+  const drawn = refs > 0 && !marked ? spendFor(model, false, null, refs) : null;
+  const image = times(drawn && (drawn.fal ?? 0) > (one.fal ?? 0) ? drawn : one, images);
   // The agent calls: one, one more after a search, and one more after a look at an image; then a
   // check of the image it made and a check of its fix.
   return { ...image, singular: image.singular + agentUsd * ((search === 'open' ? 2 : 1) + (marked ? 0 : 1)) + checkUsd * 2 };
@@ -467,8 +494,12 @@ const lookAtMade = Effect.fn('lookAtMade')(function* (args: { made: Creation; im
   const bytes = yield* loadImageBytes(made.imageId);
   const madeUri = bytes ? yield* previewUri(bytes, CHECK_IMAGE_SIDE).pipe(Effect.orElseSucceed(() => null)) : null;
   if (!madeUri) return null;
-  const source = made.sourceImageId ? yield* loadImageBytes(made.sourceImageId) : null;
+  // An edit is shown with what it changed; a new image drawn from a product, character or place, with that reference.
+  const refs = made.sourceImageId ? [] : (made.meta?.refs ?? []);
+  const kept = refs.findIndex((r) => keepsSubject(r.role));
+  const source = made.sourceImageId ? yield* loadImageBytes(made.sourceImageId) : kept >= 0 ? yield* loadImageBytes(refs[kept].imageId) : null;
   const beforeUri = source ? yield* previewUri(source).pipe(Effect.orElseSucceed(() => null)) : null;
+  const beforeIs = !made.sourceImageId && kept >= 0 ? `the reference it was drawn from (image ${kept + 1}, the ${describeReference(refs[kept])})` : null;
   clock.calls += 1;
   return yield* runCheck(
     {
@@ -477,6 +508,7 @@ const lookAtMade = Effect.fn('lookAtMade')(function* (args: { made: Creation; im
       firstReply: args.firstReply,
       madeUri,
       beforeUri,
+      beforeIs,
       fix: args.fix,
       marked: !!made.meta?.region,
     },
@@ -633,7 +665,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
             if (!visitorId) return { messages: [], suggestions: [], thread: 1 };
             const thread = yield* pickConversation(visitorId, q.thread);
             const rows = yield* conversationRows(visitorId, thread);
-            const board = chatBoard(yield* threadBoard(visitorId, thread));
+            const board = yield* chatBoard(yield* threadBoard(visitorId, thread));
             return { messages: yield* chatViews(rows, visitorId), suggestions: currentSuggestions(rows), chips: currentChips(rows), thread, board };
           }),
         ),
@@ -685,7 +717,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
             if (payload.boardId && !board) return yield* refuse(404, 'not_found', 'No such board.');
             const thread = yield* pickConversation(visitor.id, payload.thread);
             yield* setThreadBoard(visitor.id, thread, board?.id ?? null);
-            return { board: chatBoard(board) };
+            return { board: yield* chatBoard(board) };
           }),
         ),
       )
@@ -779,13 +811,21 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
             // A set asked for with the switch (older pages had a Directions switch; it still works) is counted whole before the agent is called: routes of a brief, or takes of a change.
             const asked = body.action === 'directions' && !marks ? DIRECTIONS : 1;
             const { agentModel, agentDeadlineMs, liveDeadlineMs } = yield* AppConfig.pipe(Effect.orDie);
+            // The thread the message goes to, its board, and the images a new image in it may be drawn
+            // from: the board's, the route it follows, and one the agent may name. Each one is paid for.
+            const conversation = yield* pickConversation(who.visitorId, body.thread);
+            const earlier = yield* conversationRows(who.visitorId, conversation);
+            const linked = yield* threadBoard(who.visitorId, conversation);
+            const boardRefs: Candidate[] = linked && !marks ? yield* boardReferences(linked) : [];
+            // The agent may also name one of the visitor's own images; that is counted when one came with the message.
+            const nameable = photo || !!clicked;
+            const mayRefs = marks ? 0 : Math.min(MAX_REFERENCES, Math.min(boardRefs.length, MAX_REFERENCES) + (followedRoute(earlier) ? 1 : 0) + (nameable ? 1 : 0));
             yield* checkLimits({
               ...who,
-              spend: messageSpend(chips.model, photo || (asked > 1 && !!clicked), search, marked, agentEstimateUsd(agentModel), asked, checkEstimateUsd(agentModel)),
+              spend: messageSpend(chips.model, photo || (asked > 1 && !!clicked), search, marked, agentEstimateUsd(agentModel), asked, checkEstimateUsd(agentModel), mayRefs),
               images: asked,
             });
-            // The thread the message goes to, which takes no new message while a reply in it is still working.
-            const conversation = yield* pickConversation(who.visitorId, body.thread);
+            // The thread takes no new message while a reply in it is still working.
             yield* notBusy(who.visitorId, conversation);
             const stored = photo ? yield* storeUpload(photoBytes, 'photo') : null;
             // The image the marks are on, with its size.
@@ -908,7 +948,6 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                         },
                   );
                 const hasEditable = images.some((i) => i.ready) || !!clickedView;
-                const linked = yield* threadBoard(who.visitorId, conversation);
                 brief = linked ? yield* boardBrief(linked) : null;
                 // The agent's last message was a question about a message with a photo: it sees that photo again with the answer.
                 const before = rows.filter((r) => r.id !== userRow.id);
@@ -940,6 +979,8 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                   count: marks ? undefined : countState(before),
                   shown: pending ? [pending] : [],
                   canLook: !marks && images.some((i) => i.ready),
+                  // A new image can be drawn from the photo sent, the clicked image or an earlier one of theirs.
+                  canReference: !marks && (photo || !!clickedView || images.some((i) => i.ready)),
                   // The agent's last message was a question: the request it was about, and the answers it offered.
                   asked:
                     lastAgent?.role === 'agent' && lastAgent.action === 'ask' && lastAgent.meta?.replyTo
@@ -1025,10 +1066,17 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                 yield* query((db) => db.update(chatMessages).set({ meta }).where(eq(chatMessages.id, userRow.id)));
               }
 
+              // The images a new image is drawn from: the one the agent named, the board's subjects, the route
+              // the thread follows, then the board's look pins (threadReferences). An edit or takes get none.
+              const named = plan.reference ? namedCandidate(plan.reference, { stored: stored?.imageId ?? null, photoSubject: plan.photoSubject, photos: [...photoOf.values()], byId, imageFor, visitorId: who.visitorId }) : null;
+              const followedMade = followed ? byId.get(followed.creationId) : undefined;
+              const series: Candidate | null = followedMade?.status === 'done' && followedMade.imageId ? { imageId: followedMade.imageId, role: 'series', label: followed!.name, key: 'series' } : null;
+              const refs: Reference[] = plan.action === 'create' || (plan.action === 'directions' && !plan.takes) ? yield* threadReferences({ named, series, board: boardRefs }) : [];
+
               // A set the agent offered on its own, that the limits leave no room for, is one image of the route it
               // would go with: nobody asked for three, so one is still an answer to the message.
               if (plan.action === 'directions' && plan.offered) {
-                const room = yield* checkLimits({ ...who, spend: times(spendFor({ ...chips, ...plan.named }.model, false), plan.directions.length), images: plan.directions.length }).pipe(
+                const room = yield* checkLimits({ ...who, spend: times(spendFor({ ...chips, ...plan.named }.model, false, null, refs.length), plan.directions.length), images: plan.directions.length }).pipe(
                   Effect.as(true),
                   Effect.catchTag('Refusal', () => Effect.succeed(false)),
                 );
@@ -1075,6 +1123,8 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                     region: action === 'edit' ? region : null,
                     lang: plan.lang ?? lang,
                     palette: action === 'create' ? (brief?.colours ?? null) : null,
+                    // A new image is drawn from the thread's references; an edit changes only what it is given.
+                    refs: action === 'create' ? refs : null,
                   },
                   who,
                 ).pipe(
@@ -1112,7 +1162,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                 const full =
                   takes && !editSource
                     ? refuse(409, 'invalid', replyIn('noRoom', plan.lang ?? lang))
-                    : yield* checkLimits({ ...who, spend: times(spendFor(used.model, takes), plan.directions.length), images: plan.directions.length }).pipe(
+                    : yield* checkLimits({ ...who, spend: times(spendFor(used.model, takes, null, takes ? 0 : refs.length), plan.directions.length), images: plan.directions.length }).pipe(
                         Effect.as<Refusal | null>(null),
                         Effect.catchTag('Refusal', (r) => Effect.succeed<Refusal | null>(r)),
                       );
@@ -1120,7 +1170,16 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                 if (!full) {
                   const started = yield* Effect.forEach(plan.directions, (d) =>
                     createCreation(
-                      { prompt: d.prompt, styleId: used.styleId, aspect, choice: used.model, lang: plan.lang ?? lang, sourceImageId: takes ? editSource : null, palette: takes ? null : (brief?.colours ?? null) },
+                      {
+                        prompt: d.prompt,
+                        styleId: used.styleId,
+                        aspect,
+                        choice: used.model,
+                        lang: plan.lang ?? lang,
+                        sourceImageId: takes ? editSource : null,
+                        palette: takes ? null : (brief?.colours ?? null),
+                        refs: takes ? null : refs,
+                      },
                       who,
                     ).pipe(
                       Effect.map((id): Route | Refusal => ({ creationId: id, name: d.name, idea: d.idea, ...(d.spec ? { spec: d.spec } : {}) })),
@@ -1225,7 +1284,9 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                         subject: plan.subject || 'image',
                         what:
                           madeAs === 'new'
-                            ? 'a new image'
+                            ? refs.length > 0
+                              ? `a new image drawn from ${refs.length === 1 ? 'a reference image' : `${refs.length} reference images`}: ${refs.map((r, i) => `image ${i + 1} the ${describeReference(r)}`).join('; ')}`
+                              : 'a new image'
                             : madeAs === 'marked'
                               ? 'an edit of only the area the visitor marked'
                               : madeAs === 'photo'
@@ -1267,6 +1328,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                 'chat.offered': routes.length > 0 && plan.offered ? true : undefined,
                 'chat.reply': reply,
                 'chat.creation_ids': started.join(','),
+                'chat.refs': refs.length > 0 ? refs.map((r) => describeReference(r)) : null,
                 'chat.fallback': plan.fallback,
                 'chat.steps': shownSteps.length > 0 ? shownSteps : null,
                 'chat.research': research,

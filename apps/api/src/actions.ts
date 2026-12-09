@@ -5,7 +5,7 @@ import type { AspectId } from '@dream-study/contract/aspect';
 import { checkLimits, type Spend } from './budget';
 import { AppConfig } from './config';
 import { query } from './db';
-import { creations, labRuns, reimaginings, type CreationKind, type ModelChoice } from './db/schema';
+import { creations, labRuns, reimaginings, type CreationKind, type CreationMeta, type ModelChoice, type Reference } from './db/schema';
 import { refuse } from './errors';
 import { Jobs } from './jobs';
 import type { Lang } from './lang';
@@ -19,6 +19,8 @@ import {
   FAST_MODEL,
   IMAGE_MODELS,
   MASK_MODELS,
+  MAX_REFERENCES,
+  referencedPriceUsd,
   SEGMENT_MODEL,
 } from '@dream-study/contract/models';
 import { segmentCalls, type Region } from '@dream-study/contract/marks';
@@ -42,17 +44,24 @@ export type Marked = { segments: number };
 
 /**
  * Worst-case image cost: auto is counted at the dearer model until it has picked. A marked edit
- * is counted on the mask models, plus a SAM 3 call for each point it may pick out.
+ * is counted on the mask models, plus a SAM 3 call for each point it may pick out. A new image
+ * drawn from `refs` reference images runs on the edit models, where FLUX.2 [dev] edit bills each
+ * reference as a megapixel in (referencedPriceUsd).
  */
-export function estimateFor(choice: ModelChoice, edit = false, marked: Marked | null = null): number {
+export function estimateFor(choice: ModelChoice, edit = false, marked: Marked | null = null, refs = 0): number {
   if (edit && marked) return MASK_MODELS[choice === 'fast' ? FAST_MASK_MODEL : BEST_MASK_MODEL].pricePerImageUsd + marked.segments * SEGMENT_MODEL.pricePerCallUsd;
   if (edit) return EDIT_MODELS[choice === 'fast' ? FAST_EDIT_MODEL : BEST_EDIT_MODEL].pricePerImageUsd;
+  if (refs > 0) {
+    const fast = referencedPriceUsd(FAST_EDIT_MODEL, refs);
+    const best = referencedPriceUsd(BEST_EDIT_MODEL, refs);
+    return choice === 'fast' ? fast : choice === 'best' ? best : Math.max(fast, best);
+  }
   return IMAGE_MODELS[choice === 'fast' ? FAST_MODEL : BEST_MODEL].pricePerImageUsd;
 }
 
 /** What one render can cost, per provider: the image on fal, and the classifier call on Singular. */
-export function spendFor(choice: ModelChoice, edit: boolean, marked: Marked | null = null): Spend {
-  return { fal: estimateFor(choice, edit, marked), singular: ROUTE_ESTIMATE_USD };
+export function spendFor(choice: ModelChoice, edit: boolean, marked: Marked | null = null, refs = 0): Spend {
+  return { fal: estimateFor(choice, edit, marked, refs), singular: ROUTE_ESTIMATE_USD };
 }
 
 /** fal is set up. Every image needs it, from a prompt or from a photo. */
@@ -112,6 +121,11 @@ type CreateInput = {
   lang?: Lang;
   /** The colours of the thread's moodboard, kept with the creation for models that read hex codes. */
   palette?: PaletteColour[] | null;
+  /**
+   * Stored images a new image is drawn from (never an edit), in the order the model gets them: the
+   * first MAX_REFERENCES go with the prompt, and each is counted in the estimate.
+   */
+  refs?: readonly Reference[] | null;
 };
 
 /** Checks, then queues one render. The router and the render run in the background. Returns the creation's id. */
@@ -121,11 +135,19 @@ export const createCreation = Effect.fn('createCreation')(function* (input: Crea
   if (!(yield* photosEnabled)) return yield* imagesOff(edit);
   const region = edit ? (input.region ?? null) : null;
   const marked = region ? { segments: segmentCalls(region) } : null;
-  const estimateUsd = estimateFor(input.choice, edit, marked);
-  yield* checkLimits({ visitorId: who.visitorId, ip: who.ip, spend: spendFor(input.choice, edit, marked), images: 1 });
+  // Only a new image is drawn from references: an edit changes the image it is given, and nothing else goes with it.
+  const refs = edit ? [] : (input.refs ?? []).slice(0, MAX_REFERENCES).map((r) => ({ imageId: r.imageId, role: r.role, ...(r.label ? { label: r.label } : {}) }));
+  const estimateUsd = estimateFor(input.choice, edit, marked, refs.length);
+  yield* checkLimits({ visitorId: who.visitorId, ip: who.ip, spend: spendFor(input.choice, edit, marked, refs.length), images: 1 });
 
   // Only a new image takes the board's colours as codes: an edit keeps the colours of what it edits.
   const palette = !edit && input.palette && input.palette.length > 0 ? input.palette.slice(0, 8) : null;
+  const meta: CreationMeta = {
+    ...(region ? { region } : {}),
+    ...(input.lang === 'tr' ? { lang: 'tr' as const } : {}),
+    ...(palette ? { palette } : {}),
+    ...(refs.length > 0 ? { refs } : {}),
+  };
   const id = randomUUID();
   yield* query((db) =>
     db.insert(creations).values({
@@ -143,10 +165,7 @@ export const createCreation = Effect.fn('createCreation')(function* (input: Crea
       sourceImageId: input.sourceImageId ?? null,
       status: 'routing',
       estimateUsd,
-      meta:
-        region || input.lang === 'tr' || palette
-          ? { ...(region ? { region } : {}), ...(input.lang === 'tr' ? { lang: 'tr' as const } : {}), ...(palette ? { palette } : {}) }
-          : null,
+      meta: Object.keys(meta).length > 0 ? meta : null,
     }),
   );
   yield* startRender(id);

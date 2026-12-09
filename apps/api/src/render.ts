@@ -2,15 +2,16 @@ import { eq } from 'drizzle-orm';
 import { Cause, Clock, Effect } from 'effect';
 import { aspectRatio, isAspect, planSize, type AspectId } from '@dream-study/contract/aspect';
 import { type Db, query } from './db';
-import { creations, type Creation, type CreationMeta } from './db/schema';
+import { creations, type Creation, type CreationMeta, type Reference } from './db/schema';
 import { critiqueImage } from './critic';
 import { type DbError, isModelError } from './errors';
 import { Fal } from './fal';
 import { editSourceUri, loadImageBytes, prepareImage, previewUri, saveImage } from './images';
 import { segmentCalls, type Region } from '@dream-study/contract/marks';
 import { applyStyle } from '@dream-study/contract/styles';
-import { editModel, IMAGE_MODELS, imageModel, maskModel, SEGMENT_MODEL, type ImageModelId } from '@dream-study/contract/models';
-import { maskEditPrompt, promptForModel, reimagineEditPrompt } from './prompts';
+import { editModel, IMAGE_MODELS, imageModel, maskModel, MAX_REFERENCES, referencedPriceUsd, SEGMENT_MODEL, type ImageModelId } from '@dream-study/contract/models';
+import { maskEditPrompt, promptForModel, referencedPrompt, reimagineEditPrompt } from './prompts';
+import { keepsSubject } from './references';
 import { editMarkedArea } from './regions';
 import { routePrompt, type RouteResult } from './router';
 import { blockedMessage } from './safety';
@@ -19,8 +20,9 @@ import { annotate, logReport } from './tracing';
 /**
  * Takes a creation in `routing` state through safety, model choice and the render, all on fal.
  * Lab lanes arrive with their model already set and skip routing. Creations with a source
- * photo are edits; the rest render from the prompt. However it ends, its span and one log line
- * say how (reportCreation), so a bad image can be read back from the trace.
+ * photo are edits; those with reference images are new pictures drawn from them; the rest render
+ * from the prompt alone. However it ends, its span and one log line say how (reportCreation), so
+ * a bad image can be read back from the trace.
  */
 export const runCreation = Effect.fn('runCreation')(function* (id: string) {
   yield* annotate({ 'creation.id': id });
@@ -31,9 +33,12 @@ const renderCreation = Effect.fnUntraced(function* (id: string) {
   const [c] = yield* query((db) => db.select().from(creations).where(eq(creations.id, id)));
   if (!c || c.status !== 'routing') return;
   if (c.sourceImageId) return yield* runEdit(c);
+  const refs = yield* loadReferences(c);
+  if (refs.length > 0) return yield* runReferenced(c, refs);
 
   let modelId: ImageModelId;
-  let meta: CreationMeta = { ...(c.meta ?? {}) };
+  // References that are all gone (a pin's image deleted meanwhile) leave a render from the prompt alone.
+  let meta: CreationMeta = { ...(c.meta ?? {}), refs: undefined };
   if (c.kind === 'lab' && imageModel(c.model)) {
     modelId = c.model as ImageModelId;
   } else {
@@ -158,6 +163,89 @@ const runEdit = Effect.fn('runEdit')(function* (c: Creation) {
         .where(eq(creations.id, c.id)),
     );
   }).pipe(recordFailure(c, model.pricePerImageUsd, meta));
+});
+
+type LoadedReference = Reference & { uri: string };
+
+/**
+ * The reference images of a creation that are still stored, ready to send: each at most a
+ * megapixel, as fal resizes and bills it. One that is gone or can't be read is left out.
+ */
+const loadReferences = (c: Creation) =>
+  Effect.forEach((c.meta?.refs ?? []).slice(0, MAX_REFERENCES), (ref) =>
+    Effect.gen(function* () {
+      const bytes = yield* loadImageBytes(ref.imageId);
+      if (!bytes) return [];
+      const uri = yield* editSourceUri(bytes).pipe(Effect.orElseSucceed(() => null));
+      return uri ? [{ ...ref, uri } satisfies LoadedReference] : [];
+    }),
+  ).pipe(Effect.map((list) => list.flat()));
+
+/** A new image whose safety check never answered: not made, and nothing charged. */
+export const UNCHECKED_REFERENCED = "The safety check didn't answer, so this image wasn't made. Nothing was charged. Send it again in a moment.";
+
+/**
+ * A new image drawn from reference images: the prompt is routed on the edit models (words the image
+ * must show, fiddly objects and groups go to Nano Banana 2), with the first reference shown to the
+ * classifier as the safety check. The prompt opens with what each reference is for (referencedPrompt)
+ * and the images go in that order, so "image 1" is the first sent. The price counts each one
+ * (referencedPriceUsd), and what is stored is what was sent.
+ */
+const runReferenced = Effect.fn('runReferenced')(function* (c: Creation, refs: LoadedReference[]) {
+  // The classifier sees the reference the picture keeps something of, else the first.
+  const shown = refs.find((r) => keepsSubject(r.role)) ?? refs[0];
+  const bytes = yield* loadImageBytes(shown.imageId);
+  const preview = bytes ? yield* previewUri(bytes).pipe(Effect.orElseSucceed(() => undefined)) : undefined;
+  const route = yield* routePrompt(c.prompt, c.requested, { creationId: c.id, mode: 'reference', image: preview });
+  if (route.blocked) return yield* (route.unchecked ? markFailed(c, UNCHECKED_REFERENCED) : markBlocked(c, route));
+  const model = editModel(route.model);
+  if (!model) return yield* markFailed(c, `The router picked a model this path can't run (${route.model}).`);
+
+  const aspect: AspectId = isAspect(c.aspect) ? c.aspect : '1:1';
+  // A prompt written for this creation by hand (not the visitor's words with their style) is kept as it is.
+  const written = c.finalPrompt === applyStyle(c.prompt, c.styleId) ? null : c.finalPrompt;
+  const finalPrompt = referencedPrompt(model.id, { prompt: c.prompt, styleId: c.styleId, palette: c.meta?.palette, written }, refs);
+  const priceUsd = referencedPriceUsd(model.id, refs.length);
+  const meta: CreationMeta = { ...(c.meta ?? {}), signals: route.signals, refs: refs.map(({ uri: _uri, ...r }) => r) };
+  yield* annotate({ 'creation.refs': meta.refs });
+  yield* query((db) =>
+    db
+      .update(creations)
+      .set({
+        status: 'running',
+        model: model.id,
+        finalPrompt,
+        routeSource: route.source,
+        routeReason: route.reason,
+        estimateUsd: priceUsd,
+        startedAt: new Date(),
+        meta: { ...meta, queued: true },
+      })
+      .where(eq(creations.id, c.id)),
+  );
+
+  const fal = yield* Fal;
+  const onStart = yield* startedAtFal(c.id, meta);
+  yield* Effect.gen(function* () {
+    const out = yield* fal.editImage({ model: model.id, prompt: finalPrompt, imageUri: refs[0].uri, moreUris: refs.slice(1).map((r) => r.uri), aspect, onStart });
+    const prepared = yield* prepareImage(out.bytes, aspectRatio(aspect));
+    const imageId = yield* saveImage(prepared);
+    yield* query((db) =>
+      db
+        .update(creations)
+        .set({
+          status: 'done',
+          imageId,
+          width: prepared.width,
+          height: prepared.height,
+          renderMs: out.ms,
+          costUsd: priceUsd,
+          finishedAt: new Date(),
+          meta: { ...meta, queuedMs: out.queuedMs, ...(prepared.croppedFrom ? { croppedFrom: prepared.croppedFrom } : {}) },
+        })
+        .where(eq(creations.id, c.id)),
+    );
+  }).pipe(recordFailure(c, priceUsd, meta));
 });
 
 /**
