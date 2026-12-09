@@ -115,7 +115,7 @@ export const currentTraceId: Effect.Effect<string | null> = Effect.currentSpan.p
 );
 
 /**
- * One log line that ends with the trace id, like "render 4f2c done: flux-2-dev, 8.1 s, $0.012, trace 0af7...",
+ * One log line that ends with the trace id, like "render 4f2c done: flux-3.1-fast, 8.1 s, $0.015, trace 0af7...",
  * so the Railway log leads to the whole story. Empty parts are left out; `bad` logs it as a warning.
  */
 export const logReport = (head: string, bad: boolean, parts: ReadonlyArray<string | null | undefined>) =>

@@ -101,7 +101,7 @@ describe('boards', () => {
     assert.equal(p.kind, 'image');
     assert.equal(p.tag, 'generated');
     assert.equal(p.creationId, creationId);
-    assert.equal(p.model, 'FLUX.2 [dev]');
+    assert.equal(p.model, 'FLUX 3.1 Fast');
     assert.equal(p.meta, '16:9 · Realistic');
     assert.match(p.caption, /lighthouse/i);
     assert.ok(p.image.thumbUrl);
@@ -324,10 +324,10 @@ describe('boards on Create', () => {
     await waitForJobs();
     const c = (await call(request(`/api/creations/${r.json.creationId}`, { cookies: unlocked() }))).json.creation;
     assert.match(c.prompt, /palette/);
-    // The agent wrote the colours as words; FLUX.2 gets the board's codes next to them, added after routing.
+    // The agent wrote the colours as words; FLUX gets the board's codes next to them, added after routing.
     assert.doesNotMatch(c.prompt, /color #/);
-    // The board's image goes to the model with the prompt: a new image on FLUX.2 [dev] edit, shaped as for FLUX.2.
-    assert.equal(c.model.id, 'flux-2-edit');
+    // The board's image goes to the model with the prompt: a new image on FLUX 3.1 Fast edit.
+    assert.equal(c.model.id, 'flux-3.1-fast-edit');
     assert.equal(c.references.length, 1);
     assert.equal(c.references[0].role, 'look');
     assert.match(c.finalPrompt, /^Image 1 sets the look: its rendering style, palette and light, not its subject\. Make a new picture: /);

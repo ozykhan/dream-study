@@ -25,7 +25,8 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { Config, Effect, Schema } from 'effect';
 import sharp from 'sharp';
-import { chatCostUsd, type ImageModelId } from '@dream-study/contract/models';
+import { chatCostUsd } from '@dream-study/contract/models';
+import type { EvalModelId } from '@dream-study/contract/evals';
 import { AppConfig } from '../src/config';
 import { isModelError } from '../src/errors';
 import { isTextKind, JUDGE_SYSTEM_PROMPT, scoreText, type EvalKind, type EvalReport } from '../src/evals';
@@ -177,7 +178,7 @@ const PromptFile = Schema.Struct({
 /** The prompts the hard-route candidates are tried on: the ones the app sends to GPT Image 2, or where FLUX.2 slipped. */
 const isHard = (kind: EvalKind) => kind === 'long-text' || kind === 'object';
 const MAKE_NEW = ['flux-3.1-fast', 'nano-banana-3', 'gpt-image-2.6'];
-const MAKE_NOW: ImageModelId[] = ['flux-2-dev', 'gpt-image-2'];
+const MAKE_NOW: EvalModelId[] = ['flux-2-dev', 'gpt-image-2'];
 const BASELINE_RUN = '2026-12-04';
 
 /** Edits beyond the wording test's six (which are read from its report). */

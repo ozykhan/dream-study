@@ -1,15 +1,19 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { EDIT_MODELS, IMAGE_MODELS } from '@dream-study/contract/models';
+import { BEST_EDIT_MODEL, BEST_MODEL, EDIT_MODELS, FAST_EDIT_MODEL, FAST_MODEL, IMAGE_MODELS, TOOL_MODEL, TOOL_MODELS } from '@dream-study/contract/models';
 import { getSettings } from '@/lib/api';
 
 export const metadata: Metadata = { title: 'About' };
 
 export default async function AboutPage() {
-  const fast = IMAGE_MODELS['flux-2-dev'];
-  const best = IMAGE_MODELS['gpt-image-2'];
-  const fastEdit = EDIT_MODELS['flux-2-edit'];
-  const bestEdit = EDIT_MODELS['nano-banana-2-edit'];
+  const fast = IMAGE_MODELS[FAST_MODEL];
+  const best = IMAGE_MODELS[BEST_MODEL];
+  const fastEdit = EDIT_MODELS[FAST_EDIT_MODEL];
+  const bestEdit = EDIT_MODELS[BEST_EDIT_MODEL];
+  const cutout = TOOL_MODELS[TOOL_MODEL.cutout];
+  // The pair the app used until 2026-12-09, which the first comparison and the Evals page measured.
+  const earlierFast = IMAGE_MODELS['flux-2-dev'];
+  const earlierBest = IMAGE_MODELS['gpt-image-2'];
   const { hourlyImageLimit, routerModel, repoUrl } = await getSettings();
   return (
     <>
@@ -28,8 +32,8 @@ export default async function AboutPage() {
             {fast.measuredSeconds[1]} s. {best.label} by {best.maker} takes {best.measuredSeconds[0]}-{best.measuredSeconds[1]} s, so it is only
             used when the image needs a fiddly object such as a
             musical instrument, or three or more people. Text used to send an image there too, until the <Link href="/evals">evals</Link> showed{' '}
-            {fast.label} spelling it right nearly every time, sentences and Turkish letters included. Every image says which model made it, why and how
-            long it took.
+            {earlierFast.label} spelling it right nearly every time, sentences and Turkish letters included; {fast.label} spelled every word right
+            when the app moved to it on 2026-12-09. Every image says which model made it, why and how long it took.
           </li>
           <li>
             Start from a photo: upload one and say what to change. Edits are routed the same way: {fastEdit.label} for most edits, {bestEdit.label} by {bestEdit.maker} when the
@@ -55,7 +59,7 @@ export default async function AboutPage() {
         <p>
           On 2026-12-04 three prompts that older image models get wrong went through the Dream app (V4 Models, Realistic v4) and through
           Singular. Dream was the fastest at 5-8 s and handled the plain photo well, but slipped on the sign&apos;s text and drew the oud as a
-          lute and guitar mix. {fast.label} fixed the text. {best.label} also got the oud and the Istanbul street right. The Lab shows all
+          lute and guitar mix. {earlierFast.label} fixed the text. {earlierBest.label} also got the oud and the Istanbul street right. The Lab shows all
           three side by side.
         </p>
 
@@ -68,6 +72,11 @@ export default async function AboutPage() {
           </li>
           <li>You can override it with Fast or Best, and the reason then says what auto would have done.</li>
           <li>Photo edits go through the same rules and classifier, choosing between {fastEdit.label} and {bestEdit.label}.</li>
+          <li>
+            The models changed on 2026-12-09, after a side-by-side run of the newer ones on the same prompts and photos: {fast.label} replaced{' '}
+            {earlierFast.label}, {best.label} replaced {earlierBest.label}, {bestEdit.label} replaced Nano Banana 2 for edits with words, and{' '}
+            {cutout.label} cuts out, keeping one named thing when the chat asks for it. Images made before keep the model that made them.
+          </li>
         </ul>
 
         <h2>Guardrails</h2>
@@ -91,7 +100,7 @@ export default async function AboutPage() {
             Images from a prompt went through Singular until 2026-12-04. Now they are made on fal too, so one provider and one budget pay for
             every image, and Singular runs only the chat model: the chat on Create, the classifier, Enhance and the critic.
           </li>
-          <li>{best.label} runs at medium quality on fal, where its default is high.</li>
+          <li>{best.label} runs at medium quality on fal.</li>
         </ul>
 
         <h2>How it is built</h2>

@@ -13,10 +13,25 @@ import { query } from './db';
 import { creations, images, labRuns, reimaginings, type CreationMeta } from './db/schema';
 import { readBytes, readJsonFile } from './files';
 import { prepareImage, saveImage } from './images';
-import { BEST_MODEL, EDIT_MODELS, FAST_MODEL, IMAGE_MODELS, SINGULAR_IMAGE_PRICES, type EditModelId, type ImageModelId } from '@dream-study/contract/models';
+import { EDIT_MODELS, IMAGE_MODELS, SINGULAR_IMAGE_PRICES, anyModel, type EditModelId, type ImageModelId, type Tier } from '@dream-study/contract/models';
 import { getPreset, PRESETS, type Preset } from '@dream-study/contract/presets';
 import { reimagineEditPrompt } from './prompts';
 import { decide, ruleSignals } from './router';
+
+/**
+ * The models the 2026-12-04 comparison ran on, by tier. The app moved to newer models on
+ * 2026-12-09, so Auto's pick is matched to these lanes by its tier, not by its id.
+ */
+const SEED_LANES = { fast: 'flux-2-dev', best: 'gpt-image-2' } as const satisfies Record<Tier, ImageModelId & keyof typeof SINGULAR_IMAGE_PRICES>;
+
+/** The tier of a model the router picked (fast when unknown). */
+const tierOf = (model: string): Tier => anyModel(model)?.tier === 'best' ? 'best' : 'fast';
+
+/** Auto's pick for a seed comparison, as the lane of the same tier. */
+function seedPick(prompt: string) {
+  const pick = decide(ruleSignals(prompt), 'rules');
+  return { ...pick, model: SEED_LANES[tierOf(pick.model)] };
+}
 
 type Manifest = {
   runs: Array<{
@@ -66,11 +81,11 @@ const seedComparison = Effect.fn('seedComparison')(function* (root: string) {
     const dreamBytes = yield* readBytes(path.join(root, 'seed', 'dream', `${preset.id}.jpg`));
     yield* saveImage(yield* prepareImage(dreamBytes), preset.dream.imageId);
 
-    const pick = decide(ruleSignals(preset.prompt), 'rules');
+    const pick = seedPick(preset.prompt);
     const labId = `seed-lab-${preset.id}`;
-    const laneIds: Record<ImageModelId, string> = { [FAST_MODEL]: `seed-flux-${preset.id}`, [BEST_MODEL]: `seed-gpt-${preset.id}` } as Record<ImageModelId, string>;
+    const laneIds: Record<string, string> = { [SEED_LANES.fast]: `seed-flux-${preset.id}`, [SEED_LANES.best]: `seed-gpt-${preset.id}` };
 
-    for (const [modelId, lane] of [[FAST_MODEL, run.flux], [BEST_MODEL, run.gpt]] as const) {
+    for (const [modelId, lane] of [[SEED_LANES.fast, run.flux], [SEED_LANES.best, run.gpt]] as const) {
       const model = IMAGE_MODELS[modelId];
       const prepared = yield* prepareImage(yield* readBytes(path.join(root, 'seed', lane.file)));
       const imageId = yield* saveImage(prepared, `seed-img-${modelId}-${preset.id}`);
@@ -99,7 +114,7 @@ const seedComparison = Effect.fn('seedComparison')(function* (root: string) {
           height: prepared.height,
           featured: true,
           meta: { size: '1024x1024', seedNote: 'From the 2026-12-04 comparison run' },
-          createdAt: new Date(at.getTime() + (modelId === FAST_MODEL ? 1000 : 2000)),
+          createdAt: new Date(at.getTime() + (modelId === SEED_LANES.fast ? 1000 : 2000)),
           startedAt: at,
           finishedAt: new Date(at.getTime() + lane.ms),
         })
@@ -114,7 +129,7 @@ const seedComparison = Effect.fn('seedComparison')(function* (root: string) {
         originalPrompt: preset.prompt,
         originalSource: 'dream',
         originalNote: `Saved from the Dream app on ${preset.dream.capturedAt} (V4 Models, ${preset.dream.style}, 1:1, Enhance off)`,
-        creationId: laneIds[pick.model as ImageModelId],
+        creationId: laneIds[pick.model],
         featured: true,
         createdAt: at,
       })
@@ -139,8 +154,8 @@ const seedComparison = Effect.fn('seedComparison')(function* (root: string) {
 
 /** Auto's pick for a loaded comparison, under the routing policy this code has. */
 const updateComparisonPick = Effect.fn('updateComparisonPick')(function* (preset: Preset) {
-  const pick = decide(ruleSignals(preset.prompt), 'rules');
-  const laneIds: Record<string, string> = { [FAST_MODEL]: `seed-flux-${preset.id}`, [BEST_MODEL]: `seed-gpt-${preset.id}` };
+  const pick = seedPick(preset.prompt);
+  const laneIds: Record<string, string> = { [SEED_LANES.fast]: `seed-flux-${preset.id}`, [SEED_LANES.best]: `seed-gpt-${preset.id}` };
   yield* query((db) => db
     .update(labRuns)
     .set({ autoPick: { model: pick.model, reason: pick.reason, source: 'rules' } })
@@ -183,7 +198,9 @@ const seedImageReimaginings = Effect.fn('seedImageReimaginings')(function* (root
   for (const preset of presets) {
     const runs = manifest.runs.filter((r) => r.preset === preset.id && r.ok && r.file && r.model in EDIT_MODELS);
     const pairId = `seed-reimagine-image-${preset.id}`;
-    const pick = decide(ruleSignals(preset.prompt), 'rules', 'edit');
+    // The remakes ran on the edit models of 2026-12-04: Auto's pick is the remake of the same tier.
+    const routed = decide(ruleSignals(preset.prompt), 'rules', 'edit');
+    const pick = { ...routed, model: runs.find((r) => EDIT_MODELS[r.model].tier === tierOf(routed.model))?.model ?? routed.model };
     const critique = manifest.critiques?.[preset.id] ?? null;
     const check = manifest.checked?.[preset.id];
     const better = check?.better && runs.some((r) => r.model === check.better) ? check.better : null;

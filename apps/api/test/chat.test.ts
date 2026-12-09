@@ -73,7 +73,7 @@ describe('chat actions', () => {
 
     const c = await finished(r.json.creationId);
     assert.equal(c.status, 'done');
-    assert.equal(c.model.id, 'flux-2-dev');
+    assert.equal(c.model.id, 'flux-3.1-fast');
     assert.match(c.routeReason, /fast model is enough/);
     // The agent's rewrite is what was routed and rendered, with the style added.
     assert.match(c.prompt, /soft natural light, rich detail/);
@@ -105,10 +105,10 @@ describe('chat actions', () => {
     assert.equal(r.json.agent.alternative.label, 'Make a new image instead');
     const c = await finished(r.json.creationId);
     assert.equal(c.status, 'done', c.error);
-    assert.equal(c.model.id, 'flux-2-edit');
+    assert.equal(c.model.id, 'flux-3.1-fast-edit');
     assert.equal(c.aspect, '16:9', 'an edit keeps the shape of what it edits');
     assert.equal(c.source.url, lighthouse.image.url);
-    assert.deepEqual(fal.submits().map((x) => x.path), ['/fal-ai/flux-2', '/fal-ai/flux-2/edit']);
+    assert.deepEqual(fal.submits().map((x) => x.path), ['/blackforestlabs/flux-3.1/fast/text-to-image', '/blackforestlabs/flux-3.1/fast/edit-image']);
   });
 
   it('edits an earlier image the visitor clicked, not the latest', async () => {
@@ -212,7 +212,7 @@ describe('chat edits and photos', () => {
     assert.equal(r.json.user.note, 'Edit of your photo');
     const c = await finished(r.json.creationId);
     assert.equal(c.status, 'done', c.error);
-    assert.equal(c.model.id, 'flux-2-edit');
+    assert.equal(c.model.id, 'flux-3.1-fast-edit');
     assert.equal(c.aspect, '3:2');
     assert.equal(c.source.url, r.json.user.photo.url);
   });
@@ -248,16 +248,18 @@ describe('chat edits and photos', () => {
     }
   });
 
-  it('says so instead of editing when the image budget has no room for an edit', async () => {
+  it('stops before the agent call when the image budget has no room for an edit', async () => {
     await finished((await say('A red fox asleep in tall grass')).json.creationId);
-    // After the fox ($0.012), room for a new image (Auto counts the dearer model, $0.06) but not an edit ($0.08).
-    process.env.FAL_DAILY_SPEND_CAP_USD = '0.08';
+    // After the fox ($0.015), $0.035 is left. Since 2026-12-09 an edit (Auto counts Nano Banana 3, $0.045)
+    // costs no more than the new image held before the agent call (GPT Image 2.6, $0.05), so the
+    // message stops there, with nothing spent on the agent.
+    process.env.FAL_DAILY_SPEND_CAP_USD = '0.05';
     try {
+      mock.reset();
       const r = await say('Make it night');
-      assert.equal(r.status, 202, JSON.stringify(r.json));
-      assert.equal(r.json.agent.action, 'answer');
-      assert.match(r.json.agent.text, /too little left for an edit/);
-      assert.equal(r.json.creationId, null);
+      assert.equal(r.status, 429, JSON.stringify(r.json));
+      assert.match(r.json.message, /image budget/);
+      assert.equal(mock.requests.length, 0);
     } finally {
       process.env.FAL_DAILY_SPEND_CAP_USD = '1';
     }
@@ -435,7 +437,8 @@ describe('chat fallbacks and safety', () => {
 
 describe('chat limits', () => {
   it('stops at the daily image cap (fal) before the agent call', async () => {
-    process.env.FAL_DAILY_SPEND_CAP_USD = '0.05';
+    // Less than one image on the dearer model ($0.05).
+    process.env.FAL_DAILY_SPEND_CAP_USD = '0.04';
     try {
       const r = await say('A red fox asleep in tall grass');
       assert.equal(r.status, 429);
@@ -615,7 +618,7 @@ describe('directions', () => {
     await waitForJobs();
     const made = await (await getDb()).select().from(creations);
     assert.equal(made.length, 3);
-    assert.ok(made.every((c) => c.status === 'done' && c.aspect === '3:4' && c.model === 'flux-2-dev'));
+    assert.ok(made.every((c) => c.status === 'done' && c.aspect === '3:4' && c.model === 'flux-3.1-fast'));
     assert.equal(fal.submits().length, 3);
     assert.ok(fal.submits().some((s) => /flat colour blocks/.test(String(s.body.prompt))));
     // One agent call, and one routing call and one check per route.
@@ -896,7 +899,7 @@ describe('the agent asks, makes takes and looks', () => {
     const edits = fal.submits();
     assert.equal(edits.length, 3);
     // Each take is an edit of the photo itself, with its own instruction.
-    assert.ok(edits.every((e) => /\/edit$/.test(e.path) && Array.isArray(e.body.image_urls) && e.body.image_urls.length === 1));
+    assert.ok(edits.every((e) => /\/edit(-image)?$/.test(e.path) && Array.isArray(e.body.image_urls) && e.body.image_urls.length === 1));
     assert.deepEqual(edits.map((e) => String(e.body.prompt).match(/, (\w+), keep/)?.[1]).sort(), ['boldly', 'clearly', 'subtly']);
     const chat = await call(request('/api/chat', { cookies: unlocked() }));
     const takes = chat.json.messages[1].directions;
@@ -922,9 +925,9 @@ describe('the agent asks, makes takes and looks', () => {
     assert.equal(r.json.agent.directions.length, 2);
     assert.equal(r.json.user.note, '2 takes of the fox');
     await waitForJobs();
-    assert.deepEqual(fal.submits().map((x) => x.path), ['/fal-ai/flux-2/edit', '/fal-ai/flux-2/edit']);
+    assert.deepEqual(fal.submits().map((x) => x.path), ['/blackforestlabs/flux-3.1/fast/edit-image', '/blackforestlabs/flux-3.1/fast/edit-image']);
 
-    // Two takes on the fast edit model are $0.048: with $0.03 left today, none starts.
+    // Two takes on the fast edit model are $0.03: with $0.025 left today, none starts.
     const db = await getDb();
     await db.delete(chatMessages);
     const again = await say('A red fox asleep in tall grass');
@@ -932,7 +935,7 @@ describe('the agent asks, makes takes and looks', () => {
     fal.reset();
     const before = process.env.FAL_DAILY_SPEND_CAP_USD;
     const spent = Number((await call(request('/api/budget', { cookies: unlocked() }))).json.spentUsd);
-    process.env.FAL_DAILY_SPEND_CAP_USD = String(spent + 0.03);
+    process.env.FAL_DAILY_SPEND_CAP_USD = String(spent + 0.025);
     try {
       const tight = await say('Make it night, in two takes', { model: 'fast' });
       assert.equal(tight.status, 202);
@@ -999,7 +1002,7 @@ describe('the agent asks, makes takes and looks', () => {
     assert.equal(three.json.user.note, '3 takes of your photo');
     await waitForJobs();
     assert.equal(fal.submits().length, 3);
-    assert.ok(fal.submits().every((e) => /\/edit$/.test(e.path) && /^Make it sunnier, \w+, keep/.test(String(e.body.prompt))));
+    assert.ok(fal.submits().every((e) => /\/edit(-image)?$/.test(e.path) && /^Make it sunnier, \w+, keep/.test(String(e.body.prompt))));
 
     // "Just one" in a fresh thread is one edit of the photo.
     const db = await getDb();
@@ -1010,7 +1013,7 @@ describe('the agent asks, makes takes and looks', () => {
     assert.equal(one.json.agent.action, 'edit');
     assert.equal(one.json.user.note, 'Edit of your photo · Realistic');
     await finished(one.json.creationId);
-    assert.deepEqual(fal.submits().map((x) => x.path), ['/fal-ai/flux-2/edit']);
+    assert.deepEqual(fal.submits().map((x) => x.path), ['/blackforestlabs/flux-3.1/fast/edit-image']);
   });
 
   it('answers "which one?" with a tap on a route, and makes the change asked before it', async () => {
@@ -1071,7 +1074,7 @@ describe('the agent asks, makes takes and looks', () => {
     const c = await finished(r.json.creationId);
     assert.equal(c.status, 'done');
     assert.deepEqual(c.named, ['Mickey Mouse']);
-    assert.equal(c.model.id, 'flux-2-dev');
+    assert.equal(c.model.id, 'flux-3.1-fast');
     const plain = await finished((await say('A red fox asleep in tall grass')).json.creationId);
     assert.deepEqual(plain.named, []);
   });
@@ -1140,7 +1143,7 @@ describe('the agent loop checks what it made', () => {
     // The check gets the message, what was made and the prompt the model got, and the image itself.
     const sent = sentToCheck(0);
     assert.match(sent[0].text ?? '', /^The visitor's message:\n<<<\nA cat cafe sign that says "OPEN" \[check-says\]\n>>>$/m);
-    assert.match(sent[0].text ?? '', new RegExp(`^The image you made: image ${r.json.creationId} \\("cat"\\), a new image, made with FLUX\\.2 \\[dev\\]\\.$`, 'm'));
+    assert.match(sent[0].text ?? '', new RegExp(`^The image you made: image ${r.json.creationId} \\("cat"\\), a new image, made with FLUX 3\\.1 Fast\\.$`, 'm'));
     assert.match(sent[0].text ?? '', /^Prompt the model got: ".*soft natural light, rich detail.*"$/m);
     assert.match(sent[0].text ?? '', /^Your first reply, from before you saw it: none$/m);
     assert.deepEqual(sent.map((c) => c.type), ['text', 'image_url']);
@@ -1193,7 +1196,7 @@ describe('the agent loop checks what it made', () => {
     assert.equal(fixed.prompt, 'Correct the sign to read OPEN, keep everything else unchanged');
     assert.equal(fixed.style.id, 'none');
     assert.equal(fal.submits().length, 2);
-    assert.match(fal.submits()[1].path, /\/edit$/);
+    assert.match(fal.submits()[1].path, /\/edit(-image)?$/);
     // Three agent calls: the plan, the check, and the check of the fix, which is told no fix follows it.
     assert.deepEqual(await purposes(), ['agent', 'agent-check', 'agent-check', 'route', 'route']);
     assert.match(sentToCheck(1)[0].text ?? '', new RegExp(`^The image you made: image ${fix.creation.id} \\("cat"\\), a fix of image ${first.creation.id}, for: the sign reads OPNE instead of OPEN, made with `, 'm'));
@@ -1217,7 +1220,7 @@ describe('the agent loop checks what it made', () => {
     assert.equal(r.json.earlier.length, 1);
     assert.equal(r.json.agent.text, 'The sign still reads OPNE.');
     assert.equal(r.json.suggestions[0], 'Fix the spelling of OPEN');
-    assert.equal(fal.submits().filter((x) => /\/edit$/.test(x.path)).length, 1);
+    assert.equal(fal.submits().filter((x) => /\/edit(-image)?$/.test(x.path)).length, 1);
     assert.equal(checkCalls().length, 2);
   });
 
@@ -1285,8 +1288,8 @@ describe('the agent loop checks what it made', () => {
   });
 
   it('a fix the image budget has no room for is named, with the fix one tap away', async () => {
-    // Room today for the first image (Auto counts $0.06 until routing picks) but not for an edit as well (Auto counts $0.08).
-    const r = await withEnv({ FAL_DAILY_SPEND_CAP_USD: '0.085' }, () => say('A cat cafe sign that says "OPEN" [check-flaw]'));
+    // Room today for the first image (Auto counts $0.05 until routing picks) but not for an edit after it ($0.015 spent, Auto counts $0.045).
+    const r = await withEnv({ FAL_DAILY_SPEND_CAP_USD: '0.055' }, () => say('A cat cafe sign that says "OPEN" [check-flaw]'));
     assert.equal(r.status, 202, JSON.stringify(r.json));
     assert.match(r.json.agent.text, /^The sign reads OPNE instead of OPEN\. Today's image budget is used up/);
     assert.equal(r.json.suggestions[0], 'Fix it');

@@ -11,6 +11,12 @@ import { mockDisc, mockImage, mockPatch } from './mock-image';
 export const TEST_FAL_KEY = 'test-fal-key';
 
 const ENDPOINTS = new Set([
+  'blackforestlabs/flux-3.1/fast/text-to-image',
+  'openai/gpt-image-2.6/sunburst/text-to-image',
+  'blackforestlabs/flux-3.1/fast/edit-image',
+  'google/nano-banana-3/edit',
+  'bria/rmbg-3',
+  // The models the app used until 2026-12-09.
   'fal-ai/flux-2',
   'openai/gpt-image-2',
   'fal-ai/flux-2/edit',
@@ -23,8 +29,8 @@ const ENDPOINTS = new Set([
   'fal-ai/bria/background/remove',
 ]);
 const UPSCALE = 'fal-ai/seedvr/upscale/image';
-const CUTOUT = 'fal-ai/bria/background/remove';
-const isTool = (endpoint: string) => endpoint === UPSCALE || endpoint === CUTOUT;
+const CUTOUT = 'bria/rmbg-3';
+const isTool = (endpoint: string) => endpoint === UPSCALE || endpoint === CUTOUT || endpoint === 'fal-ai/bria/background/remove';
 const FILL = 'fal-ai/flux-pro/v1/fill';
 /** FLUX Erase takes the image and the mask as FLUX.1 Fill [pro] does, and no prompt. */
 const ERASE = 'fal-ai/flux-pro/v1/erase';
@@ -104,8 +110,10 @@ async function toolResult(job: Job, failure: number | null): Promise<Reply> {
 
 /** FLUX.2 [dev] (text to image and edit) has a safety checker that flags instead of failing. */
 const isFlux = (endpoint: string) => endpoint.startsWith('fal-ai/flux-2');
-/** FLUX.2 and GPT Image 2 take image_size; Nano Banana takes aspect_ratio. */
-const takesSize = (endpoint: string) => isFlux(endpoint) || endpoint === 'openai/gpt-image-2';
+/** FLUX.2 and both GPT Images take image_size; FLUX 3.1 and Nano Banana take aspect_ratio. */
+const takesSize = (endpoint: string) => isFlux(endpoint) || endpoint === 'openai/gpt-image-2' || endpoint === 'openai/gpt-image-2.6/sunburst/text-to-image';
+/** Edit endpoints take the images in image_urls. */
+const isEdit = (endpoint: string) => endpoint.endsWith('/edit') || endpoint.endsWith('/edit-image');
 
 export type FalRecorded = { method: string; path: string; body: Record<string, unknown>; headers: http.IncomingHttpHeaders; at: number };
 type Job = { endpoint: string; body: Record<string, unknown>; readyAt: number; startsAt: number; cancelled: boolean };
@@ -184,7 +192,7 @@ export async function startMockFal() {
         return send({ status: 403, body: { detail: 'User is locked. Reason: Exhausted balance. Top up your balance at fal.ai/dashboard/billing.' } });
       }
       const urls = body.image_urls;
-      if (endpoint.endsWith('/edit') && (!Array.isArray(urls) || urls.length === 0 || typeof urls[0] !== 'string')) {
+      if (isEdit(endpoint) && (!Array.isArray(urls) || urls.length === 0 || typeof urls[0] !== 'string')) {
         return send({ status: 422, body: { detail: [{ loc: ['body', 'image_urls'], msg: 'Field required', type: 'missing' }] } });
       }
       const id = `req-${++seq}`;

@@ -189,7 +189,7 @@ const runEdit = Effect.fn('runEdit')(function* (c: Creation) {
  */
 const runTool = Effect.fn('runTool')(function* (c: Creation, tool: ToolMeta) {
   const model = TOOL_MODELS[TOOL_MODEL[tool.kind]];
-  yield* annotate({ 'tool.kind': tool.kind, 'tool.of': tool.of, 'tool.from': `${tool.fromWidth}x${tool.fromHeight}` });
+  yield* annotate({ 'tool.kind': tool.kind, 'tool.of': tool.of, 'tool.from': `${tool.fromWidth}x${tool.fromHeight}`, 'tool.keep': tool.keep });
   const source = yield* loadImageBytes(c.sourceImageId!);
   if (!source) return yield* markFailed(c, 'The image to work on is missing.');
   if (tool.screen) {
@@ -212,7 +212,7 @@ const runTool = Effect.fn('runTool')(function* (c: Creation, tool: ToolMeta) {
   const onStart = yield* startedAtFal(c.id, meta);
   yield* Effect.gen(function* () {
     const imageUri = yield* toolSourceUri(source, tool.kind === 'upscale' ? UPSCALE_MAX_PIXELS : CUTOUT_MAX_PIXELS);
-    const out = yield* fal.tool({ tool: tool.kind, imageUri, onStart });
+    const out = yield* fal.tool({ tool: tool.kind, imageUri, keep: tool.keep ?? null, onStart });
     const bytes = tool.kind === 'upscale' ? yield* slimUpscale(out.bytes) : out.bytes;
     const prepared = yield* prepareImage(bytes, null);
     const imageId = yield* saveImage(prepared);
@@ -256,7 +256,7 @@ export const UNCHECKED_REFERENCED = "The safety check didn't answer, so this ima
 
 /**
  * A new image drawn from reference images: the prompt is routed on the edit models (words the image
- * must show, fiddly objects and groups go to Nano Banana 2), with the first reference shown to the
+ * must show, fiddly objects and groups go to Nano Banana 3), with the first reference shown to the
  * classifier as the safety check. The prompt opens with what each reference is for (referencedPrompt)
  * and the images go in that order, so "image 1" is the first sent. The price counts each one
  * (referencedPriceUsd), and what is stored is what was sent.

@@ -1,7 +1,7 @@
 // Prompts the app writes for the image models.
 
 import type { ReferenceRole } from '@dream-study/contract/boards';
-import type { EditModelId, ImageModelId, MaskModelId } from '@dream-study/contract/models';
+import { isFluxModel, type EditModelId, type ImageModelId, type MaskModelId } from '@dream-study/contract/models';
 import { applyStyle, getStyle } from '@dream-study/contract/styles';
 import type { Critique } from './critic';
 
@@ -57,14 +57,14 @@ export function withHexCodes(prompt: string, palette: ReadonlyArray<PaletteColou
  * before the model is known, so anything that holds for one model only is done here, in code, with
  * no extra model call.
  *
- * FLUX.2 [dev], from Black Forest Labs' prompting guide (read 2026-12-06): earlier words weigh
+ * FLUX (FLUX 3.1 Fast, and FLUX.2 [dev] before it), from Black Forest Labs' prompting guide (read 2026-12-06): earlier words weigh
  * more and the order is subject, action, style, context, so the style sentence goes right after
  * the first sentence instead of last; and it follows hex codes that sit next to the thing they
  * colour, so the moodboard's colours the prompt names get their codes.
- * GPT Image 2 has no such guidance: the style stays last and colours stay as words.
+ * GPT Image has no such guidance: the style stays last and colours stay as words.
  */
 export function promptForModel(model: ImageModelId, prompt: string, styleId: string | null | undefined, palette?: ReadonlyArray<PaletteColour> | null): string {
-  if (model !== 'flux-2-dev') return applyStyle(prompt, styleId);
+  if (!isFluxModel(model)) return applyStyle(prompt, styleId);
   const base = palette && palette.length > 0 ? withHexCodes(prompt.trim(), palette) : prompt.trim();
   const suffix = getStyle(styleId).suffix;
   if (!suffix) return base;
@@ -132,8 +132,8 @@ export function roleLines(refs: ReadonlyArray<{ role: ReferenceRole }>): string[
 /**
  * The prompt for a new image drawn from reference images. The role lines open it, so the model reads
  * what each image is for before what to draw; then the picture, shaped as for a model of the same
- * family (FLUX.2 [dev] edit as FLUX.2 [dev]: the style after the first sentence and the board's
- * colours with their codes; Nano Banana 2 as GPT Image 2: the style last, colours in words). It ends
+ * family (FLUX edit models as FLUX: the style after the first sentence and the board's colours with
+ * their codes; Nano Banana as GPT Image: the style last, colours in words). It ends
  * by telling the model to take nothing else, since an edit model's habit is to change the first image.
  * `written` is a prompt written for this creation by hand, which is kept as it is.
  */
@@ -142,7 +142,7 @@ export function referencedPrompt(
   args: { prompt: string; styleId: string | null | undefined; palette?: ReadonlyArray<PaletteColour> | null; written?: string | null },
   refs: ReadonlyArray<{ role: ReferenceRole }>,
 ): string {
-  const picture = (args.written ?? promptForModel(model === 'flux-2-edit' ? 'flux-2-dev' : 'gpt-image-2', args.prompt, args.styleId, args.palette)).trim().replace(/\s*[.]+$/, '');
+  const picture = (args.written ?? promptForModel(isFluxModel(model) ? 'flux-3.1-fast' : 'gpt-image-2.6', args.prompt, args.styleId, args.palette)).trim().replace(/\s*[.]+$/, '');
   const keeps = refs.some((r) => r.role === 'product' || r.role === 'character' || r.role === 'place' || r.role === 'series');
   return [
     ...roleLines(refs),

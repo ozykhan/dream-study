@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { formatSeconds } from '@dream-study/contract/models';
+import { FAST_MODEL, formatSeconds, IMAGE_MODELS } from '@dream-study/contract/models';
 import type { CreationView } from '@dream-study/contract/views';
 import { CheckNote } from './CheckNote';
 import { elapsedMs, isPending, useTicker } from './useCreation';
@@ -75,7 +75,7 @@ export function CreationCard({
               </span>
               {onSwitchFast && (
                 <button type="button" className="mini-btn" onClick={onSwitchFast}>
-                  Also try FLUX.2 (about 15 s)
+                  Also try {IMAGE_MODELS[FAST_MODEL].label} (about {Math.round((IMAGE_MODELS[FAST_MODEL].measuredSeconds[0] + IMAGE_MODELS[FAST_MODEL].measuredSeconds[1]) / 2)} s)
                 </button>
               )}
             </>

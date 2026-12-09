@@ -89,6 +89,7 @@ function mockSubject(text: string): string {
  * as "a removal", answer "erase": true; [agent-no-erase] leaves it out.
  * Tools: "upscale", "make it bigger", "cut it out" or "remove the background" answer an edit with
  * "tool" set; [agent-tool-word] names it the way a model might ("upscale_2x", "remove_background").
+ * A cut-out that names one thing ("cut out just the mug", "only the woman") puts it in "keep".
  */
 export function fakeAgent(content: string, system = ''): string {
   let text = content.match(/New message:\n<<<\n([\s\S]*?)\n>>>/)?.[1] ?? content;
@@ -162,8 +163,10 @@ export function fakeAgent(content: string, system = ''): string {
   // Upscale and cut out are tools (rule 19): an edit with "tool" and no prompt, on the clicked or latest image or the photo sent.
   const toolAsked = /\bupscale\b|\bmake it bigger\b|\bhigh res/i.test(text) ? 'upscale' : /\bcut (?:it |the \w+ )?out\b|\bremove the background\b|\btransparent background\b/i.test(text) ? 'cutout' : null;
   if (toolAsked && !marked && (photo || clicked || latest)) {
+    const keep = toolAsked === 'cutout' ? text.match(/\b(?:just|only) the ([a-z ]+?)(?=[.,!?\[]|$)/i)?.[1]?.trim() : undefined;
     return answer('edit', {
       tool: text.includes('[agent-tool-word]') ? (toolAsked === 'upscale' ? 'upscale_2x' : 'remove_background') : toolAsked,
+      ...(keep ? { keep: `only the ${keep}` } : {}),
       target: photo ? null : (clicked ?? latest),
       suggestions: ['Make it night', 'Try it at 16:9'],
       ...(photoShown ? { photo: 'a blue test card' } : {}),

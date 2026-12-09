@@ -251,7 +251,7 @@ export const BoardPinView = Schema.Struct({
   image: Schema.NullOr(Schema.Struct({ url: Schema.String, thumbUrl: Schema.String, width: Schema.Number, height: Schema.Number })),
   /** Images made here: the creation, for its page. */
   creationId: Schema.NullOr(Schema.String),
-  /** Images made here: the model that made it ("FLUX.2 [dev]"). */
+  /** Images made here: the model that made it ("FLUX 3.1 Fast"). */
   model: Schema.NullOr(Schema.String),
   /** A short line under the caption: "16:9 · Realistic", "4:5 · Reference". */
   meta: Schema.NullOr(Schema.String),

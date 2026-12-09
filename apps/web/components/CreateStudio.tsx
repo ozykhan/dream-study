@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ASPECTS, closestAspect, type AspectId } from '@dream-study/contract/aspect';
-import { EDIT_MODELS, IMAGE_MODELS } from '@dream-study/contract/models';
+import { BEST_EDIT_MODEL, BEST_MODEL, EDIT_MODELS, FAST_EDIT_MODEL, FAST_MODEL, IMAGE_MODELS } from '@dream-study/contract/models';
 import { IDEAS, PHOTO_IDEAS } from '@dream-study/contract/presets';
 import { STYLES } from '@dream-study/contract/styles';
 import type { CreationView } from '@dream-study/contract/views';
@@ -16,10 +16,10 @@ import { isPending, usePolledCreation } from './useCreation';
 type Choice = 'auto' | 'fast' | 'best';
 type Mode = 'create' | 'edit';
 
-const fast = IMAGE_MODELS['flux-2-dev'];
-const best = IMAGE_MODELS['gpt-image-2'];
-const fastEdit = EDIT_MODELS['flux-2-edit'];
-const bestEdit = EDIT_MODELS['nano-banana-2-edit'];
+const fast = IMAGE_MODELS[FAST_MODEL];
+const best = IMAGE_MODELS[BEST_MODEL];
+const fastEdit = EDIT_MODELS[FAST_EDIT_MODEL];
+const bestEdit = EDIT_MODELS[BEST_EDIT_MODEL];
 const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 const MAX_PROMPT = 1000;
 

@@ -81,7 +81,7 @@ export const creationView = Effect.fn('creationView')(function* (c: Creation, vi
     notes.push(
       tool.kind === 'upscale'
         ? `Upscaled 2x from ${tool.fromWidth}×${tool.fromHeight} to ${c.width}×${c.height}`
-        : `Cut out of a ${tool.fromWidth}×${tool.fromHeight} image: a PNG with a transparent background`,
+        : `Cut out of a ${tool.fromWidth}×${tool.fromHeight} image${tool.keep ? `, keeping “${tool.keep}”` : ''}: a PNG with a transparent background`,
     );
   }
   return {

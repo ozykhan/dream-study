@@ -4,8 +4,7 @@
 
 import path from 'node:path';
 import { Effect, Schema } from 'effect';
-import { EvalReport, type EvalItem, type ModeId, type ModeSummary } from '@dream-study/contract/evals';
-import type { ImageModelId } from '@dream-study/contract/models';
+import { EvalReport, type EvalItem, type EvalModelId, type ModeId, type ModeSummary } from '@dream-study/contract/evals';
 import { readJsonFile } from './files';
 
 export { isTextKind, type EvalItem, type EvalKind, type EvalRender, type EvalReport, type ModeId, type ModeSummary, type RouterScore } from '@dream-study/contract/evals';
@@ -74,7 +73,7 @@ const LABELS: Record<ModeId, string> = {
   rules: 'Routed: rules only',
 };
 
-function pick(item: EvalItem, mode: ModeId): ImageModelId {
+function pick(item: EvalItem, mode: ModeId): EvalModelId {
   if (mode === 'fast') return 'flux-2-dev';
   if (mode === 'best') return 'gpt-image-2';
   if (mode === 'rules') return item.route.rules.model;

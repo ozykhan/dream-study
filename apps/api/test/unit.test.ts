@@ -13,7 +13,7 @@ import { scoreText } from '../src/evals';
 import { buildEditInput, buildImageInput, classifyFal, decodeDataUri, toDataUri } from '../src/fal';
 import { answerLang, langOf, messageLang, reasonIn, threadLang } from '../src/lang';
 import { editSourceUri, prepareImage, sniffImageType } from '../src/images';
-import { chatCostUsd, formatSeconds, formatUsd, IMAGE_MODELS, MAX_REFERENCES, referencedPriceUsd } from '@dream-study/contract/models';
+import { chatCostUsd, EDIT_MODELS, formatSeconds, formatUsd, IMAGE_MODELS, MAX_REFERENCES, referencedPriceUsd } from '@dream-study/contract/models';
 import { pinRole } from '@dream-study/contract/boards';
 import { estimateFor } from '../src/actions';
 import { differenceHash, hashDistance, NEAR_BITS, referenceNote } from '../src/references';
@@ -30,17 +30,17 @@ describe('rule signals', () => {
   it('finds the sign text in the shop-sign preset, and leaves it to the fast model', () => {
     const s = ruleSignals(PRESETS[0].prompt);
     assert.deepEqual(s.text, ['OPEN LATE']);
-    // FLUX.2 [dev] spelled every text prompt in the 2026-12-04 evals right.
+    // FLUX.2 [dev] spelled every text prompt in the 2026-12-04 evals right, and FLUX 3.1 Fast in those of 2026-12-09.
     const d = decide(s, 'rules');
-    assert.equal(d.model, 'flux-2-dev');
+    assert.equal(d.model, 'flux-3.1-fast');
     assert.match(d.reason, /^Readable text “OPEN LATE”: in the evals the fast model spelled every word right$/);
-    // An edit still sends text to Nano Banana 2.
-    assert.equal(decide(s, 'rules', 'edit').model, 'nano-banana-2-edit');
+    // An edit still sends text to the best edit model, Nano Banana 3.
+    assert.equal(decide(s, 'rules', 'edit').model, 'nano-banana-3-edit');
   });
 
-  it('sends text with a fiddly object or a group to GPT Image 2', () => {
-    assert.equal(decide(ruleSignals('A violin in a shop window under a sign that says OPEN'), 'rules').model, 'gpt-image-2');
-    assert.equal(decide(ruleSignals('Five kids holding a banner that says GO TEAM'), 'rules').model, 'gpt-image-2');
+  it('sends text with a fiddly object or a group to GPT Image 2.6', () => {
+    assert.equal(decide(ruleSignals('A violin in a shop window under a sign that says OPEN'), 'rules').model, 'gpt-image-2.6');
+    assert.equal(decide(ruleSignals('Five kids holding a banner that says GO TEAM'), 'rules').model, 'gpt-image-2.6');
     assert.equal(decide(ruleSignals('A lighthouse on a cliff'), 'rules').reason, 'No fiddly objects or groups of people, so the fast model is enough');
   });
 
@@ -60,7 +60,7 @@ describe('rule signals', () => {
   it('sends the two-people preset to the fast model', () => {
     const s = ruleSignals(PRESETS[2].prompt);
     assert.deepEqual(s, { text: [], objects: [], people: 0 });
-    assert.equal(decide(s, 'rules').model, 'flux-2-dev');
+    assert.equal(decide(s, 'rules').model, 'flux-3.1-fast');
   });
 
   it('reads quoted text, typographic quotes and single quotes, but not apostrophes', () => {
@@ -86,7 +86,7 @@ describe('rule signals', () => {
     assert.equal(ruleSignals('Four friends laughing at a cafe table').people, 4);
     assert.equal(ruleSignals('Two old men playing backgammon').people, 2);
     assert.equal(ruleSignals('A crowd at a football match').people, 4);
-    assert.equal(decide(ruleSignals('Three musicians on a stage'), 'rules').model, 'gpt-image-2');
+    assert.equal(decide(ruleSignals('Three musicians on a stage'), 'rules').model, 'gpt-image-2.6');
   });
 
   it('does not see instruments inside other words', () => {
@@ -134,6 +134,15 @@ describe('sizes and crops', () => {
     assert.deepEqual(flux, { prompt: 'p', image_size: { width: 1280, height: 720 }, num_images: 1, output_format: 'jpeg', sync_mode: true, enable_safety_checker: true });
     const gpt = buildImageInput('gpt-image-2', { prompt: 'p', width: 720, height: 1280 });
     assert.deepEqual(gpt, { prompt: 'p', image_size: { width: 720, height: 1280 }, num_images: 1, output_format: 'jpeg', sync_mode: true, quality: 'medium' });
+  });
+
+  it('asks FLUX 3.1 Fast for a ratio at 1K, and GPT Image 2.6 for an exact size at medium quality', () => {
+    const flux = buildImageInput('flux-3.1-fast', { prompt: 'p', width: 1280, height: 720 });
+    assert.deepEqual(flux, { prompt: 'p', aspect_ratio: '16:9', resolution: '1k', output_format: 'jpeg', sync_mode: true });
+    assert.equal(buildImageInput('flux-3.1-fast', { prompt: 'p', width: 832, height: 1248 }).aspect_ratio, '2:3');
+    const gpt = buildImageInput('gpt-image-2.6', { prompt: 'p', width: 720, height: 1280 });
+    assert.deepEqual(gpt, { prompt: 'p', image_size: { width: 720, height: 1280 }, num_images: 1, output_format: 'jpeg', sync_mode: true, quality: 'medium' });
+    assert.equal(IMAGE_MODELS['gpt-image-2.6'].endpoint, 'openai/gpt-image-2.6/sunburst/text-to-image');
   });
 
   it('crop boxes keep the full short side', () => {
@@ -227,10 +236,19 @@ describe('fal', () => {
     assert.equal(nano.image_size, undefined);
   });
 
+  it('asks FLUX 3.1 Fast edit and Nano Banana 3 for a ratio, with every image in image_urls', () => {
+    const flux = buildEditInput('flux-3.1-fast-edit', { prompt: 'p', imageUri: 'data:image/jpeg;base64,AA==', moreUris: ['data:image/jpeg;base64,BB=='], aspect: '4:3' });
+    assert.deepEqual(flux, { prompt: 'p', image_urls: ['data:image/jpeg;base64,AA==', 'data:image/jpeg;base64,BB=='], aspect_ratio: '4:3', resolution: '1k', output_format: 'jpeg', sync_mode: true });
+    const nano = buildEditInput('nano-banana-3-edit', { prompt: 'p', imageUri: 'data:image/jpeg;base64,AA==', aspect: '9:16' });
+    assert.equal(nano.aspect_ratio, '9:16');
+    assert.equal(nano.resolution, '1K');
+    assert.equal(EDIT_MODELS['nano-banana-3-edit'].endpoint, 'google/nano-banana-3/edit');
+  });
+
   it('routes edits between the two fal models', () => {
-    assert.equal(decide(ruleSignals('Add a sign that says "OPEN LATE"'), 'rules', 'edit').model, 'nano-banana-2-edit');
-    assert.equal(decide(ruleSignals('Make it a watercolor painting'), 'rules', 'edit').model, 'flux-2-edit');
-    assert.equal(decide(ruleSignals('Make it a watercolor painting'), 'rules').model, 'flux-2-dev');
+    assert.equal(decide(ruleSignals('Add a sign that says "OPEN LATE"'), 'rules', 'edit').model, 'nano-banana-3-edit');
+    assert.equal(decide(ruleSignals('Make it a watercolor painting'), 'rules', 'edit').model, 'flux-3.1-fast-edit');
+    assert.equal(decide(ruleSignals('Make it a watercolor painting'), 'rules').model, 'flux-3.1-fast');
   });
 
   it('sends at most one megapixel and keeps the shape', async () => {
@@ -426,7 +444,7 @@ describe('chat agent answers', () => {
     const system = (c: AgentContext) => String(agentMessages(c)[0].content);
     const state = (c: AgentContext) => String(agentMessages(c)[1].content);
     assert.match(system(ctx({ images: [leaf] })), /15\. Redo: an image described as "an edit of a marked area"/);
-    assert.match(system(ctx({ images: [leaf] })), /"redo": false, "erase": false, "tool": null, "subject": ""/);
+    assert.match(system(ctx({ images: [leaf] })), /"redo": false, "erase": false, "tool": null, "keep": null, "subject": ""/);
     assert.match(system(ctx({ images: [leaf] })), /Set "erase": true when the change is still only a removal/);
     assert.match(state(ctx({ images: [leaf] })), /image poster \("poster"; .*; an edit of a marked area \(the leaf\); done\)/);
     assert.match(state(ctx({ images: [{ ...leaf, marked: { object: 'leaf', erase: true } }] })), /; an edit of a marked area \(the leaf\), a removal; done\)/);
@@ -500,7 +518,7 @@ describe('chat agent answers', () => {
   it('shows the agent the chips, the images and the message, and no keys or other budgets', () => {
     const [system, user] = agentMessages(ctx({ history: [{ role: 'user', text: 'A fox', photo: false }] }));
     assert.match(String(system.content), /Left to spend on images today across the app: \$0\.41/);
-    assert.match(String(system.content), /Every image is made on fal\. FLUX\.2 \[dev\] \(\$0\.012/);
+    assert.match(String(system.content), /Every image is made on fal\. FLUX 3\.1 Fast \(\$0\.015/);
     assert.match(String(user.content), /^Chips: style none, aspect 1:1, model auto$/m);
     assert.match(String(user.content), /^Latest image: image lighthouse/m);
     assert.match(String(user.content), /<<<\na dog on the beach\n>>>$/);
@@ -645,7 +663,7 @@ describe('chat agent answers', () => {
     assert.match(String(system.content), /\n13\. How many: /);
     assert.match(String(system.content), /\n14\. Look: /);
     assert.match(String(system.content), /- "ask": one short question to the visitor/);
-    assert.match(String(system.content), /"directions": \[\], "recommended": null, "why": "", "options": \[\], "look": null, "tool": null, "subject": ""/);
+    assert.match(String(system.content), /"directions": \[\], "recommended": null, "why": "", "options": \[\], "look": null, "tool": null, "keep": null, "subject": ""/);
     assert.match(String(user.content), /^Images per request: not asked yet$/m);
     assert.match(String(user.content), /^Look: available$/m);
     assert.match(String(agentMessages(ctx({ count: 3 }))[1].content), /^Images per request: 3, as in the last request$/m);
@@ -993,7 +1011,7 @@ describe('chat agent answers', () => {
     assert.match(String(system.content), /- "directions": several images to choose from, rendered side by side: routes of a brief, or takes of one change/);
     assert.match(String(system.content), /\n11\. Directions: put three routes in "directions"/);
     assert.match(String(system.content), /\n12\. Chosen direction: /);
-    assert.match(String(system.content), /"suggestions": \[\], "directions": \[\], "recommended": null, "why": "", "tool": null, "subject": ""/);
+    assert.match(String(system.content), /"suggestions": \[\], "directions": \[\], "recommended": null, "why": "", "tool": null, "keep": null, "subject": ""/);
     assert.match(String(user.content), /^Chosen direction: "Bold graphic", Flat colour blocks\.; prompt of its image "A tea shop poster, flat colour blocks"$/m);
     assert.match(String(user.content), /^The visitor chose: a set of directions$/m);
     assert.match(String(user.content), /^agent \(directions: route 1 "Quiet morning" is image a; route 2 "Bold graphic" is image b\): Three routes\.$/m);
@@ -1004,7 +1022,7 @@ describe('chat agent answers', () => {
     // A marked edit is never a set; a photo can have takes.
     assert.doesNotMatch(agentSystemPrompt(0.4, 'off', true), /11\. Directions/);
     assert.doesNotMatch(agentSystemPrompt(0.4, 'off', true, false, false, false, { count: true, look: true }), /13\. How many|14\. Look|"options": \[\]|"look": null/);
-    assert.match(agentSystemPrompt(0.4, 'off', false, false, true), /"directions": \[\], "recommended": null, "why": "", "tool": null, "subject": "", "lang": "", "photo": ""\}/);
+    assert.match(agentSystemPrompt(0.4, 'off', false, false, true), /"directions": \[\], "recommended": null, "why": "", "tool": null, "keep": null, "subject": "", "lang": "", "photo": ""\}/);
     assert.match(agentSystemPrompt(0.4, 'off', false, false, true), /Takes: when the set is for a change to an image or a photo/);
   });
 });
@@ -1115,15 +1133,19 @@ describe('the visitor\'s language', () => {
 });
 
 describe('reference images', () => {
-  it('cost what fal bills: FLUX.2 [dev] edit a megapixel per reference and the output, Nano Banana 2 flat', () => {
+  it('cost what fal bills: FLUX.2 [dev] edit a megapixel per reference and the output, the newer models flat', () => {
     assert.equal(MAX_REFERENCES, 3);
     assert.equal(referencedPriceUsd('flux-2-edit', 1), 0.024);
     assert.equal(referencedPriceUsd('flux-2-edit', 3), 0.048);
     assert.equal(referencedPriceUsd('nano-banana-2-edit', 3), 0.08);
-    // Auto counts the dearer of the two until it has picked; fast counts every reference.
-    assert.equal(estimateFor('fast', false, null, 2), 0.036);
-    assert.equal(estimateFor('auto', false, null, 3), 0.08);
-    assert.equal(estimateFor('fast', false, null, 0), 0.012);
+    // FLUX 3.1 Fast's price takes in up to ten references; Nano Banana 3 is counted flat too.
+    assert.equal(referencedPriceUsd('flux-3.1-fast-edit', 1), 0.015);
+    assert.equal(referencedPriceUsd('flux-3.1-fast-edit', 3), 0.015);
+    assert.equal(referencedPriceUsd('nano-banana-3-edit', 3), 0.045);
+    // Auto counts the dearer of the two until it has picked; fast counts the fast edit model.
+    assert.equal(estimateFor('fast', false, null, 2), 0.015);
+    assert.equal(estimateFor('auto', false, null, 3), 0.045);
+    assert.equal(estimateFor('fast', false, null, 0), 0.015);
   });
 
   it('open the prompt with one line per image, in the order sent', () => {
@@ -1224,6 +1246,6 @@ describe('the agent drawing from an image', () => {
     assert.doesNotMatch(agentSystemPrompt(0.4, 'off', false, false, false, false, {}), /^17\. References:|"reference"/m);
     assert.match(agentSystemPrompt(0.4, 'off', false, false, false, false, {}), /^18\. Same subject, same words:/m);
     assert.doesNotMatch(agentSystemPrompt(0.4, 'off', true, false, false, false, { reference: true }), /^1[78]\. /m);
-    assert.match(agentSystemPrompt(0.4, 'off', false, false, false, false, {}), /\$0\.024 with one reference and \$0\.048 with three/);
+    assert.match(agentSystemPrompt(0.4, 'off', false, false, false, false, {}), /\$0\.015 with up to three references/);
   });
 });

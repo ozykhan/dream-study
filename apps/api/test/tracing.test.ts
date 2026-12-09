@@ -72,11 +72,11 @@ describe('traces', () => {
     await waitForJobs();
     const run = await arrived('runCreation', ['creation.status', 'done']);
     assert.equal(run.attributes['creation.id'], r.json.id);
-    assert.equal(run.attributes['creation.model'], 'flux-2-dev');
+    assert.equal(run.attributes['creation.model'], 'flux-3.1-fast');
     assert.equal(run.attributes['creation.route_source'], 'classifier');
     assert.match(String(run.attributes['creation.route_reason']), /fast model is enough/);
     assert.match(String(run.attributes['creation.final_prompt']), /golden-hour sunlight/);
-    assert.equal(run.attributes['creation.cost_usd'], 0.012);
+    assert.equal(run.attributes['creation.cost_usd'], 0.015);
 
     await arrived('POST /api/creations');
     const spans = inTrace(run.traceId);
@@ -90,7 +90,7 @@ describe('traces', () => {
     assert.equal(roots[0].attributes['http.response.status_code'], 202);
 
     const route = named('routePrompt')!;
-    assert.equal(route.attributes['route.model'], 'flux-2-dev');
+    assert.equal(route.attributes['route.model'], 'flux-3.1-fast');
     assert.equal(route.attributes['route.blocked'], false);
 
     const chat = named('Singular.chat')!;
@@ -102,7 +102,7 @@ describe('traces', () => {
     assert.equal(named('recordedChat')!.attributes['llm.purpose'], 'route');
 
     const falRun = named('Fal.run')!;
-    assert.equal(falRun.attributes['fal.endpoint'], 'fal-ai/flux-2');
+    assert.equal(falRun.attributes['fal.endpoint'], 'blackforestlabs/flux-3.1/fast/text-to-image');
     const input = JSON.parse(String(falRun.attributes['fal.input']));
     assert.equal(input.prompt, run.attributes['creation.final_prompt']);
     assert.ok(String(falRun.attributes['fal.request_id']).length > 0);

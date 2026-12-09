@@ -17,14 +17,15 @@ import { AppConfig } from '../src/config';
 import { isModelError } from '../src/errors';
 import { isTextKind, JUDGE_SYSTEM_PROMPT, scoreText, summarize, type EvalItem, type EvalRender, type EvalReport } from '../src/evals';
 import { makeDir, readJsonFile, readJsonIfExists, writeJsonFile } from '../src/files';
-import { chatCostUsd, formatUsd, IMAGE_MODELS, type ImageModelId } from '@dream-study/contract/models';
+import { chatCostUsd, formatUsd, IMAGE_MODELS } from '@dream-study/contract/models';
+import type { EvalModelId } from '@dream-study/contract/evals';
 import { orElse } from '../src/schemas';
 import { Fal } from '../src/fal';
 import { extractJson, Singular } from '../src/singular';
 import { requireSet, runScript, ScriptError, SomeFailed } from '../scripts/runtime';
 import { FATAL, routeBoth, runRouterEval, type Routed } from './router';
 
-const MODELS: ImageModelId[] = ['flux-2-dev', 'gpt-image-2'];
+const MODELS: EvalModelId[] = ['flux-2-dev', 'gpt-image-2'];
 const SIZE = '1024x1024';
 
 const PromptFile = Schema.Struct({
@@ -60,15 +61,15 @@ const only = value('--only')
 const workDir = path.join('.data', 'evals', runId);
 // Thumbnails are static files of the frontend, which serves them at /evals/<run>/.
 const thumbDir = path.join('..', 'web', 'public', 'evals', runId);
-const recordPath = (id: string, model: ImageModelId) => path.join(workDir, `${id}.${model}.json`);
-const imagePath = (id: string, model: ImageModelId) => path.join(workDir, `${id}.${model}.jpg`);
-const thumbName = (id: string, model: ImageModelId) => `${id}.${model}.webp`;
+const recordPath = (id: string, model: EvalModelId) => path.join(workDir, `${id}.${model}.json`);
+const imagePath = (id: string, model: EvalModelId) => path.join(workDir, `${id}.${model}.jpg`);
+const thumbName = (id: string, model: EvalModelId) => `${id}.${model}.webp`;
 
 const errText = (err: unknown) => (isModelError(err) ? `${err.code}: ${err.detail || err.message}` : String((err as Error)?.message ?? err)).slice(0, 300);
 const isFatal = (err: unknown) => isModelError(err) && FATAL.includes(err.code);
 
 /** Saves a render's full JPEG and its 512 px thumbnail. */
-const saveRender = (p: Prompt, model: ImageModelId, bytes: Buffer) =>
+const saveRender = (p: Prompt, model: EvalModelId, bytes: Buffer) =>
   Effect.tryPromise(async () => {
     await writeFile(imagePath(p.id, model), await sharp(bytes).jpeg({ quality: 92, mozjpeg: true }).toBuffer());
     await sharp(bytes).resize({ width: 512, height: 512, fit: 'inside' }).webp({ quality: 80 }).toFile(path.join(thumbDir, thumbName(p.id, model)));
@@ -119,7 +120,7 @@ const main = Effect.gen(function* () {
   const stop = yield* Ref.make<string | null>(null);
   const addSpend = (usd: number) => Ref.update(spent, (s) => s + usd);
 
-  const render = (p: Prompt, model: ImageModelId) =>
+  const render = (p: Prompt, model: EvalModelId) =>
     Effect.gen(function* () {
       const saved = yield* readJsonIfExists<Saved>(recordPath(p.id, model));
       if (saved?.ok) return saved;
@@ -150,7 +151,7 @@ const main = Effect.gen(function* () {
       return next;
     });
 
-  const judge = (p: Prompt, model: ImageModelId, saved: Saved) =>
+  const judge = (p: Prompt, model: EvalModelId, saved: Saved) =>
     Effect.gen(function* () {
       if (!saved.ok || !isTextKind(p.kind) || (saved.read !== undefined && !saved.judgeError) || (yield* Ref.get(stop))) return saved;
       const jpg = yield* Effect.tryPromise(async () => sharp(await readFile(imagePath(p.id, model))).jpeg({ quality: 88 }).toBuffer());
@@ -212,7 +213,7 @@ const main = Effect.gen(function* () {
   yield* writeJsonFile(routesFile, routes);
 
   // One lane per model, so neither model's times include waiting on the other.
-  const results: Record<string, Partial<Record<ImageModelId, Saved>>> = {};
+  const results: Record<string, Partial<Record<EvalModelId, Saved>>> = {};
   yield* Effect.forEach(
     MODELS,
     (model) =>
@@ -249,7 +250,7 @@ const main = Effect.gen(function* () {
         };
         return [m, out];
       }),
-    ) as Record<ImageModelId, EvalRender>;
+    ) as Record<EvalModelId, EvalRender>;
     return {
       id: p.id,
       kind: p.kind,

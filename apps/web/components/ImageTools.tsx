@@ -9,7 +9,7 @@ const SHORT: Record<ImageTool, string> = { upscale: 'Upscale', cutout: 'Cut out'
 const ICON = { upscale: 'upscale', cutout: 'scissors' } as const;
 const WHAT: Record<ImageTool, string> = {
   upscale: 'Makes a copy at twice the width and height',
-  cutout: 'Keeps the main subject on a transparent background, as a PNG',
+  cutout: 'Keeps the main subject on a transparent background, as a PNG. To keep one thing, name it in the chat',
 };
 
 /**

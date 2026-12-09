@@ -365,9 +365,10 @@ export type ImageCheckMeta = {
 
 /**
  * What a tool made an image from: the creation (null for a photo the visitor sent, which the
- * classifier screens first, `screen`) and that image's size.
+ * classifier screens first, `screen`) and that image's size. `keep`: for a cut-out, what it keeps
+ * in a few English words ("only the white mug"), when the visitor named it; none keeps the main subject.
  */
-export type ToolMeta = { kind: ImageTool; of: string | null; fromWidth: number; fromHeight: number; screen?: boolean };
+export type ToolMeta = { kind: ImageTool; of: string | null; fromWidth: number; fromHeight: number; screen?: boolean; keep?: string };
 
 export type CreationMeta = {
   size?: string;

@@ -14,8 +14,9 @@ import { pathToFileURL } from 'node:url';
 import { Effect, Schema } from 'effect';
 import { AppConfig } from '../src/config';
 import type { EvalReport, RouterScore } from '../src/evals';
+import { EVAL_LANES, type EvalModelId } from '@dream-study/contract/evals';
 import { makeDir, readJsonFile, writeJsonFile } from '../src/files';
-import { chatCostUsd, IMAGE_MODELS, type ImageModelId } from '@dream-study/contract/models';
+import { anyModel, chatCostUsd, IMAGE_MODELS } from '@dream-study/contract/models';
 import { classifierMessages, decide, mergeSignals, parseClassifierAnswer, ruleSignals, type ClassifierAnswer, type RouteDecision, type Signals } from '../src/router';
 import { Singular } from '../src/singular';
 import { requireSet, runScript } from '../scripts/runtime';
@@ -23,15 +24,16 @@ import { requireSet, runScript } from '../scripts/runtime';
 export const FATAL = ['no_key', 'auth', 'balance'];
 
 export type Routed = {
-  rules: { model: ImageModelId; reason: string; signals: Signals };
-  classifier: { model: ImageModelId; reason: string; ms: number; signals: Signals } | null;
+  rules: { model: EvalModelId; reason: string; signals: Signals };
+  classifier: { model: EvalModelId; reason: string; ms: number; signals: Signals } | null;
   /** Why the classifier gave no decision, if it did not. */
   classifierError: string | null;
   costUsd: number;
 };
 
-function pickOf(d: RouteDecision): { model: ImageModelId; reason: string; signals: Signals } {
-  return { model: d.model as ImageModelId, reason: d.reason, signals: d.signals };
+/** The router's pick as the eval's model of the same tier: the eval measures the pair it always has. */
+function pickOf(d: RouteDecision): { model: EvalModelId; reason: string; signals: Signals } {
+  return { model: EVAL_LANES[anyModel(d.model)?.tier === 'best' ? 'best' : 'fast'], reason: d.reason, signals: d.signals };
 }
 
 /** Routes one prompt both ways. Fails only when Singular can't be used at all (key or balance). */
@@ -64,7 +66,7 @@ const LabelledFile = Schema.Struct({
   prompts: Schema.Array(Schema.Struct({ prompt: Schema.String, best: Schema.Boolean, why: Schema.String })),
 });
 
-function score(rows: Array<{ best: boolean; model: ImageModelId }>): RouterScore {
+function score(rows: Array<{ best: boolean; model: EvalModelId }>): RouterScore {
   const right = rows.filter((r) => (r.model === 'gpt-image-2') === r.best).length;
   return {
     accuracy: rows.length ? right / rows.length : 0,
@@ -74,7 +76,7 @@ function score(rows: Array<{ best: boolean; model: ImageModelId }>): RouterScore
   };
 }
 
-const label = (m: ImageModelId) => IMAGE_MODELS[m].label;
+const label = (m: EvalModelId) => IMAGE_MODELS[m].label;
 
 export const runRouterEval = Effect.fn('runRouterEval')(function* () {
   const file = yield* readJsonFile<unknown>(path.join('evals', 'router-prompts.json')).pipe(Effect.flatMap(Schema.decodeUnknownEffect(LabelledFile)));
