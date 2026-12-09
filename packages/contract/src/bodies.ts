@@ -90,6 +90,11 @@ export const ChatBody = Schema.Struct({
    * step as it happens. Without it the request waits for the whole turn, as before.
    */
   live: Schema.optional(Schema.Boolean),
+  /**
+   * Run a tool on the image in `targetId` instead of asking the agent: `upscale` (2x) or `cutout`
+   * (the subject on a transparent background). The new image joins the thread as the reply.
+   */
+  tool: Schema.optional(Schema.NullOr(Schema.Literals(['upscale', 'cutout']))),
 });
 export const UnlockBody = Schema.Struct({ code: Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(200)) });
 export const AlbumBody = Schema.Struct({

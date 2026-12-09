@@ -18,8 +18,12 @@ import {
   IMAGE_MODELS,
   MASK_MODELS,
   SEGMENT_MODEL,
+  TOOL_MODEL,
+  TOOL_MODELS,
+  UPSCALE_FACTOR,
   type EditModelId,
   type ImageModelId,
+  type ImageTool,
   type MaskModelId,
 } from '@dream-study/contract/models';
 
@@ -178,6 +182,18 @@ export function buildSegmentInput(args: { imageUri: string; x: number; y: number
   };
 }
 
+/**
+ * What each tool takes: the image alone. Upscale also takes its factor, and answers as a JPEG (a 2x
+ * PNG would be several times bigger to store); Cut out answers a PNG with a transparent background
+ * (Bria takes no format, and no prompt: one costs more).
+ */
+export function buildToolInput(tool: ImageTool, imageUri: string): Record<string, unknown> {
+  if (tool === 'upscale') {
+    return { image_url: imageUri, upscale_mode: 'factor', upscale_factor: UPSCALE_FACTOR, output_format: 'jpg', enable_safety_checker: true, sync_mode: true };
+  }
+  return { image_url: imageUri, sync_mode: true };
+}
+
 /** `queuedMs`: how long the request waited in fal's queue before a model started on it. */
 export type FalResult = { bytes: Buffer; ms: number; queuedMs: number; requestId: string; description?: string };
 
@@ -198,6 +214,7 @@ export type ImageArgs = { model: ImageModelId; prompt: string; width: number; he
 export type EditArgs = { model: EditModelId; prompt: string; imageUri: string; /** Reference images after the first, in order. */ moreUris?: readonly string[]; aspect: AspectId; timeoutMs?: number; pollMs?: number; onStart?: OnStart };
 export type MaskEditArgs = { model: MaskModelId; prompt: string; imageUri: string; maskUri: string; width: number; height: number; timeoutMs?: number };
 export type SegmentArgs = { imageUri: string; x: number; y: number; object: string; timeoutMs?: number };
+export type ToolArgs = { tool: ImageTool; imageUri: string; timeoutMs?: number; pollMs?: number; onStart?: OnStart };
 
 type Answer = { status: number; ok: boolean; text: string; errorType: string | null };
 
@@ -227,6 +244,8 @@ export class Fal extends Context.Service<
     maskEdit(args: MaskEditArgs): Effect.Effect<FalResult, FalError>;
     /** A mask of the thing at a point (SAM 3), as image bytes. */
     segment(args: SegmentArgs): Effect.Effect<FalResult, FalError>;
+    /** One tool on an image: Upscale 2x (a JPEG) or Cut out (a PNG with a transparent background). */
+    tool(args: ToolArgs): Effect.Effect<FalResult, FalError>;
   }
 >()('dream-study/Fal') {
   static readonly layer = Layer.effect(
@@ -367,7 +386,18 @@ export class Fal extends Context.Service<
           pick: (json) => json.masks?.[0]?.url ?? json.image?.url,
         });
 
-      return Fal.of({ run, generateImage, editImage, maskEdit, segment });
+      // Both answer one `image`, not a list.
+      const tool = (args: ToolArgs) =>
+        run({
+          endpoint: TOOL_MODELS[TOOL_MODEL[args.tool]].endpoint,
+          input: buildToolInput(args.tool, args.imageUri),
+          timeoutMs: args.timeoutMs,
+          pollMs: args.pollMs,
+          onStart: args.onStart,
+          pick: (json) => json.image?.url ?? json.images?.[0]?.url,
+        });
+
+      return Fal.of({ run, generateImage, editImage, maskEdit, segment, tool });
     }),
   ).pipe(Layer.provide(FetchHttpClient.layer));
 }

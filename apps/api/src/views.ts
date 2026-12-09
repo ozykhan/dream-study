@@ -76,6 +76,14 @@ export const creationView = Effect.fn('creationView')(function* (c: Creation, vi
     return u ? [{ ...u, role: r.role, label: r.label ?? null }] : [];
   });
   if (references.length > 0 && c.status !== 'routing') notes.push(referenceNote(refs, c.model));
+  const tool = c.meta?.tool;
+  if (tool && c.status === 'done' && c.width && c.height) {
+    notes.push(
+      tool.kind === 'upscale'
+        ? `Upscaled 2x from ${tool.fromWidth}×${tool.fromHeight} to ${c.width}×${c.height}`
+        : `Cut out of a ${tool.fromWidth}×${tool.fromHeight} image: a PNG with a transparent background`,
+    );
+  }
   return {
     id: c.id,
     kind: c.kind,
@@ -110,6 +118,7 @@ export const creationView = Effect.fn('creationView')(function* (c: Creation, vi
     named: namedIn(c.meta?.signals),
     references: references.length > 0 ? references : null,
     check: checkView(c, !!visitorId && c.visitorId === visitorId),
+    tool: tool ? { kind: tool.kind, of: tool.of, fromWidth: tool.fromWidth, fromHeight: tool.fromHeight } : null,
   } satisfies CreationView;
 });
 

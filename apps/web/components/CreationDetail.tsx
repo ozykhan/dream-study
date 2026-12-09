@@ -4,12 +4,14 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { formatWhen, namedNote } from '@dream-study/contract/format';
-import { formatSeconds, formatUsd } from '@dream-study/contract/models';
+import { formatSeconds, formatUsd, type ImageTool } from '@dream-study/contract/models';
 import type { CreationView } from '@dream-study/contract/views';
 import { AddToAlbum } from './AddToAlbum';
 import { PinToBoard } from './PinToBoard';
 import { CheckNote } from './CheckNote';
 import { References } from './References';
+import { refreshBudget } from './BudgetPill';
+import { isCutout, ToolButtons } from './ImageTools';
 import { ModelChip, SourceChip } from './Chips';
 import { shapeOf } from './shape';
 import { isPending, usePolledCreation } from './useCreation';
@@ -26,7 +28,23 @@ export function CreationDetail({ initial }: { initial: CreationView }) {
   const { creation: c } = usePolledCreation(initial);
   const router = useRouter();
   const [error, setError] = useState('');
+  const [running, setRunning] = useState(false);
   if (!c) return null;
+
+  /** Upscale 2x or Cut out: a new creation, and the page moves to it while it is made. */
+  async function runTool(tool: ImageTool) {
+    if (!c) return;
+    setError('');
+    setRunning(true);
+    const res = await fetch(`/api/creations/${c.id}/${tool}`, { method: 'POST' }).catch(() => null);
+    const j = (await res?.json().catch(() => null)) as { id?: string; message?: string } | null;
+    if (!res?.ok || !j?.id) {
+      setRunning(false);
+      return setError(j?.message ?? 'Could not start it. Try again.');
+    }
+    refreshBudget();
+    router.push(`/creations/${j.id}`);
+  }
 
   async function remove() {
     if (!c) return;
@@ -41,7 +59,7 @@ export function CreationDetail({ initial }: { initial: CreationView }) {
 
   return (
     <div className="detail">
-      <div className="detail-image" style={shapeOf(c)}>
+      <div className="detail-image" style={shapeOf(c)} data-cutout={isCutout(c) || undefined}>
         {c.image ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={c.image.url} alt={c.prompt} width={c.image.width} height={c.image.height} />
@@ -60,6 +78,15 @@ export function CreationDetail({ initial }: { initial: CreationView }) {
         <p className="prompt-quote">{c.prompt}</p>
         <CheckNote c={c} />
         <dl>
+          {c.tool && (
+            <>
+              <dt>Made from</dt>
+              <dd>
+                {c.tool.of ? <Link href={`/creations/${c.tool.of}`}>The {c.tool.fromWidth}×{c.tool.fromHeight} image</Link> : `A ${c.tool.fromWidth}×${c.tool.fromHeight} photo`}
+                {c.tool.kind === 'upscale' ? ', made twice the size' : ', with its background taken away'}
+              </dd>
+            </>
+          )}
           <dt>Why this model</dt>
           <dd>{c.routeReason ?? 'n/a'}</dd>
           {c.fixes && c.fixes.length > 0 && (
@@ -100,7 +127,7 @@ export function CreationDetail({ initial }: { initial: CreationView }) {
         </dl>
         {c.notes.length > 0 && <p className="hint-faint">{c.notes.join('. ')}.</p>}
         {namedNote(c.named) && <p className="hint-faint">{namedNote(c.named)}</p>}
-        {c.finalPrompt !== c.prompt && (
+        {c.finalPrompt !== c.prompt && !c.tool && (
           <details>
             <summary className="hint">Prompt sent to the model</summary>
             <p className="prompt-quote" style={{ marginTop: 8 }}>
@@ -114,9 +141,10 @@ export function CreationDetail({ initial }: { initial: CreationView }) {
           </Link>
           {c.image && (
             <a className="btn btn-sm" href={`${c.image.url}?download=1`}>
-              Download
+              {isCutout(c) ? 'Download PNG' : 'Download'}
             </a>
           )}
+          <ToolButtons c={c} variant="btn" busy={running} onRun={runTool} />
           {c.status === 'done' && <AddToAlbum creationId={c.id} />}
           {c.status === 'done' && c.image && <PinToBoard creationId={c.id} />}
           {!c.source && (

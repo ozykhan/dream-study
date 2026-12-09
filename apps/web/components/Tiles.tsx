@@ -21,7 +21,7 @@ export function Tiles({ items, badge = true }: { items: ReadonlyArray<CreationVi
           <Link href={`/creations/${c.id}`} className="tile-link" title={c.prompt}>
             {c.image ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={c.image.thumbUrl} alt={c.prompt} loading="lazy" />
+              <img src={c.image.thumbUrl} alt={c.prompt} loading="lazy" data-cutout={c.tool?.kind === 'cutout' || undefined} />
             ) : (
               <span className="tile-state">{stateText(c)}</span>
             )}

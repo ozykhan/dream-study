@@ -19,7 +19,12 @@ const ENDPOINTS = new Set([
   'fal-ai/flux-pro/v1/erase',
   'openai/gpt-image-2/edit',
   'fal-ai/sam-3/image',
+  'fal-ai/seedvr/upscale/image',
+  'fal-ai/bria/background/remove',
 ]);
+const UPSCALE = 'fal-ai/seedvr/upscale/image';
+const CUTOUT = 'fal-ai/bria/background/remove';
+const isTool = (endpoint: string) => endpoint === UPSCALE || endpoint === CUTOUT;
 const FILL = 'fal-ai/flux-pro/v1/fill';
 /** FLUX Erase takes the image and the mask as FLUX.1 Fill [pro] does, and no prompt. */
 const ERASE = 'fal-ai/flux-pro/v1/erase';
@@ -66,6 +71,37 @@ async function regionResult(job: Job): Promise<Reply> {
   const out = { url: `data:image/jpeg;base64,${bytes.toString('base64')}`, content_type: 'image/jpeg', width: w, height: h };
   return { status: 200, body: fluxMask(job.endpoint) ? { images: [out], seed: 7, has_nsfw_concepts: [false], prompt, timings: {} } : { images: [out] } };
 }
+/**
+ * The tools take no prompt, so their failures are set on the mock (failTool). SeedVR answers the
+ * image at `upscale_factor` times its size, in `output_format`; Bria answers a PNG with an alpha
+ * channel: a disc of the image in the middle, transparent around it. Both answer one `image`.
+ */
+async function toolResult(job: Job, failure: number | null): Promise<Reply> {
+  if (failure === 422) return { status: 422, body: { detail: [{ loc: ['body', 'image_url'], msg: 'The content could not be processed because it violated content policy.', type: 'content_policy_violation' }] } };
+  if (failure) return { status: failure, body: { detail: 'Internal server error', error_type: 'internal_error' } };
+  const uri = job.body.image_url;
+  const size = await sizeOf(uri);
+  if (!size) return { status: 422, body: { detail: [{ loc: ['body', 'image_url'], msg: 'image_url is required', type: 'missing' }] } };
+  const input = Buffer.from(String(uri).slice(String(uri).indexOf(',') + 1), 'base64');
+  if (job.endpoint === UPSCALE) {
+    const factor = Number(job.body.upscale_factor ?? 2);
+    const [w, h] = [Math.round(size[0] * factor), Math.round(size[1] * factor)];
+    const format = job.body.output_format === 'png' ? 'png' : 'jpeg';
+    const bytes = await sharp(input).resize(w, h, { fit: 'fill' })[format]().toBuffer();
+    return { status: 200, body: { image: { url: `data:image/${format};base64,${bytes.toString('base64')}`, content_type: `image/${format}`, width: w, height: h }, seed: 7 } };
+  }
+  const [w, h] = size;
+  const disc = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><circle cx="${w / 2}" cy="${h / 2}" r="${Math.round(Math.min(w, h) * 0.35)}" fill="#fff"/></svg>`);
+  // sharp runs removeAlpha after joinChannel in one pipeline, so the colour and the alpha are read apart first.
+  const rgb = await sharp(input).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const alpha = await sharp(disc).ensureAlpha().extractChannel(3).raw().toBuffer();
+  const png = await sharp(rgb.data, { raw: rgb.info })
+    .joinChannel(alpha, { raw: { width: w, height: h, channels: 1 } })
+    .png()
+    .toBuffer();
+  return { status: 200, body: { image: { url: `data:image/png;base64,${png.toString('base64')}`, content_type: 'image/png', width: w, height: h, file_name: 'cutout.png' } } };
+}
+
 /** FLUX.2 [dev] (text to image and edit) has a safety checker that flags instead of failing. */
 const isFlux = (endpoint: string) => endpoint.startsWith('fal-ai/flux-2');
 /** FLUX.2 and GPT Image 2 take image_size; Nano Banana takes aspect_ratio. */
@@ -118,6 +154,8 @@ async function result(job: Job): Promise<Reply> {
 export async function startMockFal() {
   const requests: FalRecorded[] = [];
   const jobs = new Map<string, Job>();
+  // The next tool request on an endpoint answers this status instead of an image (failTool).
+  const toolFailures = new Map<string, number>();
   let seq = 0;
   let base = '';
 
@@ -183,6 +221,11 @@ export async function startMockFal() {
       return send(Date.now() < job.startsAt ? { status: 202, body: { status: 'IN_QUEUE', request_id: m[4], queue_position: 0 } } : { status: 202, body: { status: 'IN_PROGRESS', request_id: m[4] } });
     }
     if (!ready) return send({ status: 400, body: { detail: 'Request is still in progress' } });
+    if (isTool(job.endpoint)) {
+      const failure = toolFailures.get(job.endpoint) ?? null;
+      toolFailures.delete(job.endpoint);
+      return send(await toolResult(job, failure));
+    }
     return send(await result(job));
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -196,6 +239,11 @@ export async function startMockFal() {
     reset() {
       requests.length = 0;
       jobs.clear();
+      toolFailures.clear();
+    },
+    /** The next result of this tool (upscale or cutout) fails with `status`: 500, or 422 for a content policy refusal. */
+    failTool(tool: 'upscale' | 'cutout', status = 500) {
+      toolFailures.set(tool === 'upscale' ? UPSCALE : CUTOUT, status);
     },
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };

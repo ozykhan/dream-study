@@ -23,6 +23,8 @@
 // A live send returns as soon as the message is stored, with the agent's message marked as working:
 // the turn runs on as a fiber in Jobs and writes each step to that message, and the page polls it
 // (GET /chat/turn) until it ends. Without `live` the request waits for the whole turn.
+// A tool (Upscale 2x, Cut out) runs on an image with no prompt: tapped on an image (`tool`), it calls
+// no agent and its image is the reply; asked for in words, it is the agent's answer ("tool").
 
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, max } from 'drizzle-orm';
@@ -31,10 +33,10 @@ import { HttpApiBuilder } from 'effect/http-api';
 import { Api, CurrentVisitor, type ChatForm } from '@dream-study/contract/api';
 import { closestAspect, isAspect, type AspectId } from '@dream-study/contract/aspect';
 import { describeMarks, pointCount, type Marks, type Region } from '@dream-study/contract/marks';
-import { anyModel, MAX_REFERENCES } from '@dream-study/contract/models';
+import { anyModel, MAX_REFERENCES, type ImageTool } from '@dream-study/contract/models';
 import { getStyle } from '@dream-study/contract/styles';
 import type { ChatChips as ChipsView, ChatMessageView, ChatThread, ModelChoice } from '@dream-study/contract/views';
-import { createCreation, estimateFor, imagesOff, photosEnabled, spendFor, type Marked, type Who } from '../actions';
+import { createCreation, estimateFor, imagesOff, photosEnabled, spendFor, startTool, type Marked, type ToolSource, type Who } from '../actions';
 import {
   agentEstimateUsd,
   AGENT_HISTORY,
@@ -175,7 +177,8 @@ function agentImage(c: Creation, subject: string | undefined): AgentImage {
   return {
     id: c.id,
     subject: subject || subjectFromPrompt(c.prompt),
-    prompt: c.finalPrompt,
+    // A tool sends no prompt: the one its image was made from says what it shows.
+    prompt: c.meta?.tool ? c.prompt : c.finalPrompt,
     styleId: c.styleId ?? 'none',
     aspect: c.aspect,
     model: anyModel(c.model)?.label ?? null,
@@ -183,6 +186,9 @@ function agentImage(c: Creation, subject: string | undefined): AgentImage {
     ready: c.status === 'done' && !!c.imageId,
     // An edit of a marked area can be redone on the same marks.
     ...(c.meta?.region ? { marked: { object: c.meta.region.object ?? null, ...(c.meta.region.erase ? { erase: true } : {}) } } : {}),
+    // An upscale or a cut-out, and its size, so the agent knows which tool can still run on it.
+    ...(c.meta?.tool ? { tool: c.meta.tool.kind } : {}),
+    ...(c.width && c.height ? { size: { width: c.width, height: c.height } } : {}),
   };
 }
 
@@ -217,6 +223,7 @@ const conversationPhotos = Effect.fn('conversationPhotos')(function* (rows: Chat
       status: 'done',
       ready: true,
       photoImageId: imageId,
+      size,
     });
   });
   return out;
@@ -271,6 +278,7 @@ function noteFor(reply: ChatMessage | undefined, subjects: Map<string, string>, 
   if (set > 0) return `${set} ${set === 1 ? 'direction' : 'directions'} · ${style.name} · ${reply.settings.aspect} · ${MODEL_WORD[reply.settings.model] ?? 'Auto'}`;
   if (reply.action === 'edit') {
     const target = reply.meta?.targetId ? `the ${subjects.get(reply.meta.targetId) || 'earlier image'}` : 'your photo';
+    if (reply.meta?.tool) return `${reply.meta.tool === 'upscale' ? 'Upscale 2x' : 'Cut-out'} of ${target}`;
     if (marked) return `Edit of ${target} · marked area`;
     return style.id === 'none' ? `Edit of ${target}` : `Edit of ${target} · ${style.name}`;
   }
@@ -810,6 +818,64 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
               };
             }
 
+            // A tool tapped on an image: no agent call; the image it makes is the reply.
+            if (body.tool && !photo) {
+              if (!body.targetId) return yield* refuse(400, 'invalid', 'Pick the image to work on.');
+              const conversation = yield* pickConversation(who.visitorId, body.thread);
+              yield* notBusy(who.visitorId, conversation);
+              const source = yield* clickedImage(body.targetId, who.visitorId);
+              const before = yield* conversationRows(who.visitorId, conversation);
+              const lang = threadLang(body.text, before.filter((r) => r.role === 'user' && !r.meta?.pick).map((r) => r.text));
+              // Every limit is checked here, before anything is stored: a refusal is the answer, and the thread stays as it was.
+              const creationId = yield* startTool({ tool: body.tool, source: { creation: source }, lang }, who);
+              const named = before.find((r) => r.creationId === source.id)?.meta?.subject ?? before.flatMap((r) => r.meta?.directions ?? []).find((d) => d.creationId === source.id)?.name;
+              const userRow = {
+                id: randomUUID(),
+                visitorId: who.visitorId,
+                conversation,
+                role: 'user' as const,
+                text: body.text,
+                settings: chips satisfies ChatSettings,
+                meta: {} satisfies ChatMeta,
+              };
+              const agentRow = {
+                id: randomUUID(),
+                visitorId: who.visitorId,
+                conversation,
+                role: 'agent' as const,
+                text: replyIn(body.tool === 'upscale' ? 'doingUpscale' : 'doingCutout', lang),
+                action: 'edit' as const,
+                creationId,
+                settings: chips satisfies ChatSettings,
+                suggestions: [],
+                meta: { replyTo: userRow.id, chips, subject: named || subjectFromPrompt(source.prompt), targetId: source.id, tool: body.tool } satisfies ChatMeta,
+              };
+              yield* query((db) => db.insert(chatMessages).values(userRow));
+              yield* query((db) => db.insert(chatMessages).values(agentRow));
+              yield* annotate({
+                'visitor.id': who.visitorId,
+                'chat.thread': conversation,
+                'chat.user_message_id': userRow.id,
+                'chat.agent_message_id': agentRow.id,
+                'chat.text': userRow.text,
+                'chat.action': 'tool',
+                'chat.tool': body.tool,
+                'chat.target_id': source.id,
+                'chat.creation_ids': creationId,
+              });
+              yield* logReport(`chat ${conversation} ${body.tool}`, false, [source.id, creationId]);
+              const all = yield* conversationRows(who.visitorId, conversation);
+              const views = yield* chatViews(all, who.visitorId);
+              return {
+                user: views.find((v) => v.id === userRow.id)!,
+                agent: views.find((v) => v.id === agentRow.id)!,
+                creationId,
+                chips,
+                suggestions: currentSuggestions(all),
+                thread: conversation,
+              };
+            }
+
             const clicked = body.targetId && !photo ? yield* clickedImage(body.targetId, who.visitorId) : null;
             const search = yield* searchState(who.visitorId);
             // A set asked for with the switch (older pages had a Directions switch; it still works) is counted whole before the agent is called: routes of a brief, or takes of a change.
@@ -1112,7 +1178,37 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
               const editSource = stored?.imageId ?? target?.imageId ?? photoTarget?.photoImageId ?? null;
               // An edit keeps the shape of what it edits unless the message names a ratio.
               const kept = stored?.aspect ?? (target && isAspect(target.aspect) ? target.aspect : photoTarget && isAspect(photoTarget.aspect) ? photoTarget.aspect : chips.aspect);
-              if (action === 'create' || action === 'edit') {
+              // 4a. A tool the agent asked for (Upscale 2x, Cut out) on the image or photo the change is
+              // about: no prompt and no check, and a photo is screened by the classifier first (startTool).
+              const toolSource: ToolSource | null =
+                action === 'edit' && plan.tool && !region
+                  ? target?.imageId
+                    ? { creation: target }
+                    : stored
+                      ? { photo: { imageId: stored.imageId, width: stored.width, height: stored.height, text: body.text } }
+                      : photoTarget?.photoImageId && photoTarget.size
+                        ? { photo: { imageId: photoTarget.photoImageId, width: photoTarget.size.width, height: photoTarget.size.height, text: body.text } }
+                        : null
+                  : null;
+              let toolUsed: ImageTool | null = null;
+              if (toolSource && plan.tool) {
+                const tool = plan.tool;
+                const started = yield* startTool({ tool, source: toolSource, lang: plan.lang ?? lang }, who).pipe(
+                  Effect.map((id): string | Refusal => id),
+                  // A refusal (too big to upscale, a cut-out already, a limit) becomes the reply.
+                  Effect.catchTag('Refusal', (r) => (r.status === 400 ? Effect.fail(r) : Effect.succeed(r))),
+                );
+                if (typeof started === 'string') {
+                  creationId = started;
+                  toolUsed = tool;
+                  if (!reply) reply = replyIn(tool === 'upscale' ? 'doingUpscale' : 'doingCutout', plan.lang ?? lang);
+                  liveMeta = { ...liveMeta, subject: plan.subject, targetId: target?.id ?? null, tool };
+                  yield* showLive({ creationId: started, action, settings: used }, replyIn('doingMake', plan.lang ?? lang));
+                } else {
+                  action = 'answer';
+                  reply = started.message;
+                }
+              } else if (action === 'create' || action === 'edit') {
                 const sourceImageId = action === 'edit' ? editSource : null;
                 if (action === 'edit' && !sourceImageId) action = 'create';
                 const aspect: AspectId = action === 'edit' ? (plan.named.aspect ?? kept) : (used.aspect as AspectId);
@@ -1227,6 +1323,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                     replyTo: userRow.id,
                     chips: chipsAfter,
                     ...(creationId ? { subject: plan.subject, targetId: action === 'edit' ? (target?.id ?? null) : null } : {}),
+                    ...(toolUsed ? { tool: toolUsed } : {}),
                     ...(routes.length > 0 ? { directions: routes } : {}),
                     ...(routes.length > 0 && favoured ? { recommended: favoured } : {}),
                     ...(routes.length > 0 && takes ? { takesOf: target?.id ?? 'photo' } : {}),
@@ -1314,7 +1411,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
               const fix = checked?.fix ?? null;
               // What the agent saw goes onto the images, so they show it wherever they are seen. An image it
               // never got to look at (too slow, no time or room left) is checked by the critic once it is done.
-              if (creationId && clock && !plan.fallback) {
+              if (creationId && clock && !plan.fallback && !toolUsed) {
                 yield* checked ? saveAgentCheck(creationId, checked.check, fix?.creationId ?? null) : reviewWhenDone(creationId);
                 if (fix) yield* fix.check ? saveAgentCheck(fix.creationId, fix.check) : reviewWhenDone(fix.creationId);
               }
@@ -1338,6 +1435,7 @@ export const ChatHandlers = HttpApiBuilder.group(Api, 'chat', (handlers) =>
                 'chat.forced': body.action,
                 'chat.action': action,
                 'chat.offered': routes.length > 0 && plan.offered ? true : undefined,
+                'chat.tool': toolUsed ?? undefined,
                 'chat.reply': reply,
                 'chat.creation_ids': started.join(','),
                 'chat.refs': refs.length > 0 ? refs.map((r) => describeReference(r)) : null,

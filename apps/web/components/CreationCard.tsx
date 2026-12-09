@@ -7,9 +7,10 @@ import { CheckNote } from './CheckNote';
 import { elapsedMs, isPending, useTicker } from './useCreation';
 
 function statusText(c: CreationView, elapsed: number): string {
-  if (c.status === 'routing') return c.source ? 'Checking the photo and choosing a model' : 'Choosing a model';
+  if (c.status === 'routing') return c.tool ? 'Starting' : c.source ? 'Checking the photo and choosing a model' : 'Choosing a model';
   if (c.waiting) return `Waiting for the model to start, ${formatSeconds(elapsed)} so far`;
-  return `${c.source ? 'Editing' : 'Rendering'}, ${formatSeconds(elapsed)} so far`;
+  const doing = c.tool ? (c.tool.kind === 'upscale' ? 'Upscaling' : 'Cutting out') : c.source ? 'Editing' : 'Rendering';
+  return `${doing}, ${formatSeconds(elapsed)} so far`;
 }
 
 /** A model name as a small coloured pill: purple for the fast model, orange for the best one. */
@@ -48,7 +49,7 @@ export function CreationCard({
       {c.status === 'done' && c.image ? (
         <Link href={`/creations/${c.id}`} className="ccard-frame">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={c.image.thumbUrl} alt={c.prompt} loading="lazy" />
+          <img src={c.image.thumbUrl} alt={c.prompt} loading="lazy" data-cutout={c.tool?.kind === 'cutout' || undefined} />
           <span className="ccard-facts">
             {c.renderMs != null && `${formatSeconds(c.renderMs)} · `}
             {formatUsd(c.costUsd)}

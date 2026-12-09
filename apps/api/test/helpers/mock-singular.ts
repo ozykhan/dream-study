@@ -87,6 +87,8 @@ function mockSubject(text: string): string {
  * change is "still" there or "not gone", the answer is an edit of it with "redo": true.
  * Removals: a marked message that says remove, erase or delete, and a redo of an image described
  * as "a removal", answer "erase": true; [agent-no-erase] leaves it out.
+ * Tools: "upscale", "make it bigger", "cut it out" or "remove the background" answer an edit with
+ * "tool" set; [agent-tool-word] names it the way a model might ("upscale_2x", "remove_background").
  */
 export function fakeAgent(content: string, system = ''): string {
   let text = content.match(/New message:\n<<<\n([\s\S]*?)\n>>>/)?.[1] ?? content;
@@ -156,6 +158,16 @@ export function fakeAgent(content: string, system = ''): string {
     if (shownId && /^Shown to you: .*the image that edit was made from/m.test(content)) return answer('answer', { reply: 'I compared the two: the change is there, and nothing else differs.' });
     if (shownId) return answer('answer', { reply: 'I looked at it: the picture came out as a soft gradient.' });
     if (canLook && (clicked ?? latest)) return answer('answer', { reply: 'I can only tell from its prompt.', look: clicked ?? latest });
+  }
+  // Upscale and cut out are tools (rule 19): an edit with "tool" and no prompt, on the clicked or latest image or the photo sent.
+  const toolAsked = /\bupscale\b|\bmake it bigger\b|\bhigh res/i.test(text) ? 'upscale' : /\bcut (?:it |the \w+ )?out\b|\bremove the background\b|\btransparent background\b/i.test(text) ? 'cutout' : null;
+  if (toolAsked && !marked && (photo || clicked || latest)) {
+    return answer('edit', {
+      tool: text.includes('[agent-tool-word]') ? (toolAsked === 'upscale' ? 'upscale_2x' : 'remove_background') : toolAsked,
+      target: photo ? null : (clicked ?? latest),
+      suggestions: ['Make it night', 'Try it at 16:9'],
+      ...(photoShown ? { photo: 'a blue test card' } : {}),
+    });
   }
   // An open brief gets routes on its own, before any question about how many (rule 16).
   const offers =
