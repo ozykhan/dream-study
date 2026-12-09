@@ -131,6 +131,7 @@ describe('traces', () => {
     await arrived('POST /api/chat');
     const spans = inTrace(run.traceId);
     const turn = spans.find((s) => s.attributes['chat.action'] !== undefined)!;
+    assert.equal(turn.name, 'chatTurn');
     assert.equal(turn.attributes['chat.text'], 'a red fox in fresh snow');
     assert.equal(turn.attributes['chat.action'], 'create');
     assert.equal(turn.attributes['chat.creation_ids'], r.json.creationId);
@@ -145,6 +146,19 @@ describe('traces', () => {
     assert.ok(spans.some((s) => s.name === 'recordedChat' && s.attributes['llm.purpose'] === 'agent-check'));
     assert.equal(turn.attributes['chat.agent_calls'], 2);
     assert.match(String(turn.attributes['chat.check']), /"ok":true/);
+  });
+
+  it("runs a live turn after its request, in the request's trace", async () => {
+    const r = await call(request('/api/chat', { body: { text: 'a red fox in deep snow', styleId: 'realistic', aspect: '1:1', model: 'auto', live: true }, cookies: unlocked() }));
+    assert.equal(r.status, 202);
+    assert.equal(r.json.working, true);
+    await waitForJobs();
+    const turn = await arrived('chatTurn', ['chat.text', 'a red fox in deep snow']);
+    assert.equal(turn.attributes['chat.live'], true);
+    assert.equal(turn.attributes['chat.action'], 'create');
+    const sent = inTrace(turn.traceId).find((s) => s.name === 'POST /api/chat');
+    assert.ok(sent, 'the request that started the turn is in the same trace');
+    assert.ok(inTrace(turn.traceId).some((s) => s.name === 'runCheck'));
   });
 
   it('makes no span for image files', async () => {

@@ -4,8 +4,10 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import sharp from 'sharp';
+import { eq } from 'drizzle-orm';
 import { chatMessages, creations, llmCalls } from '../src/db/schema';
-import { waitForJobs } from '../src/runtime';
+import { runApp, waitForJobs } from '../src/runtime';
+import { STALE_TURN_MS, STOPPED_TURN, sweepStaleRenders } from '../src/startup';
 import { call, getDb, locked, OTHER, request, setupApp, unlocked, VISITOR } from './helpers/app';
 import type { MockFal } from './helpers/mock-fal';
 import { defaultChat, type MockSingular } from './helpers/mock-singular';
@@ -1316,5 +1318,155 @@ describe('the agent loop checks what it made', () => {
     assert.equal(r.json.agent.text, '');
     assert.equal(r.json.agent.steps, null);
     assert.equal(checkCalls().length, 1);
+  });
+});
+
+describe('live turns: the send returns at once and the page polls the turn', () => {
+  const turnOf = (id: string, cookies: Record<string, string> = unlocked()) => call(request(`/api/chat/turn?id=${encodeURIComponent(id)}`, { cookies }));
+  /** Polls the turn, as the page does, until `ready` holds. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  async function until(id: string, ready: (turn: any) => boolean, ms = 5000) {
+    const end = Date.now() + ms;
+    for (;;) {
+      const t = await turnOf(id);
+      assert.equal(t.status, 200, JSON.stringify(t.json));
+      if (ready(t.json)) return t.json;
+      if (Date.now() > end) assert.fail(`the turn never got there: ${JSON.stringify(t.json.agent)}`);
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  }
+
+  it('answers with the turn working, then the turn ends with the reply from the check', async () => {
+    const r = await say('A cat cafe sign that says "OPEN" [check-says]', { live: true });
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    assert.equal(r.json.working, true);
+    assert.equal(r.json.agent.working, 'Thinking');
+    assert.equal(r.json.agent.text, '');
+    assert.equal(r.json.user.text, 'A cat cafe sign that says "OPEN" [check-says]');
+    assert.equal(r.json.earlier, undefined);
+
+    await waitForJobs();
+    const t = await turnOf(r.json.user.id);
+    assert.equal(t.status, 200, JSON.stringify(t.json));
+    assert.equal(t.json.working, undefined);
+    assert.equal(t.json.agent.id, r.json.agent.id);
+    assert.equal(t.json.agent.working, null);
+    assert.equal(t.json.agent.action, 'create');
+    assert.equal(t.json.agent.text, 'I checked it: it shows the cat.');
+    assert.deepEqual(t.json.agent.steps, ['Checked the cat image']);
+    assert.equal(t.json.agent.creation.status, 'done');
+    assert.equal(t.json.creationId, t.json.agent.creation.id);
+    assert.equal(t.json.user.note, 'Realistic · 1:1 · Auto');
+    assert.deepEqual(t.json.suggestions, ['Make it night', 'Add a cat', 'Try it at 16:9']);
+    assert.deepEqual(await purposes(), ['agent', 'agent-check', 'route']);
+    // The thread reads as it does after a send that waited.
+    const chat = await call(request('/api/chat', { cookies: unlocked() }));
+    assert.equal(chat.json.messages.length, 2);
+    assert.equal(chat.json.messages[1].text, 'I checked it: it shows the cat.');
+  });
+
+  it('shows the image while it renders, before the reply', async () => {
+    const r = await say('A cat cafe sign that says "OPEN" [slow:600] [check-says]', { live: true });
+    const making = await until(r.json.user.id, (t) => t.agent.working === 'Making the image');
+    assert.equal(making.working, true);
+    assert.equal(making.agent.text, '');
+    assert.equal(making.agent.subject, 'cat');
+    assert.ok(making.agent.creation, 'the image shows while it renders');
+    assert.equal(making.creationId, making.agent.creation.id);
+
+    await waitForJobs();
+    const t = await turnOf(r.json.user.id);
+    assert.equal(t.json.working, undefined);
+    assert.equal(t.json.agent.creation.id, making.agent.creation.id);
+    assert.equal(t.json.agent.text, 'I checked it: it shows the cat.');
+  });
+
+  it('shows a fix as its own message while it renders, once the first message has its reply', async () => {
+    mock.onChat((body) => {
+      const reply = defaultChat(body);
+      // The fix renders slowly enough to be seen working.
+      return { ...reply, body: JSON.parse(JSON.stringify(reply.body).replace('keep everything else unchanged', 'keep everything else unchanged [slow:600]')) };
+    });
+    const r = await say('A cat cafe sign that says "OPEN" [check-flaw]', { live: true });
+    const fixing = await until(r.json.user.id, (t) => t.agent.working === 'Making the fix');
+    assert.equal(fixing.working, true);
+    assert.equal(fixing.earlier.length, 1);
+    assert.equal(fixing.earlier[0].id, r.json.agent.id);
+    assert.equal(fixing.earlier[0].working, null);
+    assert.equal(fixing.earlier[0].text, "The sign reads OPNE instead of OPEN, so I'm fixing it.");
+    assert.deepEqual(fixing.earlier[0].steps, ['Checked the cat image']);
+    assert.equal(fixing.agent.text, '');
+    assert.equal(fixing.agent.action, 'edit');
+    assert.ok(fixing.agent.creation);
+
+    await waitForJobs();
+    const t = await turnOf(r.json.user.id);
+    assert.equal(t.json.working, undefined);
+    assert.equal(t.json.agent.id, fixing.agent.id);
+    assert.equal(t.json.agent.working, null);
+    assert.equal(t.json.agent.text, 'Fixed: the sign now reads OPEN.');
+    assert.deepEqual(t.json.agent.steps, ['Checked the fix']);
+    assert.equal(t.json.creationId, t.json.agent.creation.id);
+    assert.equal(t.json.earlier[0].text, "The sign reads OPNE instead of OPEN, so I'm fixing it.");
+    assert.equal(checkCalls().length, 2);
+    // The user message's settings line is about the first image, as after a send that waited.
+    assert.equal(t.json.user.note, 'Realistic · 1:1 · Auto');
+  });
+
+  it('takes no other message in the thread while a turn works', async () => {
+    const r = await say('A red fox asleep in tall grass [slow:600]', { live: true });
+    assert.equal(r.json.working, true);
+    const busy = await say('Make it night');
+    assert.equal(busy.status, 409);
+    assert.equal(busy.json.error, 'busy');
+    // Nothing was stored for it.
+    assert.equal((await (await getDb()).select().from(chatMessages)).filter((m) => m.role === 'user').length, 1);
+
+    await waitForJobs();
+    const after = await say('Make it night');
+    assert.equal(after.status, 202, JSON.stringify(after.json));
+  });
+
+  it('ends a turn the server lost, and a lost turn does not hold the thread', async () => {
+    const db = await getDb();
+    const old = new Date(Date.now() - STALE_TURN_MS - 1000);
+    await db.insert(chatMessages).values([
+      { id: 'user-lost', visitorId: VISITOR, conversation: 1, role: 'user', text: 'A lighthouse', settings: chips as never, createdAt: old },
+      { id: 'agent-lost', visitorId: VISITOR, conversation: 1, role: 'agent', text: '', meta: { replyTo: 'user-lost', working: 'Thinking' }, createdAt: new Date(old.getTime() + 1) },
+    ]);
+    const r = await say('A red fox asleep in tall grass');
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+
+    await runApp(sweepStaleRenders());
+    const [lost] = await db.select().from(chatMessages).where(eq(chatMessages.id, 'agent-lost'));
+    assert.equal(lost.text, STOPPED_TURN);
+    assert.equal(lost.action, 'answer');
+    assert.equal(lost.meta?.working, undefined);
+    assert.equal(lost.meta?.replyTo, 'user-lost');
+    // The reply of the message after it is untouched.
+    const [reply] = await db.select().from(chatMessages).where(eq(chatMessages.id, r.json.agent.id));
+    assert.equal(reply.text, r.json.agent.text);
+  });
+
+  it('works live with a photo too', async () => {
+    const r = await sayWithPhoto('Make it night', { live: '1' });
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    assert.equal(r.json.working, true);
+    assert.ok(r.json.user.photo);
+    await waitForJobs();
+    const t = await turnOf(r.json.user.id);
+    assert.equal(t.json.working, undefined);
+    assert.equal(t.json.agent.action, 'edit');
+    assert.ok(t.json.agent.creation);
+  });
+
+  it("shows a turn only to its visitor, by the visitor's message, behind the code", async () => {
+    const r = await say('A red fox asleep in tall grass', { live: true });
+    await waitForJobs();
+    assert.equal((await turnOf(r.json.user.id)).status, 200);
+    assert.equal((await turnOf(r.json.user.id, unlocked(OTHER))).status, 404);
+    assert.equal((await turnOf(r.json.agent.id)).status, 404);
+    assert.equal((await turnOf('no-such-message')).status, 404);
+    assert.equal((await turnOf(r.json.user.id, locked())).status, 403);
   });
 });

@@ -375,6 +375,11 @@ export const ChatMessageView = Schema.Struct({
   options: Schema.optional(Schema.NullOr(Schema.Array(Schema.String))),
   /** Agent messages: what the agent did before answering, in short lines ("Looked at the lighthouse image"). Optional, for older backends. */
   steps: Schema.optional(Schema.NullOr(Schema.Array(Schema.String))),
+  /**
+   * Agent messages of a turn still working: what it is doing now ("Checking the fox image"). The
+   * text is empty until it ends; `creation` can show the image while it renders. Optional, for older backends.
+   */
+  working: Schema.optional(Schema.NullOr(Schema.String)),
 });
 export type ChatMessageView = typeof ChatMessageView.Type;
 
@@ -416,5 +421,7 @@ export const ChatSent = Schema.Struct({
   suggestions: Schema.Array(Schema.String),
   /** The thread the message went to. Optional, so a backend from before threads still fits. */
   thread: Schema.optional(Schema.Number),
+  /** The turn is still working (a live send): poll GET /chat/turn with the user message's id until this is gone. */
+  working: Schema.optional(Schema.Boolean),
 });
 export type ChatSent = typeof ChatSent.Type;
