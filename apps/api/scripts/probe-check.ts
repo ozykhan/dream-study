@@ -8,6 +8,7 @@
 // Writes evals/results/check-compare-<run>/report.json.
 //   npm run probe:check -- --dry-run     (prints the plan and the most it can cost, calls nothing)
 //   npm run probe:check                  (needs SINGULAR_API_KEY in .env)
+//   npm run probe:check -- --only dream-hands,flux-two-people   (just those pictures)
 // Stops before going over CHECK_COMPARE_MAX_USD (default 0.50). One look each, read side by side:
 // this shows what each model catches, it does not measure a rate.
 
@@ -20,7 +21,7 @@ import { AppConfig } from '../src/config';
 import { isModelError } from '../src/errors';
 import { makeDir, readBytes, readJsonFile, writeJsonFile } from '../src/files';
 import { previewUri } from '../src/images';
-import { parseReview, REVIEW_IMAGE_SIDE, REVIEW_MAX_TOKENS, reviewEstimateUsd, reviewMessages } from '../src/review';
+import { parseReview, REVIEW_IMAGE_SIDE, REVIEW_MAX_TOKENS, REVIEW_TIMEOUT_MS, reviewEstimateUsd, reviewMessages } from '../src/review';
 import { Singular } from '../src/singular';
 import { requireSet, runScript, ScriptError, SomeFailed } from './runtime';
 
@@ -65,6 +66,7 @@ const args = process.argv.slice(2);
 const flag = (name: string) => (args.indexOf(name) >= 0 ? args[args.indexOf(name) + 1] : undefined);
 const dryRun = args.includes('--dry-run');
 const run = flag('--run') ?? new Date().toISOString().slice(0, 10);
+const only = flag('--only')?.split(',').map((id) => id.trim()).filter(Boolean) ?? null;
 const maxUsd = Number(process.env.CHECK_COMPARE_MAX_USD ?? '0.50');
 
 const describe = (err: unknown) => (isModelError(err) ? `${err.code} ${err.detail || err.message}`.slice(0, 300) : String((err as Error)?.message ?? err).slice(0, 300));
@@ -73,7 +75,10 @@ const failed = (error: string): Look => ({ ok: null, flaw: null, fix: null, ms: 
 const program = Effect.gen(function* () {
   if (!Number.isFinite(maxUsd) || maxUsd <= 0) return yield* new ScriptError({ message: 'CHECK_COMPARE_MAX_USD must be a number above 0' });
   const { routerModel, agentModel } = yield* AppConfig.pipe(Effect.orDie);
-  const list = cases(yield* readJsonFile<Manifest>('seed/manifest.json'));
+  const all = cases(yield* readJsonFile<Manifest>('seed/manifest.json'));
+  const unknown = only?.filter((id) => !all.some((c) => c.id === id)) ?? [];
+  if (unknown.length) return yield* new ScriptError({ message: `No picture called ${unknown.join(', ')}. Known: ${all.map((c) => c.id).join(', ')}` });
+  const list = only ? all.filter((c) => only.includes(c.id)) : all;
   const most = list.length * (reviewEstimateUsd(routerModel) + checkEstimateUsd(agentModel));
   console.log(`${list.length} pictures, each looked at by ${routerModel} (the critic) and ${agentModel} (the agent's check).`);
   console.log(`At most $${most.toFixed(2)} on Singular; usually about a third of that. Stops at $${maxUsd.toFixed(2)}.`);
@@ -97,7 +102,7 @@ const program = Effect.gen(function* () {
     const what = c.before ? 'an edit of the picture shown second' : 'a new picture';
 
     const critic = singular
-      .chat({ model: routerModel, maxTokens: REVIEW_MAX_TOKENS, temperature: 0, messages: reviewMessages({ asked: c.asked, what, madeUri, beforeUri, beforeIs: c.before ? 'the picture it was made from (before the change)' : null, lang: 'en' }) })
+      .chat({ model: routerModel, maxTokens: REVIEW_MAX_TOKENS, temperature: 0, timeoutMs: REVIEW_TIMEOUT_MS, messages: reviewMessages({ asked: c.asked, what, madeUri, beforeUri, beforeIs: c.before ? 'the picture it was made from (before the change)' : null, lang: 'en' }) })
       .pipe(
         Effect.map((out): Look => {
           const usd = chatCostUsd(routerModel, out.promptTokens, out.completionTokens);
@@ -116,6 +121,9 @@ const program = Effect.gen(function* () {
         model: agentModel,
         maxTokens: CHECK_MAX_TOKENS,
         temperature: 0.2,
+        // The app gives both looks far longer than the 15 s chat default (the critic 60 s, the
+        // check what is left of the turn); Haiku took 9 to 14 s a look on 2026-12-09.
+        timeoutMs: REVIEW_TIMEOUT_MS,
         messages: checkMessages({
           text: c.asked,
           made: { id: c.id, subject: c.id, prompt: c.asked, model: null, what: c.before ? 'an edit of the image shown second' : 'a new image' },

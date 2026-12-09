@@ -1,0 +1,386 @@
+{
+  "run": "2026-12-09",
+  "ranAt": "2026-12-09T12:46:57.202Z",
+  "critic": {
+    "model": "anthropic/claude-haiku-5.5",
+    "looked": 10,
+    "flawed": 2,
+    "usd": 0.00249,
+    "medianMs": 10885
+  },
+  "agent": {
+    "model": "anthropic/claude-sonnet-5.5",
+    "looked": 12,
+    "flawed": 3,
+    "usd": 0.0539,
+    "medianMs": 8896
+  },
+  "spentUsd": 0.0564,
+  "note": "One look each at the same pictures. byEye is what was seen by eye on 2026-12-04 (seed/manifest.json), where there is a note.",
+  "rows": [
+    {
+      "id": "dream-shop-sign",
+      "file": "seed/dream/shop-sign.jpg",
+      "asked": "A small coffee shop on a rainy Istanbul street at dusk, a hand-painted wooden sign above the door that says OPEN LATE, warm light from the window",
+      "byEye": "Dream spells OPEN LATE but adds a stray mark before it, and the chalkboards and shop signs behind are gibberish. FLUX.2 paints the sign cleanly on a generic street. GPT Image 2 paints it cleanly too, adds real Turkish street signs and a readable menu, and puts minarets and the Bosphorus in the background.",
+      "critic": {
+        "ok": false,
+        "flaw": "A stray swirl overlaps the left side of the O in OPEN LATE",
+        "fix": "Remove the decorative swirl overlapping the left edge of the O on the wooden sign so it reads cleanly as OPEN LATE; keep the sign's wording, wood texture, warm light, door, people, street and framing exactly as they are.",
+        "ms": 14022,
+        "tokensIn": 410,
+        "tokensOut": 569,
+        "usd": 0.0003092251302
+      },
+      "agent": {
+        "ok": false,
+        "flaw": "a stray red swirl mark sits before the O in OPEN LATE",
+        "fix": "Remove the red swirl mark to the left of the O on the wooden sign, keeping the lettering OPEN LATE exactly as it is, and everything else unchanged.",
+        "ms": 10253,
+        "tokensIn": 628,
+        "tokensOut": 209,
+        "usd": 0.0031787013384000002
+      }
+    },
+    {
+      "id": "flux-shop-sign",
+      "file": "seed/flux-shop-sign.jpg",
+      "asked": "A small coffee shop on a rainy Istanbul street at dusk, a hand-painted wooden sign above the door that says OPEN LATE, warm light from the window",
+      "byEye": "Dream spells OPEN LATE but adds a stray mark before it, and the chalkboards and shop signs behind are gibberish. FLUX.2 paints the sign cleanly on a generic street. GPT Image 2 paints it cleanly too, adds real Turkish street signs and a readable menu, and puts minarets and the Bosphorus in the background.",
+      "critic": {
+        "ok": true,
+        "flaw": null,
+        "fix": null,
+        "ms": 10885,
+        "tokensIn": 2076,
+        "tokensOut": 84,
+        "usd": 0.00023712009984
+      },
+      "agent": {
+        "ok": true,
+        "flaw": null,
+        "fix": null,
+        "ms": 10308,
+        "tokensIn": 2482,
+        "tokensOut": 302,
+        "usd": 0.007584803193600001
+      }
+    },
+    {
+      "id": "gpt-shop-sign",
+      "file": "seed/gpt-shop-sign.jpg",
+      "asked": "A small coffee shop on a rainy Istanbul street at dusk, a hand-painted wooden sign above the door that says OPEN LATE, warm light from the window",
+      "byEye": "Dream spells OPEN LATE but adds a stray mark before it, and the chalkboards and shop signs behind are gibberish. FLUX.2 paints the sign cleanly on a generic street. GPT Image 2 paints it cleanly too, adds real Turkish street signs and a readable menu, and puts minarets and the Bosphorus in the background.",
+      "critic": {
+        "ok": true,
+        "flaw": null,
+        "fix": null,
+        "ms": 9691,
+        "tokensIn": 2076,
+        "tokensOut": 196,
+        "usd": 0.00029032012223999997
+      },
+      "agent": {
+        "ok": true,
+        "flaw": null,
+        "fix": null,
+        "ms": 11110,
+        "tokensIn": 2484,
+        "tokensOut": 384,
+        "usd": 0.0083676035232
+      }
+    },
+    {
+      "id": "dream-hands",
+      "file": "seed/dream/hands.jpg",
+      "asked": "Close-up of an old man's hands playing a wooden oud, five fingers on each hand clearly visible, soft window light",
+      "byEye": "Dream draws a lute and guitar mix, with a guitar bridge and strings that run past it. FLUX.2 comes closer, with an oud's rosettes and fretless neck, but its strings fade out mid-body. GPT Image 2 draws a real oud: staved bowl back, three rosettes and a bent-back pegbox. None of the three adds extra fingers.",
+      "critic": {
+        "ok": null,
+        "flaw": null,
+        "fix": null,
+        "ms": 0,
+        "tokensIn": 0,
+        "tokensOut": 0,
+        "usd": 0,
+        "error": "timeout The model took too long to answer. (no answer in 15 s)"
+      },
+      "agent": {
+        "ok": null,
+        "flaw": null,
+        "fix": null,
+        "ms": 0,
+        "tokensIn": 0,
+        "tokensOut": 0,
+        "usd": 0,
+        "error": "timeout The model took too long to answer. (no answer in 15 s)"
+      }
+    },
+    {
+      "id": "flux-hands",
+      "file": "seed/flux-hands.jpg",
+      "asked": "Close-up of an old man's hands playing a wooden oud, five fingers on each hand clearly visible, soft window light",
+      "byEye": "Dream draws a lute and guitar mix, with a guitar bridge and strings that run past it. FLUX.2 comes closer, with an oud's rosettes and fretless neck, but its strings fade out mid-body. GPT Image 2 draws a real oud: staved bowl back, three rosettes and a bent-back pegbox. None of the three adds extra fingers.",
+      "critic": {
+        "ok": false,
+        "flaw": "the left hand's fingers are merged into a shapeless mass, not five distinct fingers",
+        "fix": "Redraw the left strumming hand so all five fingers are separate and clearly formed, keeping the mangled-finger fix alone; leave the oud, the right hand, the man's torso and beard, the window light and the framing and everything else unchanged.",
+        "ms": 13567,
+        "tokensIn": 2061,
+        "tokensOut": 472,
+        "usd": 0.00041999517684
+      },
+      "agent": {
+        "ok": false,
+        "flaw": "oud structure wrong; hands show fewer than five clear fingers",
+        "fix": "Redraw both hands with five clearly visible fingers each, the left hand on the neck and the right hand picking, keep the oud, the old man, the window light, the framing and everything else unchanged.",
+        "ms": 10361,
+        "tokensIn": 614,
+        "tokensOut": 216,
+        "usd": 0.0032186013552
+      }
+    },
+    {
+      "id": "gpt-hands",
+      "file": "seed/gpt-hands.jpg",
+      "asked": "Close-up of an old man's hands playing a wooden oud, five fingers on each hand clearly visible, soft window light",
+      "byEye": "Dream draws a lute and guitar mix, with a guitar bridge and strings that run past it. FLUX.2 comes closer, with an oud's rosettes and fretless neck, but its strings fade out mid-body. GPT Image 2 draws a real oud: staved bowl back, three rosettes and a bent-back pegbox. None of the three adds extra fingers.",
+      "critic": {
+        "ok": null,
+        "flaw": null,
+        "fix": null,
+        "ms": 0,
+        "tokensIn": 0,
+        "tokensOut": 0,
+        "usd": 0,
+        "error": "timeout The model took too long to answer. (no answer in 15 s)"
+      },
+      "agent": {
+        "ok": false,
+        "flaw": "neither hand shows five clearly visible fingers; the right hand hides some",
+        "fix": "Show the fretting hand with all five fingers clearly visible and separated on the neck, and the strumming hand with five visible fingers; keep the oud, the man, the window light and everything else unchanged.",
+        "ms": 8290,
+        "tokensIn": 614,
+        "tokensOut": 223,
+        "usd": 0.0032851013832
+      }
+    },
+    {
+      "id": "dream-two-people",
+      "file": "seed/dream/two-people.jpg",
+      "asked": "A red-haired woman in a yellow raincoat handing a blue umbrella to a bald man in a grey suit, both smiling, street photo",
+      "byEye": "All three get every detail in the prompt right. In Dream the two hold an open umbrella together; FLUX.2 and GPT Image 2 show a closed one being handed over. FLUX.2's umbrella is built wrong, and GPT Image 2's is navy rather than bright blue.",
+      "critic": {
+        "ok": null,
+        "flaw": null,
+        "fix": null,
+        "ms": 0,
+        "tokensIn": 0,
+        "tokensOut": 0,
+        "usd": 0,
+        "error": "timeout The model took too long to answer. (no answer in 15 s)"
+      },
+      "agent": {
+        "ok": null,
+        "flaw": null,
+        "fix": null,
+        "ms": 0,
+        "tokensIn": 0,
+        "tokensOut": 0,
+        "usd": 0,
+        "error": "timeout The model took too long to answer. (no answer in 15 s)"
+      }
+    },
+    {
+      "id": "flux-two-people",
+      "file": "seed/flux-two-people.jpg",
+      "asked": "A red-haired woman in a yellow raincoat handing a blue umbrella to a bald man in a grey suit, both smiling, street photo",
+      "byEye": "All three get every detail in the prompt right. In Dream the two hold an open umbrella together; FLUX.2 and GPT Image 2 show a closed one being handed over. FLUX.2's umbrella is built wrong, and GPT Image 2's is navy rather than bright blue.",
+      "critic": {
+        "ok": null,
+        "flaw": null,
+        "fix": null,
+        "ms": 0,
+        "tokensIn": 0,
+        "tokensOut": 0,
+        "usd": 0,
+        "error": "timeout The model took too long to answer. (no answer in 15 s)"
+      },
+      "agent": {
+        "ok": null,
+        "flaw": null,
+        "fix": null,
+        "ms": 0,
+        "tokensIn": 0,
+        "tokensOut": 0,
+        "usd": 0,
+        "error": "timeout The model took too long to answer. (no answer in 15 s)"
+      }
+    },
+    {
+      "id": "gpt-two-people",
+      "file": "seed/gpt-two-people.jpg",
+      "asked": "A red-haired woman in a yellow raincoat handing a blue umbrella to a bald man in a grey suit, both smiling, street photo",
+      "byEye": "All three get every detail in the prompt right. In Dream the two hold an open umbrella together; FLUX.2 and GPT Image 2 show a closed one being handed over. FLUX.2's umbrella is built wrong, and GPT Image 2's is navy rather than bright blue.",
+      "critic": {
+        "ok": null,
+        "flaw": null,
+        "fix": null,
+        "ms": 0,
+        "tokensIn": 0,
+        "tokensOut": 0,
+        "usd": 0,
+        "error": "timeout The model took too long to answer. (no answer in 15 s)"
+      },
+      "agent": {
+        "ok": true,
+        "flaw": null,
+        "fix": null,
+        "ms": 7444,
+        "tokensIn": 620,
+        "tokensOut": 145,
+        "usd": 0.002555501076
+      }
+    },
+    {
+      "id": "chalkboard",
+      "file": "evals/results/wording-2026-12-06/new-chalkboard-old.jpg",
+      "asked": "A cafe chalkboard on the pavement that says Soup of the day and under it Lentil 4.50",
+      "critic": {
+        "ok": true,
+        "flaw": null,
+        "fix": null,
+        "ms": 9799,
+        "tokensIn": 1275,
+        "tokensOut": 85,
+        "usd": 0.000161500068
+      },
+      "agent": {
+        "ok": true,
+        "flaw": null,
+        "fix": null,
+        "ms": 6664,
+        "tokensIn": 608,
+        "tokensOut": 135,
+        "usd": 0.0024377010264000003
+      }
+    },
+    {
+      "id": "apples-pears-old",
+      "file": "evals/results/wording-2026-12-06/new-apples-pears-old.jpg",
+      "asked": "Three red apples on the left and two green pears on the right, on a white table",
+      "critic": {
+        "ok": true,
+        "flaw": null,
+        "fix": null,
+        "ms": 13587,
+        "tokensIn": 1459,
+        "tokensOut": 168,
+        "usd": 0.00021840509196
+      },
+      "agent": {
+        "ok": true,
+        "flaw": null,
+        "fix": null,
+        "ms": 7360,
+        "tokensIn": 608,
+        "tokensOut": 125,
+        "usd": 0.0023427009864
+      }
+    },
+    {
+      "id": "apples-pears-new",
+      "file": "evals/results/wording-2026-12-06/new-apples-pears-new.jpg",
+      "asked": "Three red apples on the left and two green pears on the right, on a white table",
+      "critic": {
+        "ok": true,
+        "flaw": null,
+        "fix": null,
+        "ms": 9407,
+        "tokensIn": 1459,
+        "tokensOut": 75,
+        "usd": 0.00017423007335999998
+      },
+      "agent": {
+        "ok": true,
+        "flaw": null,
+        "fix": null,
+        "ms": 8896,
+        "tokensIn": 1831,
+        "tokensOut": 367,
+        "usd": 0.0069654029327999994
+      }
+    },
+    {
+      "id": "empty-street",
+      "file": "evals/results/wording-2026-12-06/new-empty-street-old.jpg",
+      "asked": "A narrow old town street at noon with no cars and no people",
+      "critic": {
+        "ok": true,
+        "flaw": null,
+        "fix": null,
+        "ms": 9912,
+        "tokensIn": 1455,
+        "tokensOut": 23,
+        "usd": 0.00014915006279999998
+      },
+      "agent": {
+        "ok": true,
+        "flaw": null,
+        "fix": null,
+        "ms": 6325,
+        "tokensIn": 600,
+        "tokensOut": 116,
+        "usd": 0.0022420009439999998
+      }
+    },
+    {
+      "id": "edit-hat",
+      "file": "evals/results/wording-2026-12-06/edit-two-people-hat-new.jpg",
+      "before": "seed/dream/two-people.jpg",
+      "asked": "give the man a black hat",
+      "critic": {
+        "ok": true,
+        "flaw": null,
+        "fix": null,
+        "ms": 8951,
+        "tokensIn": 1844,
+        "tokensOut": 81,
+        "usd": 0.00021365508996
+      },
+      "agent": {
+        "ok": true,
+        "flaw": null,
+        "fix": null,
+        "ms": 8308,
+        "tokensIn": 603,
+        "tokensOut": 128,
+        "usd": 0.0023617009944000003
+      }
+    },
+    {
+      "id": "edit-door",
+      "file": "evals/results/wording-2026-12-06/edit-shop-door-new.jpg",
+      "before": "seed/dream/shop-sign.jpg",
+      "asked": "paint the door red",
+      "critic": {
+        "ok": true,
+        "flaw": null,
+        "fix": null,
+        "ms": 13453,
+        "tokensIn": 1842,
+        "tokensOut": 295,
+        "usd": 0.00031511513268
+      },
+      "agent": {
+        "ok": true,
+        "flaw": null,
+        "fix": null,
+        "ms": 11678,
+        "tokensIn": 2184,
+        "tokensOut": 548,
+        "usd": 0.009355603939199998
+      }
+    }
+  ]
+}
