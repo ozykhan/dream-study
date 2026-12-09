@@ -1,3 +1,4 @@
+import type { ReferenceRole } from '@dream-study/contract/boards';
 import type { RenderProvider } from '@dream-study/contract/models';
 import type { ChatAction } from '@dream-study/contract/bodies';
 import type { Marks, Region } from '@dream-study/contract/marks';
@@ -181,6 +182,8 @@ export const boardPins = pgTable(
     imageId: text('image_id'),
     /** A PinTag for images, `note` for notes. */
     tag: text('tag').notNull(),
+    /** Images: a PinSubject (product, character, place) that new images keep, or null when the pin lends only its look. */
+    subject: text('subject'),
     caption: text('caption'),
     /** A caption the visitor wrote, which the reading never replaces. */
     captionByVisitor: boolean('caption_by_visitor').notNull().default(false),
@@ -336,6 +339,13 @@ export type MeshMeta = {
   receipt?: { nodeId: string; outputHash: string; signature: string; startedAt: string; completedAt: string; verified: boolean; trusted: boolean };
 };
 
+/**
+ * A reference image of a new image: the stored image sent to the model with the prompt, the role it
+ * plays there (a ReferenceRole: a subject to keep, a part of the look to take, the route the thread
+ * follows), and a few words on what it is, for the page and the trace.
+ */
+export type Reference = { imageId: string; role: ReferenceRole; label?: string | null };
+
 export type CreationMeta = {
   size?: string;
   croppedFrom?: string;
@@ -361,6 +371,8 @@ export type CreationMeta = {
   regionInfo?: { crop: string; segmented: number; fallbacks: number; segmentUsd: number };
   /** Darkroom images: the job on the mesh. */
   mesh?: MeshMeta;
+  /** A new image drawn from reference images: before it runs, the ones asked for; after, the ones sent, in order ("image 1" first). */
+  refs?: Reference[];
   [key: string]: unknown;
 };
 

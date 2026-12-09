@@ -4,6 +4,7 @@ import { query } from './db';
 import { creations, type Creation } from './db/schema';
 import { imageUrls } from './images';
 import { reasonIn } from './lang';
+import { referenceNote } from './references';
 import { anyModel, formatUsd, type AnyModelId } from '@dream-study/contract/models';
 import type { CreationView, DarkroomInfo } from '@dream-study/contract/views';
 import { getStyle } from '@dream-study/contract/styles';
@@ -67,6 +68,13 @@ export const creationView = Effect.fn('creationView')(function* (c: Creation, vi
   if (region && info && info.fallbacks > 0) notes.push(`Could not pick out the ${region.object ?? 'object'}, so a circle around the point was used`);
   const queuedMs = typeof c.meta?.queuedMs === 'number' ? c.meta.queuedMs : 0;
   if (queuedMs >= QUEUE_NOTE_MS) notes.push(`fal took ${Math.round(queuedMs / 1000)} s to start on it`);
+  // A new image drawn from references: until it runs, the ones asked for; from then on, the ones sent.
+  const refs = !c.sourceImageId && Array.isArray(c.meta?.refs) ? c.meta.refs : [];
+  const references = refs.flatMap((r) => {
+    const u = imageUrls(r.imageId);
+    return u ? [{ ...u, role: r.role, label: r.label ?? null }] : [];
+  });
+  if (references.length > 0 && c.status !== 'routing') notes.push(referenceNote(refs, c.model));
   return {
     id: c.id,
     kind: c.kind,
@@ -99,6 +107,7 @@ export const creationView = Effect.fn('creationView')(function* (c: Creation, vi
     waiting: c.status === 'running' && c.meta?.queued === true,
     darkroom: darkroomInfo(c),
     named: namedIn(c.meta?.signals),
+    references: references.length > 0 ? references : null,
   } satisfies CreationView;
 });
 

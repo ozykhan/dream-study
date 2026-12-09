@@ -197,6 +197,7 @@ export const BoardsHandlers = HttpApiBuilder.group(Api, 'boards', (handlers) =>
             const board = yield* ownBoard(params.id);
             const pin = yield* pinOn(board, params.pin);
             if (payload.tag !== undefined && pin.creationId) return yield* refuse(400, 'invalid', 'An image made here keeps its Generated tag.');
+            if (payload.subject !== undefined && pin.kind !== 'image') return yield* refuse(400, 'invalid', 'Only an image can be a product, a character or a place.');
             if (payload.hero) {
               yield* query((db) => db.update(boardPins).set({ hero: false }).where(and(eq(boardPins.boardId, board.id), ne(boardPins.id, pin.id))));
             }
@@ -209,6 +210,8 @@ export const BoardsHandlers = HttpApiBuilder.group(Api, 'boards', (handlers) =>
                   ...(payload.caption !== undefined && pin.kind === 'image' ? { caption: payload.caption || null, captionByVisitor: !!payload.caption } : {}),
                   ...(payload.caption !== undefined && pin.kind === 'note' && payload.caption ? { note: payload.caption } : {}),
                   ...(payload.tag !== undefined ? { tag: payload.tag } : {}),
+                  // What the image shows for new images to keep; null when it lends only its look.
+                  ...(payload.subject !== undefined ? { subject: payload.subject } : {}),
                 })
                 .where(eq(boardPins.id, pin.id)),
             );

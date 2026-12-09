@@ -94,13 +94,18 @@ export function decodeDataUri(uri: string): Buffer | null {
   return head.endsWith(';base64') ? Buffer.from(data, 'base64') : Buffer.from(decodeURIComponent(data), 'latin1');
 }
 
-/** What each edit model takes: FLUX.2 an exact size, Nano Banana 2 an aspect ratio at 1K. */
-export function buildEditInput(modelId: EditModelId, args: { prompt: string; imageUri: string; aspect: AspectId }): Record<string, unknown> {
+/**
+ * What each edit model takes: FLUX.2 an exact size, Nano Banana 2 an aspect ratio at 1K. `moreUris`
+ * go after the first image, in order: a new image drawn from references sends them all, and the
+ * prompt names them "image 1", "image 2" by that order.
+ */
+export function buildEditInput(modelId: EditModelId, args: { prompt: string; imageUri: string; moreUris?: readonly string[]; aspect: AspectId }): Record<string, unknown> {
+  const image_urls = [args.imageUri, ...(args.moreUris ?? [])];
   if (modelId === 'flux-2-edit') {
     const plan = planSize(IMAGE_MODELS['flux-2-dev'], args.aspect);
     return {
       prompt: args.prompt,
-      image_urls: [args.imageUri],
+      image_urls,
       image_size: { width: plan.width, height: plan.height },
       num_images: 1,
       output_format: 'jpeg',
@@ -110,7 +115,7 @@ export function buildEditInput(modelId: EditModelId, args: { prompt: string; ima
   }
   return {
     prompt: args.prompt,
-    image_urls: [args.imageUri],
+    image_urls,
     aspect_ratio: args.aspect,
     resolution: '1K',
     num_images: 1,
@@ -190,7 +195,7 @@ export type FalRunArgs = {
 };
 type FalAnswer = { images?: Array<{ url?: string }>; masks?: Array<{ url?: string }>; image?: { url?: string }; has_nsfw_concepts?: boolean[]; description?: string };
 export type ImageArgs = { model: ImageModelId; prompt: string; width: number; height: number; timeoutMs?: number; pollMs?: number; onStart?: OnStart };
-export type EditArgs = { model: EditModelId; prompt: string; imageUri: string; aspect: AspectId; timeoutMs?: number; pollMs?: number; onStart?: OnStart };
+export type EditArgs = { model: EditModelId; prompt: string; imageUri: string; /** Reference images after the first, in order. */ moreUris?: readonly string[]; aspect: AspectId; timeoutMs?: number; pollMs?: number; onStart?: OnStart };
 export type MaskEditArgs = { model: MaskModelId; prompt: string; imageUri: string; maskUri: string; width: number; height: number; timeoutMs?: number };
 export type SegmentArgs = { imageUri: string; x: number; y: number; object: string; timeoutMs?: number };
 
@@ -216,7 +221,7 @@ export class Fal extends Context.Service<
     run(args: FalRunArgs): Effect.Effect<FalResult, FalError>;
     /** One image from a prompt on the given model, at a size from its list. */
     generateImage(args: ImageArgs): Effect.Effect<FalResult, FalError>;
-    /** One photo edit on the given model. */
+    /** One photo edit on the given model, or a new image drawn from several reference images. */
     editImage(args: EditArgs): Effect.Effect<FalResult, FalError>;
     /** One edit of a masked area: the result has the crop's size. */
     maskEdit(args: MaskEditArgs): Effect.Effect<FalResult, FalError>;

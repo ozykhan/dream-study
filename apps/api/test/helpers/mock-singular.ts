@@ -88,7 +88,7 @@ function mockSubject(text: string): string {
  * Removals: a marked message that says remove, erase or delete, and a redo of an image described
  * as "a removal", answer "erase": true; [agent-no-erase] leaves it out.
  */
-export function fakeAgent(content: string): string {
+export function fakeAgent(content: string, system = ''): string {
   let text = content.match(/New message:\n<<<\n([\s\S]*?)\n>>>/)?.[1] ?? content;
   const results = content.match(/^Web search results for "[^"]*"[^\n]*\n<<<\n([\s\S]*?)\n>>>/m)?.[1] ?? null;
   const canSearch = /^Web search: available/m.test(content);
@@ -228,10 +228,15 @@ export function fakeAgent(content: string): string {
     });
   }
   const editWords = /^(make|add|turn|change|give|remove|put|now make|zoom|swap)\b/i;
-  const wantsSet = forcedSet || /\b(directions|routes|options|takes|concepts|frames)\b/.test(lower);
+  const wantsSet = forcedSet || /\b(directions|routes|options|takes|concepts|frames)\b/.test(lower) || /^(?:two|three|four)\s+posters\b/.test(lower);
+  // [agent-ref] draws a new image from the photo sent, or the clicked or latest image, as a product
+  // ([agent-ref-look]: for its look only), as rule 17 tells the real agent when it may.
+  const canReference = /^17\. References:/m.test(system);
+  const refId = canReference && text.includes('[agent-ref') ? (photo ? 'photo' : (clicked ?? latest)) : null;
+  const reference = refId ? { id: refId, role: text.includes('[agent-ref-look]') ? 'look' : 'product' } : null;
   // What a set would change, when it is takes of a change: the photo, or the clicked or latest image.
   const changes = pendingPhoto ?? (!photo && !openSet && (clicked || latest) && editWords.test(text.trim()) ? (clicked ?? latest) : null);
-  if (wantsSet && !marked && (photo || changes)) {
+  if (wantsSet && !marked && !reference && (photo || changes)) {
     const words = text.replace(/\[[^\]]+\]/g, '').replace(/,?\s*(?:in )?(?:two|three|four|a few)? ?takes\b/i, '').trim();
     const tags = text.match(/\[[^\]]+\]/g)?.filter((m) => !m.startsWith('[agent-') && !/^\[(two|four)\]$/.test(m)).join(' ') ?? '';
     const count = /\btwo\b|\b2\b/.test(lower) ? 2 : /\bfour\b|\b4\b/.test(lower) ? 4 : 3;
@@ -254,7 +259,7 @@ export function fakeAgent(content: string): string {
   if (pendingPhoto) {
     return answer('edit', { prompt: `${text.replace(/\[[^\]]+\]/g, '').trim()}, keep everything else the same`, target: pendingPhoto, suggestions, subject: '' });
   }
-  if ((!photo || offers) && (wantsSet || offers)) {
+  if ((!photo || offers || reference) && (wantsSet || offers)) {
     const brief = text
       .replace(/\[[^\]]+\]/g, '')
       .replace(/^(?:give me |show me |explore )?(?:two|three|four|a few|some|\d)?\s*(?:more\s+)?(?:directions|routes|options|takes|concepts|frames)\s*(?:for|on|of)?\s*/i, '')
@@ -289,6 +294,8 @@ export function fakeAgent(content: string): string {
         ...(text.includes('[agent-no-spec]') ? {} : { spec: { palette: boardCodes ?? r.palette, light: r.light, composition: r.layout, type } }),
       })),
       ...(text.includes('[agent-no-pick]') ? {} : { recommended: 2, why: `${routes[1].name} reads fastest for this brief.` }),
+      ...(reference ? { reference } : {}),
+      ...(photoShown ? { photo: 'an amber bottle' } : {}),
     });
   }
   // The routes of the latest set by name: a message that is just one of the names answers "Which one should change?".
@@ -302,7 +309,7 @@ export function fakeAgent(content: string): string {
     const nth = /\bfirst\b/.test(lower) ? 0 : /\bsecond\b/.test(lower) ? 1 : /\bthird\b/.test(lower) ? 2 : -1;
     return answer('edit', { prompt: `${text.replace(/\[[^\]]+\]/g, '').trim()}, keep everything else the same`, target: nth >= 0 ? (setIds[nth] ?? null) : null, suggestions, subject: '' });
   }
-  if (photo || ((clicked || latest) && editWords.test(text.trim()))) {
+  if (!reference && (photo || ((clicked || latest) && editWords.test(text.trim())))) {
     return answer('edit', {
       prompt: `${text.replace(/\[[^\]]+\]/g, '').trim()}, keep everything else the same${text.match(/\[[^\]]+\]/g)?.join(' ') ?? ''}`,
       target: text.includes('[agent-stranger]') ? 'someone-elses-image' : (clicked ?? latest),
@@ -339,6 +346,7 @@ export function fakeAgent(content: string): string {
       : (boardBits?.said ?? ''),
     suggestions,
     subject: mockSubject(words),
+    ...(reference ? { reference, ...(photoShown ? { photo: 'an amber bottle' } : {}) } : {}),
     ...(searchFor ? { search: searchFor } : {}),
     ...(text.includes('[agent-many]') ? { count: 4, prompts: [words, words, words, words] } : {}),
   });
@@ -416,12 +424,14 @@ export function defaultChat(body: Record<string, unknown>): Reply {
   if (checking) {
     content = fakeCheck(system, prompt);
   } else if (system.includes('You are the image agent')) {
-    content = fakeAgent(prompt);
+    content = fakeAgent(prompt, system);
   } else if (system.includes('You read reference images')) {
     // A reference on a moodboard: [unsafe] in the visitor's line marks it unsafe, [read-garbage] answers prose.
     content = prompt.includes('[read-garbage]')
       ? 'What a moody picture!'
-      : JSON.stringify({ caption: 'Warm amber lamp light cutting through cold navy fog', tag: 'lighting', safe: !prompt.includes('[unsafe]') });
+      : prompt.includes('[read-product]')
+        ? JSON.stringify({ caption: 'Squat amber glass bottle with a cream paper label', tag: 'color', subject: 'product', safe: true })
+        : JSON.stringify({ caption: 'Warm amber lamp light cutting through cold navy fog', tag: 'lighting', subject: 'none', safe: !prompt.includes('[unsafe]') });
   } else if (system.includes('You read the writing in images')) {
     content = JSON.stringify({ text: ['MOCK TEXT'] });
   } else if (system.includes('You check an AI-made picture')) {

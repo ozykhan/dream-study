@@ -13,6 +13,46 @@ export type ReferenceTag = (typeof REFERENCE_TAGS)[number];
 export const isPinTag = (t: string): t is PinTag => (PIN_TAGS as ReadonlyArray<string>).includes(t);
 export const isReferenceTag = (t: string): t is ReferenceTag => (REFERENCE_TAGS as ReadonlyArray<string>).includes(t);
 
+/**
+ * What an image pin shows that new images should show again: a product, a character or a place.
+ * It sits next to the look tag: a pin with a subject goes to the image model to be kept as it is,
+ * one without lends only its look (its tag says which part of it).
+ */
+export const PIN_SUBJECTS = ['product', 'character', 'place'] as const;
+export type PinSubject = (typeof PIN_SUBJECTS)[number];
+export const isPinSubject = (t: string): t is PinSubject => (PIN_SUBJECTS as ReadonlyArray<string>).includes(t);
+
+export const SUBJECT_LABELS: Record<PinSubject, string> = { product: 'Product', character: 'Character', place: 'Place' };
+
+/**
+ * The role a reference image plays when it goes to the image model with a prompt: a subject to
+ * keep, a part of the look to take (a reference's tag), `look` for an image made here, `series`
+ * for the image of the route the thread follows.
+ */
+export const REFERENCE_ROLES = [...PIN_SUBJECTS, 'lighting', 'texture', 'color', 'composition', 'mood', 'look', 'series'] as const;
+export type ReferenceRole = (typeof REFERENCE_ROLES)[number];
+export const isReferenceRole = (t: string): t is ReferenceRole => (REFERENCE_ROLES as ReadonlyArray<string>).includes(t);
+
+/** A role as the page names it, under a reference's thumbnail. */
+export const ROLE_LABELS: Record<ReferenceRole, string> = {
+  product: 'Product',
+  character: 'Character',
+  place: 'Place',
+  lighting: 'Light',
+  texture: 'Texture',
+  color: 'Colour',
+  composition: 'Composition',
+  mood: 'Mood',
+  look: 'Look',
+  series: 'Route',
+};
+
+/** The role a board pin plays as a reference: its subject when it has one, else its look tag (`look` for an image made here). */
+export function pinRole(tag: string, subject: string | null | undefined): ReferenceRole {
+  if (subject && isPinSubject(subject)) return subject;
+  return isReferenceTag(tag) ? tag : 'look';
+}
+
 /** The filter tabs on a board, in order: one per tag, then the notes. */
 export const TAG_LABELS: Record<PinTag | 'note', string> = {
   generated: 'Generated',

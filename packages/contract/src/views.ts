@@ -108,6 +108,12 @@ export const CreationView = Schema.Struct({
   darkroom: Schema.optional(Schema.NullOr(DarkroomInfo)),
   /** Fictional characters and brands the prompt names, as the classifier read it: the image is made, with a note to check the rights. Optional, for older backends. */
   named: Schema.optional(Schema.Array(Schema.String)),
+  /**
+   * A new image drawn from reference images: the pictures the model got with the prompt, in the order
+   * sent ("image 1" first), each with its role (a ReferenceRole in boards.ts, such as `product` or
+   * `lighting`) and a few words on what it is. Optional, for older backends.
+   */
+  references: Schema.optional(Schema.NullOr(Schema.Array(Schema.Struct({ url: Schema.String, thumbUrl: Schema.String, role: Schema.String, label: Schema.NullOr(Schema.String) })))),
 });
 export type CreationView = typeof CreationView.Type;
 
@@ -200,6 +206,10 @@ export const BoardPinView = Schema.Struct({
   meta: Schema.NullOr(Schema.String),
   /** A reference the agent is still reading. */
   reading: Schema.Boolean,
+  /** Images: what it shows that new images keep (a PinSubject in boards.ts: product, character or place), or null when it lends only its look. Optional, for older backends. */
+  subject: Schema.optional(Schema.NullOr(Schema.String)),
+  /** Images: one of the few that go to the image model, as references, with each new image in a thread that uses the board. Optional, for older backends. */
+  reference: Schema.optional(Schema.Boolean),
   createdAt: Schema.String,
 });
 export type BoardPinView = typeof BoardPinView.Type;
@@ -240,7 +250,13 @@ export const BoardView = Schema.Struct({
 export type BoardView = typeof BoardView.Type;
 
 /** The board a thread uses, as Create shows it. */
-export const ChatBoard = Schema.Struct({ id: Schema.String, name: Schema.String, palette: Schema.Array(Schema.String) });
+export const ChatBoard = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  palette: Schema.Array(Schema.String),
+  /** How many of the board's images go to the image model with each new image. Optional, for older backends. */
+  references: Schema.optional(Schema.Number),
+});
 export type ChatBoard = typeof ChatBoard.Type;
 
 export const ProviderBudget = Schema.Struct({

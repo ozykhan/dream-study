@@ -2659,6 +2659,56 @@ html[data-rail-closed] .rail {
 .turn-error {
   color: var(--danger);
 }
+/* The images a new image was drawn from, small, each with its role under it. */
+.refs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.refs-label {
+  font-size: 12.5px;
+  color: var(--faint);
+}
+.refs-label:empty {
+  display: none;
+}
+.refs-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ref {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px 2px 2px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 16px;
+}
+.ref:hover {
+  color: var(--text);
+  text-decoration: none;
+  border-color: var(--dim);
+}
+.ref img {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  object-fit: cover;
+  display: block;
+}
+.turn-set > .refs {
+  margin-top: 4px;
+}
 /* The prompt names a character or a brand: made anyway, with a line to check the rights. */
 .turn-named {
   color: var(--muted);
@@ -4152,6 +4202,26 @@ html[data-rail-closed] .rail {
   height: auto;
   display: block;
 }
+/* The badges on a pin's image: the hero anchor, and whether it goes with new images as a reference. */
+.pin-badges {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 70px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px;
+  pointer-events: none;
+}
+.pin-badges .pin-badge {
+  position: static;
+  pointer-events: auto;
+}
+.pin-badge-ref {
+  border-color: rgb(108 60 233 / 0.55);
+  color: var(--accent-text);
+}
 .pin-badge {
   position: absolute;
   top: 10px;
@@ -4261,6 +4331,43 @@ html[data-rail-closed] .rail {
 .pin-tag {
   background: var(--surface-3);
   color: var(--muted);
+}
+.pin-chips {
+  display: inline-flex;
+  gap: 6px;
+  min-width: 0;
+}
+.pin-subject {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+/* The pin menu's choice of what new images take from it. */
+.menu-group {
+  display: grid;
+  gap: 2px;
+  padding: 6px 0;
+  margin: 2px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.menu-group-label {
+  padding: 2px 9px 4px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--faint);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.menu-item.is-on {
+  color: var(--accent-text);
+}
+.menu-item.is-on svg {
+  color: var(--accent-text);
+}
+.menu-icon-blank {
+  width: 14px;
+  height: 14px;
+  flex: none;
 }
 .pin-meta {
   min-width: 0;

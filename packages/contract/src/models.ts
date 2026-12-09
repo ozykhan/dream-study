@@ -204,6 +204,26 @@ export const MASK_MODELS: Record<MaskModelId, MaskModel> = {
 /** Picks out the object under a tapped point, so the edit covers that thing and not a circle. Source: fal.ai/models/fal-ai/sam-3/image (read 2026-12-05). */
 export const SEGMENT_MODEL = { label: 'SAM 3', maker: 'Meta', endpoint: 'fal-ai/sam-3/image', pricePerCallUsd: 0.005 } as const;
 
+/**
+ * A new image can be drawn from reference images (a board's pictures, the route a thread follows,
+ * an image the visitor names): the prompt and up to this many images go to an edit model, which
+ * makes a new picture from them. FLUX.2 [dev] edit reads four images at most ("A maximum of 4 images
+ * are allowed", fal.ai/models/fal-ai/flux-2/edit, read 2026-12-09); three leaves the prompt room to
+ * name each one, as ViMax's reference picker keeps to a few.
+ */
+export const MAX_REFERENCES = 3;
+
+/**
+ * What a new image drawn from `refs` reference images costs on an edit model. FLUX.2 [dev] edit bills
+ * $0.012 per megapixel in and out and resizes every input to 1 MP ("Requests cost $0.012 per megapixel
+ * of input and output. Input images will be resized to 1MP.", read 2026-12-09), so each reference adds
+ * $0.012 to the $0.012 of the image out. Nano Banana 2 costs $0.08 an image at 1K whatever goes in.
+ */
+export function referencedPriceUsd(model: EditModelId, refs: number): number {
+  if (model === 'flux-2-edit') return Number((0.012 * (Math.max(1, refs) + 1)).toFixed(4));
+  return EDIT_MODELS[model].pricePerImageUsd;
+}
+
 export const FAST_MODEL: ImageModelId = 'flux-2-dev';
 export const BEST_MODEL: ImageModelId = 'gpt-image-2';
 export const FAST_EDIT_MODEL: EditModelId = 'flux-2-edit';

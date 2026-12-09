@@ -53,6 +53,7 @@ Check what the visitor would notice first:
 - objects drawn with the wrong structure, such as a musical instrument, a bicycle, a clock or a chess board
 - anything the message asks for that is missing or wrong, such as a number of things, a colour or where something is
 For an edit, the image it was made from is shown too: check that the change asked for happened, and that nothing changed that should have stayed, such as a face, the pose or the framing.
+For a new image drawn from a reference, that reference is shown too: check that the product, character or place it shows looks the same, such as its shape, label, colours or face, and ignore its framing and background.
 Ignore taste and style, and small details nobody would notice. Say only what you can see.
 
 Reply with one JSON object and nothing else:
@@ -79,9 +80,11 @@ export type CheckContext = {
   made: { id: string; subject: string; prompt: string; model: string | null; what: string };
   /** The agent's reply from before it saw the image, or "". */
   firstReply: string;
-  /** The made image, and the one it was made from for an edit, as data URIs. */
+  /** The made image, and the one it was made from for an edit (or the reference it was drawn from), as data URIs. */
   madeUri: string;
   beforeUri: string | null;
+  /** What the second image is when it is not the image before an edit: "the reference it was drawn from (image 1, the product)". */
+  beforeIs?: string | null;
   /** A fix is made when this check names one. */
   fix: boolean;
   /** The image is an edit of a marked area, so a fix draws that area again. */
@@ -100,7 +103,7 @@ export function checkMessages(ctx: CheckContext): ChatMessage[] {
     `Your first reply, from before you saw it: ${ctx.firstReply ? `"${clip(squash(ctx.firstReply), 300)}"` : 'none'}`,
     '',
     ctx.beforeUri
-      ? 'The attached images are, in order: 1. the image you made; 2. the image it was made from (before the change).'
+      ? `The attached images are, in order: 1. the image you made; 2. ${ctx.beforeIs ?? 'the image it was made from (before the change)'}.`
       : 'The attached image is the image you made.',
   ].join('\n');
   return [

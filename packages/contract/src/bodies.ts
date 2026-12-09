@@ -3,7 +3,7 @@
 
 import { Effect, Schema, SchemaGetter } from 'effect';
 import { isAspect, type AspectId } from './aspect';
-import { BOARD_DESCRIPTION_MAX, BOARD_NAME_MAX, CAPTION_MAX, isReferenceTag, NOTE_MAX, type ReferenceTag } from './boards';
+import { BOARD_DESCRIPTION_MAX, BOARD_NAME_MAX, CAPTION_MAX, isPinSubject, isReferenceTag, NOTE_MAX, type PinSubject, type ReferenceTag } from './boards';
 import { isDarkroomAspect } from './darkroom';
 import { Marks } from './marks';
 import { isStyleId } from './styles';
@@ -121,11 +121,12 @@ export const PinBody = Schema.Struct({
   ),
 });
 
-/** A change to a pin: make it the hero (or not), or rewrite its caption or tag. */
+/** A change to a pin: make it the hero (or not), rewrite its caption or tag, or say what it shows (null: only its look). */
 export const PinPatchBody = Schema.Struct({
   hero: Schema.optional(Schema.Boolean),
   caption: Schema.optional(Trimmed.check(Schema.isMaxLength(CAPTION_MAX, { message: `Keep the caption under ${CAPTION_MAX} characters.` }))),
   tag: Schema.optional(Schema.String.pipe(Schema.refine((t: string): t is ReferenceTag => isReferenceTag(t), { message: 'Unknown tag.' }))),
+  subject: Schema.optional(Schema.NullOr(Schema.String.pipe(Schema.refine((t: string): t is PinSubject => isPinSubject(t), { message: 'Unknown role.' })))),
 });
 
 /** The board a thread on Create uses (null for none). `thread` is a ChatView's `thread`, as text; the current thread when missing. */

@@ -326,7 +326,11 @@ describe('boards on Create', () => {
     assert.match(c.prompt, /palette/);
     // The agent wrote the colours as words; FLUX.2 gets the board's codes next to them, added after routing.
     assert.doesNotMatch(c.prompt, /color #/);
-    assert.equal(c.model.id, 'flux-2-dev');
+    // The board's image goes to the model with the prompt: a new image on FLUX.2 [dev] edit, shaped as for FLUX.2.
+    assert.equal(c.model.id, 'flux-2-edit');
+    assert.equal(c.references.length, 1);
+    assert.equal(c.references[0].role, 'look');
+    assert.match(c.finalPrompt, /^Image 1 sets the look: its rendering style, palette and light, not its subject\. Make a new picture: /);
     assert.match(c.finalPrompt, /\(color #[0-9a-f]{6}\)/);
     const codes = (await getBoard(id)).json.board.palette as string[];
     assert.ok([...c.finalPrompt.matchAll(/\(color (#[0-9a-f]{6})\)/g)].every((m) => codes.includes(m[1])));
@@ -410,9 +414,13 @@ describe('board helpers', () => {
   });
 
   it('a reading is checked before it is kept', () => {
-    assert.deepEqual(parseReading('{"caption": "Soft fog — pale light", "tag": "lighting", "safe": true}'), { caption: 'Soft fog, pale light', tag: 'lighting', safe: true });
-    assert.deepEqual(parseReading('{"caption": "x", "tag": "weird"}'), { caption: null, tag: 'mood', safe: true });
-    assert.deepEqual(parseReading('no json here'), { caption: null, tag: 'mood', safe: true });
+    assert.deepEqual(parseReading('{"caption": "Soft fog — pale light", "tag": "lighting", "safe": true}'), { caption: 'Soft fog, pale light', tag: 'lighting', subject: null, safe: true });
+    assert.deepEqual(parseReading('{"caption": "x", "tag": "weird"}'), { caption: null, tag: 'mood', subject: null, safe: true });
+    assert.deepEqual(parseReading('no json here'), { caption: null, tag: 'mood', subject: null, safe: true });
+    // What it shows, when it is a product, a character or a place; anything else lends only its look.
+    assert.equal(parseReading('{"caption": "A bottle", "tag": "color", "subject": "Product"}').subject, 'product');
+    assert.equal(parseReading('{"caption": "A wall", "tag": "texture", "subject": "none"}').subject, null);
+    assert.equal(parseReading('{"caption": "A wall", "tag": "texture", "subject": "logo"}').subject, null);
     assert.equal(parseReading('{"caption": "Nice", "safe": false}').safe, false);
   });
 });

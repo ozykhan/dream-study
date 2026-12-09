@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { Effect } from 'effect';
 import sharp from 'sharp';
 import { accessToken } from '../src/access';
-import { AGENT_DEADLINE_MS, AGENT_MAX_TOKENS, AGENT_TIMEOUT_MS, agentEstimateUsd, agentMessages, agentSystemPrompt, alternativeFromReply, answersQuestion, briefOfSet, cleanDirections, cleanHex, cleanSpec, cleanSubject, fallbackPlan, LIVE_RENDER_WAIT_MS, MAX_DIRECTIONS, MAX_STEPS, oneOfOffered, parseAgentAnswer, planFromAnswer, readsAsChange, RENDER_WAIT_MS, renderWaitMs, setAskedFor, stepTimeoutMs, styleNamedIn, type AgentContext, type AgentImage } from '../src/agent';
+import { AGENT_DEADLINE_MS, AGENT_MAX_TOKENS, referenceAsk, AGENT_TIMEOUT_MS, agentEstimateUsd, agentMessages, agentSystemPrompt, alternativeFromReply, answersQuestion, briefOfSet, cleanDirections, cleanHex, cleanSpec, cleanSubject, fallbackPlan, LIVE_RENDER_WAIT_MS, MAX_DIRECTIONS, MAX_STEPS, oneOfOffered, parseAgentAnswer, planFromAnswer, readsAsChange, RENDER_WAIT_MS, renderWaitMs, setAskedFor, stepTimeoutMs, styleNamedIn, type AgentContext, type AgentImage } from '../src/agent';
 import { CHECK_MAX_TOKENS, checkEstimateUsd, checkSystemPrompt, parseCheck } from '../src/check';
 import { DEFAULT_LIVE_DEADLINE_MS } from '../src/config';
 import { STALE_TURN_MS } from '../src/startup';
@@ -13,9 +13,12 @@ import { scoreText } from '../src/evals';
 import { buildEditInput, buildImageInput, classifyFal, decodeDataUri, toDataUri } from '../src/fal';
 import { answerLang, langOf, messageLang, reasonIn, threadLang } from '../src/lang';
 import { editSourceUri, prepareImage, sniffImageType } from '../src/images';
-import { chatCostUsd, formatSeconds, formatUsd, IMAGE_MODELS } from '@dream-study/contract/models';
+import { chatCostUsd, formatSeconds, formatUsd, IMAGE_MODELS, MAX_REFERENCES, referencedPriceUsd } from '@dream-study/contract/models';
+import { pinRole } from '@dream-study/contract/boards';
+import { estimateFor } from '../src/actions';
+import { differenceHash, hashDistance, NEAR_BITS, referenceNote } from '../src/references';
 import { decide, mergeSignals, namedThings, objectName, parseClassifierAnswer, ROUTER_SYSTEM_PROMPT, ruleSignals } from '../src/router';
-import { promptForModel, reimagineEditPrompt, withHexCodes } from '../src/prompts';
+import { promptForModel, referencedPrompt, reimagineEditPrompt, roleLines, withHexCodes } from '../src/prompts';
 import { REWRITE_RULES, shapeLine } from '../src/enhance';
 import { namedNote } from '@dream-study/contract/format';
 import { checkPromptRules } from '../src/safety';
@@ -1107,5 +1110,119 @@ describe('the visitor\'s language', () => {
       'Model sizin seçiminiz. Otomatik olsa FLUX.2 [dev] kullanılırdı (ayrıntılı nesne ya da kalabalık yok, bu yüzden hızlı model yeterli)',
     );
     assert.equal(reasonIn('Something new', 'tr'), 'Something new');
+  });
+});
+
+describe('reference images', () => {
+  it('cost what fal bills: FLUX.2 [dev] edit a megapixel per reference and the output, Nano Banana 2 flat', () => {
+    assert.equal(MAX_REFERENCES, 3);
+    assert.equal(referencedPriceUsd('flux-2-edit', 1), 0.024);
+    assert.equal(referencedPriceUsd('flux-2-edit', 3), 0.048);
+    assert.equal(referencedPriceUsd('nano-banana-2-edit', 3), 0.08);
+    // Auto counts the dearer of the two until it has picked; fast counts every reference.
+    assert.equal(estimateFor('fast', false, null, 2), 0.036);
+    assert.equal(estimateFor('auto', false, null, 3), 0.08);
+    assert.equal(estimateFor('fast', false, null, 0), 0.012);
+  });
+
+  it('open the prompt with one line per image, in the order sent', () => {
+    assert.deepEqual(roleLines([{ role: 'product' }, { role: 'lighting' }]), [
+      'Image 1 is the product: keep its shape, label, colours and materials exactly as they are.',
+      'Image 2 sets the light: take its direction, colour and softness, not its subject.',
+    ]);
+    const kept = referencedPrompt('flux-2-edit', { prompt: 'A bottle on a beach', styleId: 'none' }, [{ role: 'product' }]);
+    assert.equal(kept, 'Image 1 is the product: keep its shape, label, colours and materials exactly as they are. Make a new picture: A bottle on a beach. Take nothing else from the reference images.');
+    const look = referencedPrompt('nano-banana-2-edit', { prompt: 'A harbour at dawn.', styleId: 'none' }, [{ role: 'look' }]);
+    assert.match(look, /^Image 1 sets the look: .* Make a new picture: A harbour at dawn\. Show only what this description names: take no subject from the reference images\.$/);
+    // A prompt written by hand for the creation is kept as it is.
+    assert.match(referencedPrompt('flux-2-edit', { prompt: 'x', styleId: 'none', written: 'Exactly this.' }, [{ role: 'series' }]), /Make a new picture: Exactly this\. Take nothing else/);
+  });
+
+  it('a pin is a subject when it shows one, else the part of the look its tag names', () => {
+    assert.equal(pinRole('color', 'product'), 'product');
+    assert.equal(pinRole('lighting', null), 'lighting');
+    assert.equal(pinRole('generated', null), 'look');
+    assert.equal(pinRole('note', 'villain'), 'look');
+  });
+
+  it('say what they add under the image', () => {
+    assert.equal(referenceNote([{ role: 'product' }], 'flux-2-edit'), 'Drawn from 1 reference image: the product (fal bills each as a megapixel in, so it costs $0.012 on top)');
+    assert.equal(referenceNote([{ role: 'character' }, { role: 'series' }, { role: 'mood' }], 'nano-banana-2-edit'), 'Drawn from 3 reference images: the character, the route and the mood');
+  });
+
+  it('near duplicates hash alike, different pictures do not', async () => {
+    const svg = (a: string, b: string) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="150" height="200" fill="${a}"/><rect x="150" width="150" height="200" fill="${b}"/><circle cx="80" cy="60" r="40" fill="${b}"/></svg>`);
+    const one = await Effect.runPromise(differenceHash(await sharp(svg('#202020', '#e0e0e0')).jpeg().toBuffer()));
+    const recoded = await Effect.runPromise(differenceHash(await sharp(svg('#202020', '#e0e0e0')).resize(150, 100).jpeg({ quality: 40 }).toBuffer()));
+    const flipped = await Effect.runPromise(differenceHash(await sharp(svg('#e0e0e0', '#202020')).jpeg().toBuffer()));
+    assert.ok(hashDistance(one, recoded) <= NEAR_BITS);
+    assert.ok(hashDistance(one, flipped) > NEAR_BITS);
+    assert.equal(hashDistance(0b1011n, 0b0001n), 2);
+  });
+});
+
+describe('the agent drawing from an image', () => {
+  const ready = (id: string): AgentImage => ({ id, subject: id, prompt: `A ${id}`, styleId: 'none', aspect: '1:1', model: 'FLUX.2 [dev]', status: 'done', ready: true });
+  const ctx = (over: Partial<AgentContext> = {}): AgentContext => ({
+    text: 'three posters for this bottle',
+    chips: { styleId: 'none', aspect: '1:1', model: 'auto' },
+    photo: false,
+    clicked: null,
+    images: [ready('bottle')],
+    history: [],
+    edits: 'open',
+    forced: null,
+    leftUsd: 0.41,
+    search: 'off',
+    research: null,
+    marks: null,
+    canReference: true,
+    ...over,
+  });
+  const answer = (json: Record<string, unknown>) => parseAgentAnswer(JSON.stringify(json));
+
+  it('takes the photo, the clicked image or one of the visitor’s own, and nothing else', () => {
+    assert.deepEqual(referenceAsk({ id: 'photo', role: 'product' }, ctx({ photo: true })), { id: 'photo', role: 'product' });
+    assert.equal(referenceAsk({ id: 'photo', role: 'product' }, ctx()), null);
+    assert.deepEqual(referenceAsk('bottle', ctx()), { id: 'bottle', role: 'look' });
+    assert.deepEqual(referenceAsk({ id: 'bottle', role: 'Light' }, ctx()), { id: 'bottle', role: 'lighting' });
+    // A route is the server's to send, never the agent's.
+    assert.deepEqual(referenceAsk({ id: 'bottle', role: 'series' }, ctx()), { id: 'bottle', role: 'look' });
+    assert.equal(referenceAsk({ id: 'someone-elses', role: 'product' }, ctx()), null);
+    assert.equal(referenceAsk({ id: 'bottle', role: 'product' }, ctx({ canReference: false })), null);
+  });
+
+  it('a new picture drawn from the photo is a create, not an edit, and a set of it is routes, not takes', () => {
+    const one = planFromAnswer(answer({ action: 'create', prompt: 'A squat amber bottle on a beach', reference: { id: 'photo', role: 'product' }, subject: 'bottle' }), ctx({ photo: true }));
+    assert.equal(one.action, 'create');
+    assert.deepEqual(one.reference, { id: 'photo', role: 'product' });
+    const routes = planFromAnswer(
+      answer({
+        action: 'directions',
+        directions: [
+          { name: 'Calm', prompt: 'A squat amber bottle on linen', idea: 'quiet' },
+          { name: 'Bold', prompt: 'A squat amber bottle on red', idea: 'loud' },
+          { name: 'Busy', prompt: 'A squat amber bottle at a market', idea: 'full' },
+        ],
+        reference: { id: 'photo', role: 'product' },
+      }),
+      ctx({ photo: true }),
+    );
+    assert.equal(routes.action, 'directions');
+    assert.equal(routes.takes, false);
+    assert.deepEqual(routes.reference, { id: 'photo', role: 'product' });
+    // Without a reference, a photo still makes an edit.
+    assert.equal(planFromAnswer(answer({ action: 'create', prompt: 'A bottle' }), ctx({ photo: true })).action, 'edit');
+    // An edit never carries one.
+    assert.equal(planFromAnswer(answer({ action: 'edit', prompt: 'Make it green', target: 'bottle', reference: 'bottle' }), ctx()).reference, undefined);
+  });
+
+  it('is told rule 17 only when it may, and rule 18 always but for marked edits', () => {
+    assert.match(agentSystemPrompt(0.4, 'off', false, false, false, false, { reference: true }), /^17\. References:/m);
+    assert.match(agentSystemPrompt(0.4, 'off', false, false, false, false, { reference: true }), /"reference": null, /);
+    assert.doesNotMatch(agentSystemPrompt(0.4, 'off', false, false, false, false, {}), /^17\. References:|"reference"/m);
+    assert.match(agentSystemPrompt(0.4, 'off', false, false, false, false, {}), /^18\. Same subject, same words:/m);
+    assert.doesNotMatch(agentSystemPrompt(0.4, 'off', true, false, false, false, { reference: true }), /^1[78]\. /m);
+    assert.match(agentSystemPrompt(0.4, 'off', false, false, false, false, {}), /\$0\.024 with one reference and \$0\.048 with three/);
   });
 });
