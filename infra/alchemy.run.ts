@@ -33,7 +33,10 @@ export default Alchemy.Stack(
   "DreamStudy",
   {
     providers: Railway.providers(),
-    // .alchemy/ next to this file, gitignored. See README for why local state is enough here.
+    // .alchemy/ next to this file, gitignored. It holds no secrets: no key is passed in.
+    // If one ever is, encrypt it first (needs ALCHEMY_STATE_PASSPHRASE in infra/.env):
+    //   state: Alchemy.localState().pipe(Layer.provide(passphraseEncryption())),
+    // with passphraseEncryption from "alchemy/State/PassphraseEncryption".
     state: Alchemy.localState(),
   },
   Effect.gen(function* () {

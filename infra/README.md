@@ -16,10 +16,19 @@ This folder is not part of the npm workspace, so the root `npm ci` that Railway 
 On a Mac with a checkout, from this folder:
 
 1. `npm ci`
-2. Make a Railway account or workspace token (a project token can't be used) and put it in `infra/.env` as `RAILWAY_API_TOKEN`. Never paste it into chat.
+2. Make a Railway account or workspace token (a project token can't be used) and put it in `infra/.env` as `RAILWAY_API_TOKEN` (copy `.env.example`). Never paste it into chat.
 3. `npx alchemy plan --adopt` previews what a deploy would change, without changing anything. Expect only variables whose values differ from the code.
 
 A deploy (`npx alchemy deploy --adopt`) changes the live backend and redeploys it. Ask first.
+
+## Secrets (the repo is public)
+
+- Keys and `ACCESS_CODES` never go through Alchemy. They are typed into the Railway dashboard, and sealing them there (Variables, the variable's menu, Seal) means no one can read them back, not even with the Railway token below. Sealing can't be undone; a sealed value can still be replaced.
+- Why not through Alchemy: a value passed as a prop (`env` on a Service, or a `Railway.Variable`) is saved in the state file. Tested locally on 2026-12-12 with a dummy key: without encryption the state file held it as plain text; Alchemy's logs and console output did not.
+- If a key ever must go through Alchemy: add `passphraseEncryption()` to the state (see the comment in `alchemy.run.ts`) and keep `ALCHEMY_STATE_PASSPHRASE` in `infra/.env`. The value is then sealed in state, but its sha256 digest stays readable, so never send `ACCESS_CODES` this way: short codes can be guessed from an unsalted hash.
+- `infra/.env` (the Railway token, and a passphrase if used) and `infra/.alchemy/` are gitignored. Alchemy's Railway token can read every unsealed variable in the workspace, so keep it only there.
+- What this folder makes public: variable names, the spend caps, and Railway ids. Ids name things but grant nothing without a token.
+- No CI for now. Actions logs on a public repo are public, and a runner loses local state, so CI would need a remote state store first.
 
 ## Things to know
 
