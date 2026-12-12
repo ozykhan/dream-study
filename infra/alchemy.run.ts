@@ -15,6 +15,10 @@
  *   They stay in the Railway dashboard. Alchemy only writes the variables named
  *   in `env` below and never removes the others.
  * - The generated domain app-production-3a414264.up.railway.app (publicDomain: false).
+ *
+ * What it adds that the app doesn't use:
+ * - ALCHEMY_RPC_TOKEN on `app`. Alchemy sets it on every Railway.Service for its own
+ *   service-to-service calls, so the first deploy adds it and redeploys once.
  * - Tracing, which Alchemy has no setting for.
  * - The Vercel frontend: Alchemy 2 has no Vercel provider, and its settings already
  *   live in apps/web/vercel.json.
@@ -22,7 +26,9 @@
 import * as Railway from "@alchemy.run/railway";
 import * as Alchemy from "alchemy";
 import * as RemovalPolicy from "alchemy/RemovalPolicy";
+import { passphraseEncryption } from "alchemy/State/PassphraseEncryption";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 
 // Live ids. Not secrets: they name things, they don't grant access.
 const projectId = "973033d4-d9c5-4b5f-b92b-90e08cc5d957";
@@ -33,11 +39,11 @@ export default Alchemy.Stack(
   "DreamStudy",
   {
     providers: Railway.providers(),
-    // .alchemy/ next to this file, gitignored. It holds no secrets: no key is passed in.
-    // If one ever is, encrypt it first (needs ALCHEMY_STATE_PASSPHRASE in infra/.env):
-    //   state: Alchemy.localState().pipe(Layer.provide(passphraseEncryption())),
-    // with passphraseEncryption from "alchemy/State/PassphraseEncryption".
-    state: Alchemy.localState(),
+    // .alchemy/ next to this file. No key is passed in, but every Railway.Service mints a
+    // random ALCHEMY_RPC_TOKEN and keeps it in state, so secrets in state are encrypted
+    // with ALCHEMY_STATE_PASSPHRASE from infra/.env.
+    // Layer.orDie: a missing passphrase stops the run with Alchemy's own message.
+    state: Alchemy.localState().pipe(Layer.provide(passphraseEncryption()), Layer.orDie),
   },
   Effect.gen(function* () {
     const project = Railway.Project.lookup({ projectId });

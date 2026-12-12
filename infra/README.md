@@ -17,7 +17,8 @@ On a Mac with a checkout, from this folder:
 
 1. `npm ci`
 2. Make a Railway account or workspace token (a project token can't be used) and put it in `infra/.env` as `RAILWAY_API_TOKEN` (copy `.env.example`). Never paste it into chat.
-3. `npx alchemy plan --adopt` previews what a deploy would change, without changing anything. Expect only variables whose values differ from the code.
+3. Add `ALCHEMY_STATE_PASSPHRASE` to `infra/.env` too (any long random string; losing it means adopting again).
+4. `npx alchemy plan --adopt` previews what a deploy would change, without changing anything. Expect the variables whose values differ from the code, plus a new `ALCHEMY_RPC_TOKEN`: Alchemy sets one on every Railway service for its own service-to-service calls. The app ignores it, but adding it redeploys the backend once.
 
 A deploy (`npx alchemy deploy --adopt`) changes the live backend and redeploys it. Ask first.
 
@@ -25,8 +26,8 @@ A deploy (`npx alchemy deploy --adopt`) changes the live backend and redeploys i
 
 - Keys and `ACCESS_CODES` never go through Alchemy. They are typed into the Railway dashboard, and sealing them there (Variables, the variable's menu, Seal) means no one can read them back, not even with the Railway token below. Sealing can't be undone; a sealed value can still be replaced.
 - Why not through Alchemy: a value passed as a prop (`env` on a Service, or a `Railway.Variable`) is saved in the state file. Tested locally on 2026-12-12 with a dummy key: without encryption the state file held it as plain text; Alchemy's logs and console output did not.
-- If a key ever must go through Alchemy: add `passphraseEncryption()` to the state (see the comment in `alchemy.run.ts`) and keep `ALCHEMY_STATE_PASSPHRASE` in `infra/.env`. The value is then sealed in state, but its sha256 digest stays readable, so never send `ACCESS_CODES` this way: short codes can be guessed from an unsalted hash.
-- `infra/.env` (the Railway token, and a passphrase if used) and `infra/.alchemy/` are gitignored. Alchemy's Railway token can read every unsealed variable in the workspace, so keep it only there.
+- State is encrypted with `passphraseEncryption()` even though no key goes in: every Railway service gets a random `ALCHEMY_RPC_TOKEN` that Alchemy keeps in state. If a key ever must go through Alchemy, it is sealed the same way, but its sha256 digest stays readable, so never send `ACCESS_CODES` this way: short codes can be guessed from an unsalted hash.
+- `infra/.env` (the Railway token and the state passphrase) and `infra/.alchemy/` are gitignored. Alchemy's Railway token can read every unsealed variable in the workspace, so keep it only there.
 - What this folder makes public: variable names, the spend caps, and Railway ids. Ids name things but grant nothing without a token.
 - No CI for now. Actions logs on a public repo are public, and a runner loses local state, so CI would need a remote state store first.
 
