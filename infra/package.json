@@ -1,0 +1,21 @@
+{
+  "name": "dream-study-infra",
+  "private": true,
+  "type": "module",
+  "description": "Exploration: the Railway side of dream-study as Alchemy code. Not part of the npm workspace, so the app's installs and builds never see it.",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "plan": "alchemy plan",
+    "deploy": "alchemy deploy"
+  },
+  "dependencies": {
+    "@alchemy.run/railway": "2.0.0-beta.88",
+    "@effect/platform-node": "4.2.0",
+    "alchemy": "2.0.0-beta.88",
+    "effect": "4.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "typescript": "5.9.3"
+  }
+}

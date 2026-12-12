@@ -25,3 +25,6 @@ apps/api/seed/dream/*.jpeg
 # Claude Code: personal settings and notes stay local
 CLAUDE.local.md
 .claude/settings.local.json
+
+# Alchemy (infra/): local state can hold secrets
+.alchemy/
